@@ -114,8 +114,8 @@ flutter build appbundle --release
 3. Configure security rules for your database
 4. Update API keys in the configuration files
 
-### Device Integration
-The app supports integration with IoT devices via Firebase Realtime Database. Device simulators are available for testing (see `Freezer/` and `Incubator/` directories).
+### IoT Device Integration
+The app connects to IoT devices through Firebase Realtime Database, supporting real-time data streaming from laboratory equipment. Devices send telemetry data including temperature, humidity, pressure, gas levels, and battery status.
 
 ### Notification Setup
 - Custom notification sound: `android/app/src/main/res/raw/alert_sound.mp3`
@@ -212,12 +212,51 @@ The app supports integration with IoT devices via Firebase Realtime Database. De
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-## 📞 Support
+## 🔧 IoT Device Requirements
 
-For support and questions:
-- Create an issue in the GitHub repository
-- Contact the development team
-- Check the documentation for common solutions
+### Supported Device Types
+- **Incubators**: Temperature, humidity, CO₂, O₂, battery monitoring
+- **Freezers**: Temperature, pressure, refrigerant level, battery monitoring
+- **General Lab Equipment**: Custom sensor integration support
+
+### Data Format
+Devices should send JSON data to Firebase Realtime Database in the following structure:
+```json
+{
+  "timestamp": 1640995200000,
+  "temperatureC": 25.5,
+  "temperatureF": 77.9,
+  "humidity": 65.2,
+  "pressure": 1.2,
+  "co2": 0.04,
+  "o2": 20.9,
+  "batteryLevel": 85.0,
+  "doorStatus": "closed",
+  "serviceStatus": "OK"
+}
+```
+
+### Firebase Database Structure
+```
+biotech-lab-digital-twin/
+├── devices/
+│   ├── {deviceId}/
+│   │   ├── name: "Incubator"
+│   │   ├── model: "Model XYZ"
+│   │   ├── location: "Lab Room A"
+│   │   └── liveData: {current sensor readings}
+└── timeseries/
+    └── {deviceId}/
+        └── {pushId}/
+            └── {sensor data with timestamp}
+```
+
+### Real-time Features
+- **Live Data Streaming**: Continuous updates from IoT devices
+- **Alert Generation**: Automatic alerts for critical conditions
+- **Historical Data**: 24-hour, 7-day, and 30-day data retention
+- **Device Status**: Online/offline detection with last seen timestamps
+- **Background Monitoring**: Continuous monitoring even when app is closed
 
 ## 🗺️ Roadmap
 
