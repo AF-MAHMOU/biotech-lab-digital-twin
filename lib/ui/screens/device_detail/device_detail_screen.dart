@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:fl_chart/fl_chart.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_text.dart';
 import '../../../data/models/device_model.dart';
 import '../../../data/sources/rtdb_source.dart';
 import '../../../state/auth/auth_provider.dart';
+import '../../../state/devices/device_provider.dart';
 
 class DeviceDetailScreen extends StatefulWidget {
   final DeviceModel device;
@@ -18,6 +20,132 @@ class DeviceDetailScreen extends StatefulWidget {
 
 class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   final RTDBSource _rtdbSource = RTDBSource();
+  String _selectedMetric = 'Temperature (°C)';
+  String _selectedTimeRange = 'Last 24h';
+  List<Map<String, dynamic>> _timeseriesData = [];
+  bool _isLoadingTimeseries = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTimeseriesData();
+  }
+
+  Future<void> _loadTimeseriesData() async {
+    setState(() {
+      _isLoadingTimeseries = true;
+    });
+
+    try {
+      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+      final endDate = DateTime.now();
+      final startDate = _getStartDateForTimeRange(_selectedTimeRange);
+      
+      print('🔍 Loading timeseries data for ${widget.device.id} from $startDate to $endDate');
+      
+      final data = await deviceProvider.getTimeseriesData(
+        widget.device.id!,
+        startDate,
+        endDate,
+      );
+      
+      print('📊 Loaded ${data.length} timeseries entries for device detail');
+      
+      setState(() {
+        _timeseriesData = data;
+        _isLoadingTimeseries = false;
+      });
+    } catch (e) {
+      print('❌ Error loading timeseries data: $e');
+      setState(() {
+        _isLoadingTimeseries = false;
+      });
+    }
+  }
+
+  DateTime _getStartDateForTimeRange(String timeRange) {
+    final now = DateTime.now();
+    switch (timeRange) {
+      case 'Last 24h':
+        return now.subtract(const Duration(hours: 24));
+      case 'Last 7 days':
+        return now.subtract(const Duration(days: 7));
+      case 'Last 30 days':
+        return now.subtract(const Duration(days: 30));
+      default:
+        return now.subtract(const Duration(hours: 24));
+    }
+  }
+
+  List<String> _getAvailableMetrics() {
+    final deviceName = widget.device.name?.toLowerCase() ?? '';
+    if (deviceName.contains('incubator')) {
+      return [
+        'Temperature (°C)',
+        'Temperature (°F)',
+        'Humidity (%)',
+        'CO₂ (%)',
+        'O₂ (%)',
+        'Battery (%)',
+      ];
+    } else if (deviceName.contains('freezer')) {
+      return [
+        'Temperature (°C)',
+        'Temperature (°F)',
+        'Pressure (bar)',
+        'Battery (%)',
+        'Refrigerant Level',
+      ];
+    } else {
+      return ['Temperature (°C)'];
+    }
+  }
+
+  String _getMetricKey() {
+    switch (_selectedMetric) {
+      case 'Temperature (°C)':
+        return 'temperatureC';
+      case 'Temperature (°F)':
+        return 'temperatureF';
+      case 'Humidity (%)':
+        return 'humidity';
+      case 'CO₂ (%)':
+        return 'co2';
+      case 'O₂ (%)':
+        return 'o2';
+      case 'Battery (%)':
+        return 'batteryLevel';
+      case 'Pressure (bar)':
+        return 'pressure';
+      case 'Refrigerant Level':
+        return 'refrigerantLevel';
+      default:
+        return 'temperatureC';
+    }
+  }
+
+  String _getMetricUnit() {
+    switch (_selectedMetric) {
+      case 'Temperature (°C)':
+        return '°C';
+      case 'Temperature (°F)':
+        return '°F';
+      case 'Humidity (%)':
+        return '%';
+      case 'CO₂ (%)':
+        return '%';
+      case 'O₂ (%)':
+        return '%';
+      case 'Battery (%)':
+        return '%';
+      case 'Pressure (bar)':
+        return ' bar';
+      case 'Refrigerant Level':
+        return '';
+      default:
+        return '°C';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -162,84 +290,98 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                 ),
                 const SizedBox(width: 12),
                 const Text(
-                  '24-Hour Performance Metrics',
+                  'Performance Metrics',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                const Spacer(),
+                IconButton(
+                  icon: Icon(
+                    Icons.refresh,
+                    color: AppColors.primary,
+                  ),
+                  onPressed: _loadTimeseriesData,
+                  tooltip: 'Refresh Chart Data',
+                ),
               ],
             ),
             const SizedBox(height: 20),
             
-            // Metric Selection
-            Row(
+            // Metric and Time Range Selection
+            Column(
               children: [
-                Expanded(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.border.withOpacity(0.3)),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: 'Temperature',
-                          isExpanded: true,
-                          icon: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary),
-                          items: ['Temperature', 'Humidity', 'CO₂', 'O₂', 'Pressure'].map((metric) {
-                            return DropdownMenuItem(
-                              value: metric,
-                              child: Text(
-                                metric,
-                                style: TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 14,
-                                ),
+                // Metric Selection
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border.withOpacity(0.3)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _selectedMetric,
+                        isExpanded: true,
+                        icon: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary),
+                        items: _getAvailableMetrics().map((metric) {
+                          return DropdownMenuItem(
+                            value: metric,
+                            child: Text(
+                              metric,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 14,
                               ),
-                            );
-                          }).toList(),
-                          onChanged: (value) {
-                            // Handle metric change
-                          },
-                        ),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (value) {
+                          setState(() {
+                            _selectedMetric = value!;
+                          });
+                        },
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.border.withOpacity(0.3)),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: 'Last 24h',
-                          isExpanded: true,
-                          icon: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary),
-                          items: ['Last 24h', 'Last 7 days', 'Last 30 days'].map((range) {
-                            return DropdownMenuItem(
-                              value: range,
-                              child: Text(
-                                range,
-                                style: TextStyle(
-                                  color: AppColors.textPrimary,
-                                  fontSize: 14,
-                                ),
+                const SizedBox(height: 16),
+                // Time Range Selection
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border.withOpacity(0.3)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _selectedTimeRange,
+                        isExpanded: true,
+                        icon: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary),
+                        items: ['Last 24h', 'Last 7 days', 'Last 30 days'].map((range) {
+                          return DropdownMenuItem(
+                            value: range,
+                            child: Text(
+                              range,
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 14,
                               ),
-                            );
-                          }).toList(),
-                          onChanged: (value) {
-                            // Handle time range change
-                          },
-                        ),
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (value) {
+                          setState(() {
+                            _selectedTimeRange = value!;
+                          });
+                          _loadTimeseriesData();
+                        },
                       ),
                     ),
                   ),
@@ -248,7 +390,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             ),
             const SizedBox(height: 20),
             
-            // Chart Placeholder
+            // Real Chart
             Container(
               height: 200,
               decoration: BoxDecoration(
@@ -256,57 +398,302 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: AppColors.border.withOpacity(0.3)),
               ),
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.show_chart_rounded,
-                      size: 48,
-                      color: AppColors.textSecondary.withOpacity(0.5),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      '${widget.device.name} Temperature Chart',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
+              child: _isLoadingTimeseries
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CircularProgressIndicator(
+                            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Loading chart data...',
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Last 24 hours',
-                      style: TextStyle(
-                        color: AppColors.textSecondary.withOpacity(0.7),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+                    )
+                  : _buildDeviceChart(),
             ),
             const SizedBox(height: 20),
             
-            // Quick Stats
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard('Min', '18.5°C', AppColors.info),
+            // Real Stats
+            _buildRealStats(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDeviceChart() {
+    print('🎯 Building chart for device: ${widget.device.name}');
+    print('📊 Total timeseries data: ${_timeseriesData.length} entries');
+
+    if (_timeseriesData.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.show_chart,
+              size: 48,
+              color: AppColors.textSecondary,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'No data available',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Data will appear when device sends telemetry',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Sort by timestamp
+    _timeseriesData.sort((a, b) => (a['timestamp'] ?? 0).compareTo(b['timestamp'] ?? 0));
+
+    // Prepare chart data
+    final metricKey = _getMetricKey();
+    final metricUnit = _getMetricUnit();
+    
+    List<FlSpot> spots = [];
+    for (int i = 0; i < _timeseriesData.length; i++) {
+      final data = _timeseriesData[i];
+      final timestamp = data['timestamp'] ?? 0;
+      final value = data[metricKey]?.toDouble() ?? 0.0;
+      
+      // Convert timestamp to hours from start for x-axis
+      final startTime = _timeseriesData.first['timestamp'] ?? timestamp;
+      final hoursFromStart = (timestamp - startTime) / (1000 * 60 * 60);
+      
+      spots.add(FlSpot(hoursFromStart.toDouble(), value));
+    }
+
+    // Calculate min/max for y-axis
+    final values = _timeseriesData
+        .map((data) => data[metricKey]?.toDouble() ?? 0.0)
+        .where((value) => value != 0.0)
+        .toList();
+    
+    if (values.isEmpty) {
+      return Center(
+        child: Text(
+          'No ${_selectedMetric.toLowerCase()} data available',
+          style: TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: 16,
+          ),
+        ),
+      );
+    }
+
+    final minValue = values.reduce((a, b) => a < b ? a : b) - (values.first * 0.1);
+    final maxValue = values.reduce((a, b) => a > b ? a : b) + (values.first * 0.1);
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: LineChart(
+        LineChartData(
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: true,
+            horizontalInterval: 5,
+            verticalInterval: 2,
+            getDrawingHorizontalLine: (value) {
+              return FlLine(
+                color: AppColors.border.withOpacity(0.3),
+                strokeWidth: 1,
+              );
+            },
+            getDrawingVerticalLine: (value) {
+              return FlLine(
+                color: AppColors.border.withOpacity(0.3),
+                strokeWidth: 1,
+              );
+            },
+          ),
+          titlesData: FlTitlesData(
+            show: true,
+            rightTitles: AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            topTitles: AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 30,
+                interval: 4,
+                getTitlesWidget: (double value, TitleMeta meta) {
+                  if (value == 0) return const Text('Start');
+                  if (value == 4) return const Text('4h');
+                  if (value == 8) return const Text('8h');
+                  if (value == 12) return const Text('12h');
+                  if (value == 16) return const Text('16h');
+                  if (value == 20) return const Text('20h');
+                  if (value == 24) return const Text('24h');
+                  return const Text('');
+                },
+              ),
+            ),
+            leftTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                interval: 10,
+                reservedSize: 40,
+                getTitlesWidget: (double value, TitleMeta meta) {
+                  return Text(
+                    '${value.toStringAsFixed(1)}$metricUnit',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          borderData: FlBorderData(
+            show: true,
+            border: Border.all(color: AppColors.border.withOpacity(0.3)),
+          ),
+          minX: 0,
+          maxX: _getMaxXForTimeRange(),
+          minY: minValue,
+          maxY: maxValue,
+          lineBarsData: [
+            LineChartBarData(
+              spots: spots,
+              isCurved: true,
+              gradient: LinearGradient(
+                colors: [
+                  AppColors.primary.withOpacity(0.8),
+                  AppColors.primary.withOpacity(0.3),
+                ],
+              ),
+              barWidth: 3,
+              isStrokeCapRound: true,
+              dotData: FlDotData(
+                show: true,
+                getDotPainter: (spot, percent, barData, index) {
+                  return FlDotCirclePainter(
+                    radius: 4,
+                    color: AppColors.primary,
+                    strokeWidth: 2,
+                    strokeColor: Colors.white,
+                  );
+                },
+              ),
+              belowBarData: BarAreaData(
+                show: true,
+                gradient: LinearGradient(
+                  colors: [
+                    AppColors.primary.withOpacity(0.3),
+                    AppColors.primary.withOpacity(0.1),
+                  ],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatCard('Max', '22.3°C', AppColors.success),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatCard('Avg', '20.1°C', AppColors.primary),
-                ),
-              ],
+              ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  double _getMaxXForTimeRange() {
+    switch (_selectedTimeRange) {
+      case 'Last 24h':
+        return 24;
+      case 'Last 7 days':
+        return 168; // 7 * 24
+      case 'Last 30 days':
+        return 720; // 30 * 24
+      default:
+        return 24;
+    }
+  }
+
+  Widget _buildRealStats() {
+    if (_timeseriesData.isEmpty) {
+      return Row(
+        children: [
+          Expanded(
+            child: _buildStatCard('Min', 'N/A', AppColors.info),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _buildStatCard('Max', 'N/A', AppColors.success),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _buildStatCard('Avg', 'N/A', AppColors.primary),
+          ),
+        ],
+      );
+    }
+
+    final metricKey = _getMetricKey();
+    final metricUnit = _getMetricUnit();
+    
+    final values = _timeseriesData
+        .map((data) => data[metricKey]?.toDouble() ?? 0.0)
+        .where((value) => value != 0.0)
+        .toList();
+
+    if (values.isEmpty) {
+      return Row(
+        children: [
+          Expanded(
+            child: _buildStatCard('Min', 'N/A', AppColors.info),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _buildStatCard('Max', 'N/A', AppColors.success),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _buildStatCard('Avg', 'N/A', AppColors.primary),
+          ),
+        ],
+      );
+    }
+
+    final minValue = values.reduce((a, b) => a < b ? a : b);
+    final maxValue = values.reduce((a, b) => a > b ? a : b);
+    final avgValue = values.reduce((a, b) => a + b) / values.length;
+
+    return Row(
+      children: [
+        Expanded(
+          child: _buildStatCard('Min', '${minValue.toStringAsFixed(1)}$metricUnit', AppColors.info),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _buildStatCard('Max', '${maxValue.toStringAsFixed(1)}$metricUnit', AppColors.success),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _buildStatCard('Avg', '${avgValue.toStringAsFixed(1)}$metricUnit', AppColors.primary),
+        ),
+      ],
     );
   }
 
