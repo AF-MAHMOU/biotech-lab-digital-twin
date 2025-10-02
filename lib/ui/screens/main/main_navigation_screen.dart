@@ -1,0 +1,234 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../../core/constants/app_colors.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../state/auth/auth_provider.dart';
+import '../dashboard/enhanced_dashboard_screen.dart';
+import '../devices/devices_screen.dart';
+import '../logs/logs_screen.dart';
+import '../settings/settings_screen.dart';
+
+class MainNavigationScreen extends StatefulWidget {
+  const MainNavigationScreen({super.key});
+
+  @override
+  State<MainNavigationScreen> createState() => _MainNavigationScreenState();
+}
+
+class _MainNavigationScreenState extends State<MainNavigationScreen> {
+  int _currentIndex = 0;
+
+  final List<Widget> _screens = [
+    const EnhancedDashboardScreen(),
+    const DevicesScreen(),
+    const LogsScreen(),
+    const SettingsScreen(),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<AuthProvider>(
+      builder: (context, authProvider, child) {
+        final user = authProvider.user;
+        if (user == null) {
+          return Scaffold(
+            backgroundColor: AppColors.surface,
+            body: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const CircularProgressIndicator(
+                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                    strokeWidth: 3,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Loading...',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return Scaffold(
+          backgroundColor: AppColors.surface,
+          body: IndexedStack(
+            index: _currentIndex,
+            children: _screens,
+          ),
+          bottomNavigationBar: Container(
+            decoration: BoxDecoration(
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.1),
+                  blurRadius: 16,
+                  offset: const Offset(0, -2),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(20),
+                topRight: Radius.circular(20),
+              ),
+              child: BottomNavigationBar(
+                type: BottomNavigationBarType.fixed,
+                currentIndex: _currentIndex,
+                onTap: (index) {
+                  setState(() {
+                    _currentIndex = index;
+                  });
+                },
+                selectedItemColor: AppColors.primary,
+                unselectedItemColor: AppColors.textSecondary.withOpacity(0.6),
+                backgroundColor: AppColors.surface,
+                elevation: 0,
+                selectedLabelStyle: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
+                unselectedLabelStyle: const TextStyle(
+                  fontWeight: FontWeight.w500,
+                  fontSize: 12,
+                ),
+                showSelectedLabels: true,
+                showUnselectedLabels: true,
+                items: [
+                  BottomNavigationBarItem(
+                    icon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: _currentIndex == 0 
+                            ? AppColors.primary.withOpacity(0.1)
+                            : Colors.transparent,
+                      ),
+                      child: Icon(
+                        Icons.dashboard_rounded,
+                        size: 24,
+                        color: _currentIndex == 0 
+                            ? AppColors.primary
+                            : AppColors.textSecondary.withOpacity(0.6),
+                      ),
+                    ),
+                    activeIcon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: AppColors.primary.withOpacity(0.1),
+                      ),
+                      child: Icon(
+                        Icons.dashboard_rounded,
+                        size: 24,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    label: 'Dashboard',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: _currentIndex == 1 
+                            ? AppColors.primary.withOpacity(0.1)
+                            : Colors.transparent,
+                      ),
+                      child: Icon(
+                        Icons.devices_rounded,
+                        size: 24,
+                        color: _currentIndex == 1 
+                            ? AppColors.primary
+                            : AppColors.textSecondary.withOpacity(0.6),
+                      ),
+                    ),
+                    activeIcon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: AppColors.primary.withOpacity(0.1),
+                      ),
+                      child: Icon(
+                        Icons.devices_rounded,
+                        size: 24,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    label: 'Devices',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: _currentIndex == 2 
+                            ? AppColors.primary.withOpacity(0.1)
+                            : Colors.transparent,
+                      ),
+                      child: Icon(
+                        Icons.history_rounded,
+                        size: 24,
+                        color: _currentIndex == 2 
+                            ? AppColors.primary
+                            : AppColors.textSecondary.withOpacity(0.6),
+                      ),
+                    ),
+                    activeIcon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: AppColors.primary.withOpacity(0.1),
+                      ),
+                      child: Icon(
+                        Icons.history_rounded,
+                        size: 24,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    label: 'Logs',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: _currentIndex == 3 
+                            ? AppColors.primary.withOpacity(0.1)
+                            : Colors.transparent,
+                      ),
+                      child: Icon(
+                        Icons.settings_rounded,
+                        size: 24,
+                        color: _currentIndex == 3 
+                            ? AppColors.primary
+                            : AppColors.textSecondary.withOpacity(0.6),
+                      ),
+                    ),
+                    activeIcon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: AppColors.primary.withOpacity(0.1),
+                      ),
+                      child: Icon(
+                        Icons.settings_rounded,
+                        size: 24,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    label: 'Settings',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

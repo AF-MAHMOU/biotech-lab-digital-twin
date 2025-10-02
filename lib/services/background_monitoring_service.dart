@@ -1,0 +1,176 @@
+import 'dart:async';
+import 'dart:isolate';
+import 'package:flutter/foundation.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
+import 'real_notification_service.dart';
+import '../data/models/alert_model.dart';
+
+class BackgroundMonitoringService {
+  static final BackgroundMonitoringService _instance = BackgroundMonitoringService._internal();
+  factory BackgroundMonitoringService() => _instance;
+  BackgroundMonitoringService._internal();
+
+  Timer? _monitoringTimer;
+  bool _isMonitoring = false;
+  final Set<String> _notifiedAlerts = {};
+  final RealNotificationService _notificationService = RealNotificationService();
+
+  bool get isMonitoring => _isMonitoring;
+
+  /// Start background monitoring like Outlook
+  Future<void> startBackgroundMonitoring() async {
+    if (_isMonitoring) return;
+
+    print('🔄 Starting background monitoring service...');
+    
+    try {
+      // Initialize Firebase if not already done
+      await Firebase.initializeApp();
+      
+      // Initialize notification service
+      await _notificationService.initialize();
+      
+      // Start monitoring timer - check every 30 seconds like Outlook
+      _monitoringTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+        _checkForNewAlerts();
+      });
+      
+      _isMonitoring = true;
+      print('✅ Background monitoring started successfully');
+      
+      // Do an immediate check
+      _checkForNewAlerts();
+      
+    } catch (e) {
+      print('❌ Failed to start background monitoring: $e');
+    }
+  }
+
+  /// Stop background monitoring
+  void stopBackgroundMonitoring() {
+    if (!_isMonitoring) return;
+
+    print('🛑 Stopping background monitoring service...');
+    
+    _monitoringTimer?.cancel();
+    _monitoringTimer = null;
+    _isMonitoring = false;
+    
+    print('✅ Background monitoring stopped');
+  }
+
+  /// Check for new alerts in background
+  Future<void> _checkForNewAlerts() async {
+    try {
+      print('🔍 Checking for new alerts in background...');
+      
+      // Get alerts from Firebase
+      final database = FirebaseDatabase.instance;
+      final alertsSnapshot = await database.ref('alerts').get();
+      
+      if (alertsSnapshot.exists) {
+        final alertsData = alertsSnapshot.value as Map<dynamic, dynamic>;
+        final alerts = <AlertModel>[];
+        
+        // Parse alerts
+        alertsData.forEach((key, value) {
+          try {
+            final alertData = value as Map<dynamic, dynamic>;
+            final alert = AlertModel.fromMap(key.toString(), Map<String, dynamic>.from(alertData));
+            alerts.add(alert);
+          } catch (e) {
+            print('Error parsing alert $key: $e');
+          }
+        });
+        
+        // Check for new alerts
+        for (final alert in alerts) {
+          if (!_notifiedAlerts.contains(alert.id)) {
+            print('🚨 NEW ALERT DETECTED: ${alert.deviceName}: ${alert.message}');
+            
+            // Mark as notified
+            _notifiedAlerts.add(alert.id);
+            
+            // Show notification
+            await _notificationService.triggerBackgroundAlert(
+              title: alert.severity == 'critical' ? '🚨 Critical Lab Alert' : '⚠️ Lab Warning',
+              body: '${alert.deviceName}: ${alert.message}',
+            );
+          }
+        }
+        
+        print('✅ Background alert check completed - ${alerts.length} total alerts');
+      } else {
+        print('ℹ️ No alerts found in database');
+      }
+      
+    } catch (e) {
+      print('❌ Error checking alerts in background: $e');
+    }
+  }
+
+  /// Clear notified alerts (useful for testing)
+  void clearNotifiedAlerts() {
+    _notifiedAlerts.clear();
+    print('🧹 Cleared notified alerts cache');
+  }
+
+  /// Get monitoring status info
+  Map<String, dynamic> getMonitoringStatus() {
+    return {
+      'isMonitoring': _isMonitoring,
+      'notifiedAlertsCount': _notifiedAlerts.length,
+      'notifiedAlerts': _notifiedAlerts.toList(),
+    };
+  }
+}
+
+/// Background isolate entry point for heavy monitoring tasks
+void backgroundMonitoringIsolate(SendPort sendPort) async {
+  try {
+    // Initialize Firebase in isolate
+    await Firebase.initializeApp();
+    
+    final database = FirebaseDatabase.instance;
+    final notificationService = RealNotificationService();
+    await notificationService.initialize();
+    
+    // Monitor alerts in background isolate
+    Timer.periodic(const Duration(seconds: 30), (timer) async {
+      try {
+        final alertsSnapshot = await database.ref('alerts').get();
+        
+        if (alertsSnapshot.exists) {
+          final alertsData = alertsSnapshot.value as Map<dynamic, dynamic>;
+          
+          alertsData.forEach((key, value) {
+            try {
+              final alertData = value as Map<dynamic, dynamic>;
+              final alert = AlertModel.fromMap(key.toString(), Map<String, dynamic>.from(alertData));
+              
+              // Send alert to main isolate
+              sendPort.send({
+                'type': 'new_alert',
+                'alert': {
+                  'id': alert.id,
+                  'deviceName': alert.deviceName,
+                  'message': alert.message,
+                  'severity': alert.severity,
+                  'timestamp': alert.timestamp.toIso8601String(),
+                }
+              });
+            } catch (e) {
+              print('Error parsing alert in isolate: $e');
+            }
+          });
+        }
+      } catch (e) {
+        print('Error in background isolate: $e');
+      }
+    });
+    
+  } catch (e) {
+    print('Failed to start background isolate: $e');
+  }
+}

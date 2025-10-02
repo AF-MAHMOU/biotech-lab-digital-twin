@@ -1,0 +1,129 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'core/constants/app_colors.dart';
+import 'core/constants/app_text.dart';
+import 'state/auth/auth_provider.dart';
+import 'state/devices/device_provider.dart';
+import 'services/app_error_handler.dart';
+import 'ui/screens/auth/login_screen.dart';
+import 'ui/screens/main/main_navigation_screen.dart';
+import 'ui/screens/splash_screen.dart';
+
+class BiotechLabApp extends StatelessWidget {
+  const BiotechLabApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) {
+          final authProvider = AuthProvider();
+          // Initialize error handler with auth provider
+          AppErrorHandler().initialize(authProvider);
+          return authProvider;
+        }),
+        ChangeNotifierProvider(create: (_) => DeviceProvider()),
+      ],
+      child: MaterialApp(
+        title: AppText.appName,
+        theme: ThemeData(
+          // Clinical Tech Theme
+          primarySwatch: MaterialColor(0xFF1976D2, {
+            50: const Color(0xFFE3F2FD),
+            100: const Color(0xFFBBDEFB),
+            200: const Color(0xFF90CAF9),
+            300: const Color(0xFF64B5F6),
+            400: const Color(0xFF42A5F5),
+            500: const Color(0xFF1976D2),
+            600: const Color(0xFF1565C0),
+            700: const Color(0xFF0D47A1),
+            800: const Color(0xFF0A3D91),
+            900: const Color(0xFF002171),
+          }),
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: AppColors.primary,
+            brightness: Brightness.light,
+            primary: AppColors.primary,
+            secondary: AppColors.secondary,
+            surface: AppColors.surface,
+            background: AppColors.background,
+            error: AppColors.error,
+          ),
+          scaffoldBackgroundColor: AppColors.background,
+          appBarTheme: const AppBarTheme(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            elevation: 2,
+            centerTitle: true,
+            titleTextStyle: TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          cardTheme: CardTheme(
+            elevation: 2,
+            color: AppColors.cardBackground,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            margin: const EdgeInsets.all(8),
+          ),
+          elevatedButtonTheme: ElevatedButtonThemeData(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              elevation: 2,
+            ),
+          ),
+          textButtonTheme: TextButtonThemeData(
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            ),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: AppColors.surface,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: AppColors.border),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: AppColors.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: AppColors.primary, width: 2),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: AppColors.error),
+            ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          ),
+          dividerTheme: const DividerThemeData(
+            color: AppColors.divider,
+            thickness: 1,
+          ),
+          chipTheme: ChipThemeData(
+            backgroundColor: AppColors.surface,
+            selectedColor: AppColors.primary,
+            labelStyle: const TextStyle(color: AppColors.textPrimary),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+          ),
+        ),
+        home: const SplashScreen(),
+        debugShowCheckedModeBanner: false,
+      ),
+    );
+  }
+}
