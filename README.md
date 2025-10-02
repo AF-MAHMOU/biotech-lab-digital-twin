@@ -148,7 +148,6 @@ The app connects to IoT devices through Firebase Realtime Database, supporting r
 - Alert viewing
 - No control capabilities
 
-## 📱 Screenshots
 
 ### Dashboard
 - Real-time device status
@@ -208,9 +207,6 @@ The app connects to IoT devices through Firebase Realtime Database, supporting r
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
 
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ## 🔧 IoT Device Requirements
 
