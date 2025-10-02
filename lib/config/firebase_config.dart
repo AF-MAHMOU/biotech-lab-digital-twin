@@ -1,7 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 
 class FirebaseConfig {
-  static const String apiKey = "REMOVED_FIREBASE_API_KEY";
+  static const String apiKey = "YOUR_FIREBASE_API_KEY_HERE";
   static const String authDomain = "biotech-lab-digital-twin.firebaseapp.com";
   static const String databaseURL = "https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app";
   static const String projectId = "biotech-lab-digital-twin";

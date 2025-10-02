@@ -1,13 +1,15 @@
 class AppConstants {
-  // Firebase Configuration
-  static const String firebaseApiKey = "REMOVED_FIREBASE_API_KEY";
-  static const String firebaseAuthDomain = "biotech-lab-digital-twin.firebaseapp.com";
-  static const String firebaseDatabaseUrl = "https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app";
-  static const String firebaseProjectId = "biotech-lab-digital-twin";
-  static const String firebaseStorageBucket = "biotech-lab-digital-twin.firebasestorage.app";
-  static const String firebaseMessagingSenderId = "487853760647";
-  static const String firebaseAppId = "1:487853760647:web:7bcb72ad0bc360ac535822";
-  static const String firebaseMeasurementId = "G-6K4EM038GJ";
+  // Firebase Configuration - MOVED TO ENVIRONMENT VARIABLES
+  // These should be loaded from environment variables or secure config files
+  // NEVER hardcode API keys in source code!
+  static const String firebaseApiKey = "YOUR_FIREBASE_API_KEY_HERE";
+  static const String firebaseAuthDomain = "your-project.firebaseapp.com";
+  static const String firebaseDatabaseUrl = "https://your-project-default-rtdb.region.firebasedatabase.app";
+  static const String firebaseProjectId = "your-project-id";
+  static const String firebaseStorageBucket = "your-project.firebasestorage.app";
+  static const String firebaseMessagingSenderId = "YOUR_SENDER_ID";
+  static const String firebaseAppId = "YOUR_APP_ID";
+  static const String firebaseMeasurementId = "YOUR_MEASUREMENT_ID";
 
   // Device IDs
   static const String freezerDeviceId = "9xlWS3FcbndS8B9SPrrka3dweD12";
