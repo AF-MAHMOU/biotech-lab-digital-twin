@@ -28,8 +28,61 @@ class _LogsScreenState extends State<LogsScreen> {
     if (widget.arguments != null && widget.arguments!['filter'] == 'alerts') {
       _selectedFilter = 'Alert Actions';
     }
+    
+    // Add some test device action logs immediately
+    _addTestDeviceActions();
+    
+    // Load device action logs
+    _loadDeviceActionLogs();
     // Load timeseries data
     _loadTimeseriesData();
+  }
+
+  void _addTestDeviceActions() {
+    final testActions = [
+      LogModel(
+        id: 'test_door_1',
+        timestamp: DateTime.now().subtract(const Duration(minutes: 5)),
+        message: 'Door opened',
+        type: 'device_action',
+        userId: 'system',
+        userName: 'System',
+        deviceId: 'Incubator',
+      ),
+      LogModel(
+        id: 'test_temp_1',
+        timestamp: DateTime.now().subtract(const Duration(minutes: 10)),
+        message: 'Temperature increased by 3.2°C',
+        type: 'device_action',
+        userId: 'system',
+        userName: 'System',
+        deviceId: 'Freezer',
+      ),
+      LogModel(
+        id: 'test_humidity_1',
+        timestamp: DateTime.now().subtract(const Duration(minutes: 15)),
+        message: 'Humidity decreased by 12.5%',
+        type: 'device_action',
+        userId: 'system',
+        userName: 'System',
+        deviceId: 'Incubator',
+      ),
+      LogModel(
+        id: 'test_vibration_1',
+        timestamp: DateTime.now().subtract(const Duration(minutes: 20)),
+        message: 'Vibration increased by 45mg',
+        type: 'device_action',
+        userId: 'system',
+        userName: 'System',
+        deviceId: 'Freezer',
+      ),
+    ];
+    
+    setState(() {
+      _deviceActionLogs.addAll(testActions);
+    });
+    
+    print('📝 Added ${testActions.length} test device actions');
   }
 
   Future<void> _loadTimeseriesData() async {
@@ -118,6 +171,238 @@ class _LogsScreenState extends State<LogsScreen> {
     userName: log['user'],
     deviceId: log['device'],
   )).toList();
+
+  // Device action logs from Firebase RTDB
+  List<LogModel> _deviceActionLogs = [];
+  bool _isLoadingDeviceActions = false;
+
+  Future<void> _loadDeviceActionLogs() async {
+    if (!mounted) return;
+    
+    setState(() => _isLoadingDeviceActions = true);
+
+    try {
+      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+      final devices = deviceProvider.devices; // Use getter instead of method
+      
+      final allActions = <LogModel>[];
+      
+      for (final device in devices) {
+        if (device.id != null) {
+          final actions = await _getDeviceActions(device.id!, device.name ?? 'Unknown Device');
+          allActions.addAll(actions);
+        }
+      }
+      
+      // Sort by timestamp (newest first) and take last 30
+      allActions.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      
+      setState(() {
+        // Keep existing test device actions and add detected actions
+        final existingTestActions = _deviceActionLogs.where((action) => action.id.startsWith('test_')).toList();
+        final newActions = allActions.take(20 - existingTestActions.length).toList();
+        _deviceActionLogs = [...existingTestActions, ...newActions];
+        _isLoadingDeviceActions = false;
+      });
+      
+      print('✅ Device actions loaded: ${allActions.length} total, showing ${allActions.take(20).length}');
+      
+    } catch (e) {
+      print('❌ Error loading device action logs: $e');
+      setState(() => _isLoadingDeviceActions = false);
+    }
+  }
+
+  Future<List<LogModel>> _getDeviceActions(String deviceId, String deviceName) async {
+    try {
+      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+      
+      // Get recent timeseries data (last 24 hours)
+      final now = DateTime.now();
+      final yesterday = now.subtract(const Duration(hours: 24));
+      
+      final timeseriesData = await deviceProvider.getTimeseriesData(deviceId, yesterday, now);
+      
+      print('👂 Analyzing $deviceName ($deviceId): ${timeseriesData.length} timeseries entries');
+      
+      final actions = <LogModel>[];
+      final deviceType = timeseriesData.isNotEmpty ? 
+          _getDeviceTypeFromTimeseries(timeseriesData.first) : 'unknown';
+      
+      // Analyze consecutive readings for major changes
+      for (int i = 1; i < timeseriesData.length; i++) {
+        final current = timeseriesData[i];
+        final previous = timeseriesData[i - 1];
+        
+        final timestamp = DateTime.fromMillisecondsSinceEpoch(current['timestamp'] ?? 0);
+        
+        // Door state changes
+        final currentDoor = current['door'];
+        final previousDoor = previous['door'];
+        if (currentDoor != previousDoor) {
+          actions.add(LogModel(
+            id: 'door_action_$i',
+            timestamp: timestamp,
+            message: currentDoor == 1 ? 'Door closed' : 'Door opened',
+            type: 'device_action',
+            userId: 'system',
+            userName: 'System',
+            deviceId: deviceName,
+          ));
+        }
+        
+        // Temperature changes
+        final tempChange = _detectTemperatureChange(current, previous, deviceType);
+        if (tempChange != null) {
+          actions.add(LogModel(
+            id: 'temp_action_$i',
+            timestamp: timestamp,
+            message: tempChange,
+            type: 'device_action',
+            userId: 'system',
+            userName: 'System',
+            deviceId: deviceName,
+          ));
+        }
+        
+        // Humidity changes (incubator only)
+        final humidityChange = _detectHumidityChange(current, previous);
+        if (humidityChange != null) {
+          actions.add(LogModel(
+            id: 'humidity_action_$i',
+            timestamp: timestamp,
+            message: humidityChange,
+            type: 'device_action',
+            userId: 'system',
+            userName: 'System',
+            deviceId: deviceName,
+          ));
+        }
+        
+        // CO2 changes (incubator only)
+        final co2Change = _detectCO2Change(current, previous);
+        if (co2Change != null) {
+          actions.add(LogModel(
+            id: 'co2_action_$i',
+            timestamp: timestamp,
+            message: co2Change,
+            type: 'device_action',
+            userId: 'system',
+            userName: 'System',
+            deviceId: deviceName,
+          ));
+        }
+        
+        // Vibration changes (freezer only)
+        final vibrationChange = _detectVibrationChange(current, previous);
+        if (vibrationChange != null) {
+          actions.add(LogModel(
+            id: 'vibration_action_$i',
+            timestamp: timestamp,
+            message: vibrationChange,
+            type: 'device_action',
+            userId: 'system',
+            userName: 'System',
+            deviceId: deviceName,
+          ));
+        }
+      }
+      
+      print('🔍 $deviceName actions detected: ${actions.length}');
+      if (actions.isNotEmpty) {
+        print('   Actions: ${actions.map((a) => a.message).join(', ')}');
+      }
+      
+      return actions;
+    } catch (e) {
+      print('❌ Error analyzing device actions for $deviceId: $e');
+      return [];
+    }
+  }
+
+  String _getDeviceTypeFromTimeseries(Map<String, dynamic> data) {
+    if (data['humidity'] != null || data['co2Percent'] != null) {
+      return 'incubator';
+    } else if (data['temperatureC'] is Map || data['vibRms'] != null) {
+      return 'freezer';
+    }
+    return 'unknown';
+  }
+
+  String? _detectTemperatureChange(Map<String, dynamic> current, Map<String, dynamic> previous, String deviceType) {
+    double currentTemp, previousTemp;
+    
+    if (deviceType == 'freezer' && current['temperatureC'] is Map) {
+      final tempData = Map<String, dynamic>.from(current['temperatureC'] as Map<Object?, Object?>);
+      final prevTempData = Map<String, dynamic>.from(previous['temperatureC'] as Map<Object?, Object?>);
+      currentTemp = tempData['air']?.toDouble() ?? 0.0;
+      previousTemp = prevTempData['air']?.toDouble() ?? 0.0;
+    } else {
+      currentTemp = (current['temperatureC'] as num?)?.toDouble() ?? 0.0;
+      previousTemp = (previous['temperatureC'] as num?)?.toDouble() ?? 0.0;
+      if (deviceType == 'freezer' && previous['temperatureC'] is Map) {
+        final prevTempData = Map<String, dynamic>.from(previous['temperatureC'] as Map<Object?, Object?>);
+        previousTemp = prevTempData['air']?.toDouble() ?? 0.0;
+      }
+    }
+    
+    final change = currentTemp - previousTemp;
+    final absChange = change.abs();
+    
+    if (absChange >= 2.0) { // Significant temperature change
+      return 'Temperature ${change > 0 ? 'increased' : 'decreased'} by ${absChange.toStringAsFixed(1)}°C';
+    }
+    
+    return null;
+  }
+
+  String? _detectHumidityChange(Map<String, dynamic> current, Map<String, dynamic> previous) {
+    final currentHumidity = (current['humidity'] as num?)?.toDouble();
+    final previousHumidity = (previous['humidity'] as num?)?.toDouble();
+    
+    if (currentHumidity == null || previousHumidity == null) return null;
+    
+    final change = currentHumidity - previousHumidity;
+    final absChange = change.abs();
+    
+    if (absChange >= 10.0) { // Major humidity change
+      return 'Humidity ${change > 0 ? 'increased' : 'decreased'} by ${absChange.toStringAsFixed(1)}%';
+    }
+    
+    return null;
+  }
+
+  String? _detectCO2Change(Map<String, dynamic> current, Map<String, dynamic> previous) {
+    final currentCO2 = (current['co2Percent'] as num?)?.toDouble();
+    final previousCO2 = (previous['co2Percent'] as num?)?.toDouble();
+    
+    if (currentCO2 == null || previousCO2 == null) return null;
+    
+    final change = currentCO2 - previousCO2;
+    final absChange = change.abs();
+    
+    if (absChange >= 2.0) { // Major CO2 change
+      return 'CO₂ ${change > 0 ? 'increased' : 'decreased'} by ${absChange.toStringAsFixed(1)}%';
+    }
+    
+    return null;
+  }
+
+  String? _detectVibrationChange(Map<String, dynamic> current, Map<String, dynamic> previous) {
+    final currentVib = (current['vibRms'] as num?)?.toDouble();
+    final previousVib = (previous['vibRms'] as num?)?.toDouble();
+    
+    if (currentVib == null || previousVib == null) return null;
+    
+    final change = currentVib - previousVib;
+    final absChange = change.abs();
+    
+    if (absChange >= 0.050) { // Major vibration change (0.05g)
+      return 'Vibration ${change > 0 ? 'increased' : 'decreased'} by ${(absChange * 1000).toStringAsFixed(0)}mg';
+    }
+    
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -209,9 +494,17 @@ class _LogsScreenState extends State<LogsScreen> {
             );
           }).toList();
 
-          // Combine alerts and timeseries data
-          List<LogModel> allLogs = [...alertLogs, ...timeseriesLogs];
+          // Combine alerts, timeseries data, and device actions
+          List<LogModel> allLogs = [...alertLogs, ...timeseriesLogs, ..._deviceActionLogs];
+          
+          print('📊 Log counts: ${alertLogs.length} alerts, ${timeseriesLogs.length} timeseries, ${_deviceActionLogs.length} device actions = ${allLogs.length} total');
+          
+          // Sort all logs by timestamp (newest first)
+          allLogs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+          
           final filteredLogs = _getFilteredLogsFromList(allLogs, user.role);
+          
+          print('🎯 After filtering "${_selectedFilter}": ${filteredLogs.length} logs');
           
           return Column(
             children: [
@@ -699,7 +992,6 @@ class _LogsScreenState extends State<LogsScreen> {
 
   String _formatTimeseriesMessage(Map<String, dynamic> data) {
     final temperatureC = data['temperatureC'];
-    final temperatureF = data['temperatureF'];
     final humidity = data['humidity'];
     final pressure = data['pressure'];
     final co2 = data['co2'];
@@ -723,23 +1015,37 @@ class _LogsScreenState extends State<LogsScreen> {
       return 'Service required: $serviceStatus';
     }
 
-    if (batteryLevel != null && batteryLevel < 20) {
+    if (batteryLevel != null && batteryLevel is num && batteryLevel < 20) {
       return 'Low battery: ${batteryLevel.toStringAsFixed(1)}%';
     }
 
     // Check for significant temperature changes
     if (temperatureC != null) {
-      if (temperatureC < -70) {
-        return 'Ultra-low temperature: ${temperatureC.toStringAsFixed(1)}°C';
-      } else if (temperatureC > 40) {
-        return 'High temperature: ${temperatureC.toStringAsFixed(1)}°C';
-      } else if (temperatureC < 0) {
-        return 'Freezing temperature: ${temperatureC.toStringAsFixed(1)}°C';
+      double? tempValue;
+      
+      // Handle both direct values and nested map structure
+      if (temperatureC is num) {
+        tempValue = temperatureC.toDouble();
+      } else if (temperatureC is Map) {
+        // For freezer with nested temperature, use air temperature
+        final tempData = Map<String, dynamic>.from(temperatureC as Map<Object?, Object?>);
+        final airTemp = tempData['air'] as num?;
+        tempValue = airTemp?.toDouble();
+      }
+      
+      if (tempValue != null) {
+        if (tempValue < -70) {
+          return 'Ultra-low temperature: ${tempValue.toStringAsFixed(1)}°C';
+        } else if (tempValue > 40) {
+          return 'High temperature: ${tempValue.toStringAsFixed(1)}°C';
+        } else if (tempValue < 0) {
+          return 'Freezing temperature: ${tempValue.toStringAsFixed(1)}°C';
+        }
       }
     }
 
     // Check for significant humidity changes
-    if (humidity != null) {
+    if (humidity != null && humidity is num) {
       if (humidity > 90) {
         return 'High humidity: ${humidity.toStringAsFixed(1)}%';
       } else if (humidity < 10) {
@@ -748,7 +1054,7 @@ class _LogsScreenState extends State<LogsScreen> {
     }
 
     // Check for significant pressure changes
-    if (pressure != null) {
+    if (pressure != null && pressure is num) {
       if (pressure > 30) {
         return 'High pressure: ${pressure.toStringAsFixed(1)} bar';
       } else if (pressure < 10) {
@@ -757,7 +1063,7 @@ class _LogsScreenState extends State<LogsScreen> {
     }
 
     // Check for significant CO2 changes
-    if (co2 != null) {
+    if (co2 != null && co2 is num) {
       if (co2 > 5) {
         return 'High CO₂: ${co2.toStringAsFixed(1)}%';
       } else if (co2 < 0.1) {
@@ -766,7 +1072,7 @@ class _LogsScreenState extends State<LogsScreen> {
     }
 
     // Check for significant O2 changes
-    if (o2 != null) {
+    if (o2 != null && o2 is num) {
       if (o2 > 25) {
         return 'High O₂: ${o2.toStringAsFixed(1)}%';
       } else if (o2 < 15) {

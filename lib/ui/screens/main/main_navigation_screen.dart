@@ -5,6 +5,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../dashboard/enhanced_dashboard_screen.dart';
 import '../devices/devices_screen.dart';
+import '../maintenance/maintenance_screen.dart';
 import '../logs/logs_screen.dart';
 import '../settings/settings_screen.dart';
 
@@ -19,10 +20,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _currentIndex = 0;
 
   final List<Widget> _screens = [
-    const EnhancedDashboardScreen(),
-    const DevicesScreen(),
-    const LogsScreen(),
-    const SettingsScreen(),
+    const EnhancedDashboardScreen(), // Index 0: Dashboard
+    const DevicesScreen(),           // Index 1: Devices  
+    const MaintenanceScreen(),       // Index 2: Maintenance
+    const LogsScreen(),              // Index 3: Logs
+    const SettingsScreen(),         // Index 4: Settings
   ];
 
   @override
@@ -99,6 +101,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 showSelectedLabels: true,
                 showUnselectedLabels: true,
                 items: [
+                  // Index 0: Dashboard
                   BottomNavigationBarItem(
                     icon: Container(
                       padding: const EdgeInsets.all(8),
@@ -130,12 +133,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     ),
                     label: 'Dashboard',
                   ),
+                  // Index 1: Devices
                   BottomNavigationBarItem(
                     icon: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
-                        color: _currentIndex == 1 
+                        color: _currentIndex == 1
                             ? AppColors.primary.withOpacity(0.1)
                             : Colors.transparent,
                       ),
@@ -161,19 +165,52 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     ),
                     label: 'Devices',
                   ),
+                  // Index 2: Maintenance
                   BottomNavigationBarItem(
                     icon: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
+                        color: _currentIndex == 2
+                            ? AppColors.primary.withOpacity(0.1)
+                            : Colors.transparent,
+                      ),
+                      child: Icon(
+                        Icons.build_rounded,
+                        size: 24,
                         color: _currentIndex == 2 
+                            ? AppColors.primary
+                            : AppColors.textSecondary.withOpacity(0.6),
+                      ),
+                    ),
+                    activeIcon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: AppColors.primary.withOpacity(0.1),
+                      ),
+                      child: Icon(
+                        Icons.build_rounded,
+                        size: 24,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    label: 'Maintenance',
+                  ),
+                  // Index 3: Logs
+                  BottomNavigationBarItem(
+                    icon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: _currentIndex == 3 
                             ? AppColors.primary.withOpacity(0.1)
                             : Colors.transparent,
                       ),
                       child: Icon(
                         Icons.history_rounded,
                         size: 24,
-                        color: _currentIndex == 2 
+                        color: _currentIndex == 3 
                             ? AppColors.primary
                             : AppColors.textSecondary.withOpacity(0.6),
                       ),
@@ -192,6 +229,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     ),
                     label: 'Logs',
                   ),
+                  // Index 4: Settings
                   BottomNavigationBarItem(
                     icon: Container(
                       padding: const EdgeInsets.all(8),

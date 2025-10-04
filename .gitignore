@@ -1,1 +1,61 @@
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/flutter_assets/
+**/ios/Flutter/flutter_export_environment.sh
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+/build/
 
+# Node.js/NPM related
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS generated
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Firebase Keys (for security)
+biotech-lab-digital-twin-firebase-adminsdk-*.json
+firebase-adminsdk-*.json
+
+# Build artifacts
+build/
+dist/
+
+# Exported database files
+biotech-lab-digital-twin-default-rtdb-export*.json
+
+# Environment variables
+.env
+.env.local
+.env.production
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+temp/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd

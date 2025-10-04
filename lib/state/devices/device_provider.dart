@@ -106,18 +106,19 @@ class DeviceProvider with ChangeNotifier {
   Future<void> _handleAlertStateUpdate(List<AlertModel> newAlerts) async {
     final alertStateService = AlertStateService();
     
-    if (_alerts.isEmpty && newAlerts.isNotEmpty) {
-      // First time loading alerts - mark all as viewed and set last launch
-      print('🆕 First time loading alerts - marking all as viewed');
-      final alertIds = newAlerts.map((alert) => alert.id).toList();
-      await alertStateService.markAlertsAsViewed(alertIds);
+    // Set last app launch if not already set (but DON'T mark alerts as viewed)
+    final lastLaunch = await alertStateService.getLastAppLaunch();
+    if (lastLaunch == null) {
       await alertStateService.setLastAppLaunch(DateTime.now());
-    } else if (_alerts.isNotEmpty && newAlerts.isNotEmpty) {
-      // Check for truly new alerts (not just app reload)
-      print('🔍 Checking for new alerts since last session...');
+      print('🆕 First app launch detected - NOT marking alerts as viewed yet');
+    }
+    
+    if (newAlerts.isNotEmpty) {
+      // Always check for new alerts that need notification
+      print('🔍 Checking alerts for notifications...');
       await _checkForNewAlertsWithState(newAlerts);
-    } else if (newAlerts.isEmpty) {
-      print('🧹 All alerts cleared from Firebase - updating UI');
+    } else {
+      print('🧹 No alerts currently active');
     }
   }
 
@@ -134,9 +135,9 @@ class DeviceProvider with ChangeNotifier {
       
       // Only notify if alert is truly new AND not viewed before
       if (!isViewed && isNewInCurrentSession) {
-        print('🚨 NEW ALERT DETECTED: ${newAlert.deviceName}: ${newAlert.message}');
+        print('🚨 NEW ALERT DETECTED - SHOWING NOTIFICATION: ${newAlert.deviceName}: ${newAlert.message}');
         
-        // Mark as notified
+        // Mark as notified (but NOT as viewed - that happens when user sees it)
         _notifiedAlerts.add(newAlert.id);
         
         // Show notification
@@ -144,6 +145,10 @@ class DeviceProvider with ChangeNotifier {
           title: newAlert.severity == 'critical' ? '🚨 Critical Lab Alert' : '⚠️ Lab Warning',
           body: '${newAlert.deviceName}: ${newAlert.message}',
         );
+      } else if (isViewed) {
+        print('✅ Alert ${newAlert.id} already viewed - skipping notification');
+      } else if (!isNewInCurrentSession) {
+        print('📋 Alert ${newAlert.id} already present in current session - skipping notification');
       }
     }
   }

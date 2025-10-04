@@ -34,23 +34,30 @@ class DeviceModel {
   factory DeviceModel.fromMap(String id, Map<String, dynamic> data) {
     try {
       print('DeviceModel.fromMap: Parsing device $id with data: $data');
-      // Handle Firebase data structure directly
+      
+      // NEW STRUCTURE: /devices/{serial}/profile + /devices/{serial}/liveData
+      // Extract profile data (static device info) - Fix Firebase type casting
+      final profileDataRaw = data['profile'] as Map<Object?, Object?>?;
+      final profileData = profileDataRaw != null ? Map<String, dynamic>.from(profileDataRaw) : <String, dynamic>{};
+      
+      final liveDataRawRaw = data['liveData'] as Map<Object?, Object?>?;
+      final liveDataRaw = liveDataRawRaw != null ? Map<String, dynamic>.from(liveDataRawRaw) : null;
+      
       final result = DeviceModel(
         id: id,
-        name: data['name'] ?? _getDefaultName(data['type']), // Provide default value based on type
-        type: data['type'] ?? 'unknown',
-        model: data['model'] ?? 'Unknown Model',
-        serialNo: data['serialNo'] ?? 'N/A',
-        location: data['location'] ?? 'Unknown Location',
-        lastSeen: data['lastSeen'] != null 
-            ? DateTime.fromMillisecondsSinceEpoch(data['lastSeen'])
+        name: profileData['model'] ?? _getDefaultName(profileData['type']), // Use model from profile
+        type: profileData['type'] ?? 'unknown',
+        model: profileData['model'] ?? 'Unknown Model',
+        serialNo: profileData['serialNo'] ?? 'N/A',
+        location: profileData['location'] ?? 'Unknown Location',
+        lastSeen: liveDataRaw?['timestamp'] != null 
+            ? DateTime.fromMillisecondsSinceEpoch(liveDataRaw!['timestamp'] * 1000) // Convert to milliseconds
             : null,
-        firmwareVersion: data['firmwareVersion'] ?? 'Unknown', // Provide default value
-        liveData: data['liveData'] != null ? DeviceData.fromMap(Map<String, dynamic>.from(data['liveData'] as Map<Object?, Object?>)) : null,
-        config: data['config'] != null ? DeviceConfig.fromMap(Map<String, dynamic>.from(data['config'] as Map<Object?, Object?>)) : null,
+        firmwareVersion: profileData['firmware']?['version'] ?? 'Unknown',
+        liveData: liveDataRaw != null ? DeviceData.fromMap(liveDataRaw) : null,
+        config: data['config'] != null ? DeviceConfig.fromMap(Map<String, dynamic>.from(data['config'] as Map<Object?, Object?>)) :null,
         healthIndex: data['healthIndex']?.toDouble(),
-        remainingUsefulLife: data['remainingUsefulLife'],
-      );
+        remainingUsefulLife: data['remainingUsefulLife'],      );
       print('DeviceModel.fromMap: Successfully parsed device $id');
       return result;
     } catch (e, stackTrace) {
@@ -70,6 +77,18 @@ class DeviceModel {
       default:
         return 'Unknown Device';
     }
+  }
+
+  /// Get display name combining type and model
+  String get displayName {
+    final typeName = type != null ? _getDefaultName(type) : '';
+    final modelName = model ?? 'Unknown Model';
+    return '$typeName - $modelName';
+  }
+
+  /// Get simple type name for cards
+  String get typeName {
+    return type != null ? _getDefaultName(type)! : 'Unknown';
   }
 
   Map<String, dynamic> toMap() {
@@ -120,37 +139,9 @@ class DeviceModel {
     );
   }
 
-  // Method to determine if device is online based on multiple factors
+  // Method to determine if device is online based on liveData status
   bool get isOnline {
-    // First check if liveData exists and has recent data
-    if (liveData != null) {
-      final now = DateTime.now();
-      final liveDataTime = liveData!.timestamp; // timestamp is already DateTime
-      final timeDifference = now.difference(liveDataTime);
-      
-      // Debug: Print timestamp info (only for debugging)
-      // print('🕐 Device $id: liveDataTime=${liveDataTime.toIso8601String()}, now=${now.toIso8601String()}, diff=${timeDifference.inMinutes}m');
-      
-      // Consider online if liveData is within last 10 minutes
-      if (timeDifference.inMinutes <= 10 || timeDifference.isNegative) {
-        return true;
-      }
-    }
-    
-    // Fallback to lastSeen timestamp
-    if (lastSeen != null) {
-      final now = DateTime.now();
-      final timeDifference = now.difference(lastSeen!);
-      
-      // Debug: Print timestamp info (only for debugging)
-      // print('🕐 Device $id: lastSeen=${lastSeen!.toIso8601String()}, now=${now.toIso8601String()}, diff=${timeDifference.inMinutes}m');
-      
-      // Consider device online if last seen within last 5 minutes
-      // Also handle case where lastSeen is in the future (timezone issues)
-      return timeDifference.inMinutes <= 5 || timeDifference.isNegative;
-    }
-    
-    return false;
+    return liveData != null ? liveData!.status == 'online' : false;
   }
 
   // Method to get device status text
@@ -191,6 +182,8 @@ class DeviceData {
   final double? o2;
   final String? doorStatus;
   final String? serviceStatus;
+  final String status;
+  final double? vibRms;
 
   DeviceData({
     required this.timestamp,
@@ -200,19 +193,40 @@ class DeviceData {
     this.o2,
     this.doorStatus,
     this.serviceStatus,
+    required this.status,
+    this.vibRms,
   });
 
   factory DeviceData.fromMap(Map<String, dynamic> data) {
     try {
       print('DeviceData.fromMap: Parsing data: $data');
+      
+      // NEW STRUCTURE: Handle both freezer and incubator data formats
+      double? temperatureValue;
+      
+      // Check if temperatureC is nested (freezer: {"air": -78.5, "mass": -74.2})
+      if (data['temperatureC'] is Map) {
+        final tempDataRaw = data['temperatureC'] as Map<Object?, Object?>?;
+        final tempData = tempDataRaw != null ? Map<String, dynamic>.from(tempDataRaw) : <String, dynamic>{};
+        temperatureValue = (tempData['air'] as num?)?.toDouble(); // Use air temperature as primary - safer conversion
+      } else {
+        // Flat temperature (incubator: 37.1)
+        temperatureValue = (data['temperatureC'] as num?)?.toDouble(); // safer conversion
+      }
+      
+      // Convert vibRms safely
+      final vibRmsConverted = (data['vibRms'] as num?)?.toDouble();
+      
       final result = DeviceData(
-        timestamp: DateTime.fromMillisecondsSinceEpoch(data['lastUpdate'] ?? data['timestamp'] ?? DateTime.now().millisecondsSinceEpoch),
-        temperatureC: (data['temperatureC'] ?? 0).toDouble(),
-        humidity: data['humidity']?.toDouble(),
-        co2: data['co2']?.toDouble(),
-        o2: data['o2']?.toDouble(),
-        doorStatus: data['doorStatus']?.toString(),
+        timestamp: DateTime.fromMillisecondsSinceEpoch(data['timestamp'] != null ? ((data['timestamp'] as num) * 1000).round() : DateTime.now().millisecondsSinceEpoch), // Convert to milliseconds - safer conversion
+        temperatureC: temperatureValue ?? 0.0,
+        humidity: (data['humidity'] as num?)?.toDouble(),
+        co2: (data['co2Percent'] as num?)?.toDouble(), // NEW: Changed from 'co2' to 'co2Percent' - safer conversion
+        o2: (data['o2Percent'] as num?)?.toDouble(),   // NEW: Changed from 'o2' to 'o2Percent' - safer conversion
+        doorStatus: data['door'] == 1 ? 'closed' : 'open', // NEW: Convert binary to string
         serviceStatus: data['serviceStatus']?.toString(),
+        status: data['status'] ?? 'unknown', // Extract status from liveData
+        vibRms: (data['vibRms'] as num?)?.toDouble(), // Extract vibration data - safer conversion
       );
       print('DeviceData.fromMap: Successfully parsed DeviceData');
       return result;

@@ -1,4 +1,1 @@
-# Biotech Lab Device Simulator Requirements
-# Install with: pip install -r requirements.txt
-
-firebase-admin>=6.0.0
+requests==2.31.0

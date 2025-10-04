@@ -68,9 +68,10 @@ class AlertStateService {
   Future<List<String>> getNewAlertsSinceLastLaunch(List<String> currentAlertIds) async {
     final lastLaunch = await getLastAppLaunch();
     if (lastLaunch == null) {
-      // First time launching app, mark all current alerts as viewed
+      // First time launching app - mark all as viewed but keep this for backwards compatibility
       await markAlertsAsViewed(currentAlertIds);
       await setLastAppLaunch(DateTime.now());
+      print('🚫 DEPRECATED: Auto-marking alerts as viewed (first launch)');
       return [];
     }
 

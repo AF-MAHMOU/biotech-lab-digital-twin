@@ -135,8 +135,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
         // Debug: Print available devices
         print('Available devices: ${deviceProvider.devices.map((d) => d.id).toList()}');
         
+        // DYNAMIC: Find incubator by type instead of hardcoded ID
         final device = deviceProvider.devices.firstWhere(
-          (d) => d.id == 'SXL90OgtnvVaySjf0uZAmxDN7503',
+          (d) => d.type == 'incubator',
           orElse: () => DeviceModel(id: ''),
         );
 
@@ -161,14 +162,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
 
         final liveData = device.liveData;
         final data = {
-          'name': device.name,
+          'name': device.displayName, // Use displayName: "Incubator - BINDER CB 170"
           'model': device.model ?? 'BINDER CB 170',
           'temperature': liveData?.temperatureC ?? 37.0,
           'humidity': liveData?.humidity ?? 95.0,
           'co2': liveData?.co2 ?? 5.0,
           'o2': liveData?.o2 ?? 20.9,
           'doorStatus': liveData?.doorStatus ?? 'closed',
-          'status': liveData != null ? 'online' : 'offline', // Check if liveData exists
+          'status': liveData?.status ?? 'offline', // Get status from liveData
         };
 
         return _buildDeviceCard(
@@ -176,10 +177,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
           data,
           Icons.science,
           [
+            _buildControlRow('Status', data['status']?.toString() ?? 'Unknown', 'status'),
             _buildControlRow('Temperature', '${(data['temperature'] as double? ?? 0.0).toStringAsFixed(1)}°C', 'temp'),
             _buildControlRow('Humidity', '${(data['humidity'] as double? ?? 0.0).toStringAsFixed(1)}%', 'humidity'),
-            _buildControlRow('CO₂', '${(data['co2'] as double? ?? 0.0).toStringAsFixed(1)}%', 'co2'),
-            _buildControlRow('O₂', '${(data['o2'] as double? ?? 0.0).toStringAsFixed(1)}%', 'o2'),
+            _buildControlRow('CO₂ Concentration', '${(data['co2'] as double? ?? 0.0).toStringAsFixed(1)}%', 'co2'),
+            _buildControlRow('O₂ Concentration', '${(data['o2'] as double? ?? 0.0).toStringAsFixed(1)}%', 'o2'),
+            _buildControlRow('Door Status', data['doorStatus']?.toString() ?? 'Unknown', 'door'),
           ],
           device,
         );
@@ -190,8 +193,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
   Widget _buildFreezerCard() {
     return Consumer<DeviceProvider>(
       builder: (context, deviceProvider, child) {
+        // DYNAMIC: Find freezer by type instead of hardcoded ID
         final device = deviceProvider.devices.firstWhere(
-          (d) => d.id == '9xlWS3FcbndS8B9SPrrka3dweD12',
+          (d) => d.type == 'freezer',
           orElse: () => DeviceModel(id: ''),
         );
 
@@ -216,12 +220,13 @@ class _DevicesScreenState extends State<DevicesScreen> {
 
         final liveData = device.liveData;
         final data = {
-          'name': device.name,
+          'name': device.displayName, // Use displayName: "Freezer - BINDER UF V 500"
           'model': device.model ?? 'BINDER UF V 500',
           'temperature': liveData?.temperatureC ?? -80.0,
           'doorStatus': liveData?.doorStatus ?? 'closed',
-          'status': liveData != null ? 'online' : 'offline', // Check if liveData exists
+          'status': liveData?.status ?? 'offline', // Get status from liveData
           'serviceStatus': liveData?.serviceStatus ?? 'OK',
+          'vibration': liveData?.vibRms ?? 0.0, // Add vibration data
         };
 
         return _buildDeviceCard(
@@ -229,9 +234,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
           data,
           Icons.ac_unit,
           [
+            _buildControlRow('Status', data['status']?.toString() ?? 'Unknown', 'status'),
             _buildControlRow('Temperature', '${(data['temperature'] as double? ?? 0.0).toStringAsFixed(1)}°C', 'temp'),
             _buildControlRow('Door Status', (data['doorStatus'] as String? ?? 'Unknown'), 'door'),
             _buildControlRow('Service Status', (data['serviceStatus'] as String? ?? 'Unknown'), 'service'),
+            _buildControlRow('Vibration (RMS)', '${(data['vibration'] as double? ?? 0.0).toStringAsFixed(3)}g', 'vibration'),
           ],
           device,
         );
@@ -403,6 +410,105 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
   }
 
+  Widget _buildContextualControlButton(String controlType, String label, String value, BuildContext context) {
+    ButtonStyle? buttonStyle;
+    String buttonText;
+    IconData buttonIcon;
+    
+    switch (controlType) {
+      case 'door':
+        // Door control: Show opposite of current state
+        final isOpen = value.toLowerCase().contains('open');
+        buttonText = isOpen ? 'Close' : 'Open';
+        buttonIcon = isOpen ? Icons.lock : Icons.lock_open;
+        buttonStyle = ButtonStyle(
+          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
+          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
+          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
+        );
+        break;
+      
+      case 'temp':
+        buttonText = 'Adjust';
+        buttonIcon = Icons.tune;
+        buttonStyle = ButtonStyle(
+          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
+          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
+          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
+        );
+        break;
+        
+      case 'co2':
+      case 'o2':
+        buttonText = 'Set Point';
+        buttonIcon = Icons.radio_button_checked;
+        buttonStyle = ButtonStyle(
+          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
+          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
+          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
+        );
+        break;
+        
+      case 'humidity':
+        buttonText = 'Adjust';
+        buttonIcon = Icons.water_drop;
+        buttonStyle = ButtonStyle(
+          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
+          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
+          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
+        );
+        break;
+        
+      case 'service':
+        buttonText = 'Reset';
+        buttonIcon = Icons.refresh;
+        buttonStyle = ButtonStyle(
+          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
+          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
+          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
+        );
+        break;
+        
+      default:
+        buttonText = 'Control';
+        buttonIcon = Icons.settings;
+        buttonStyle = ButtonStyle(
+          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
+          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
+          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
+        );
+    }
+    
+    return ElevatedButton.icon(
+      onPressed: () => _showFeatureNotImplemented(context, label),
+      style: buttonStyle,
+      icon: Icon(buttonIcon, size: 16),
+      label: Text(buttonText, style: const TextStyle(fontSize: 12)),
+    );
+  }
+  
+  void _showFeatureNotImplemented(BuildContext context, String featureName) {
+    final scaffoldMessenger = ScaffoldMessenger.of(context);
+    
+    // First, dismiss any existing snackbars to prevent stacking
+    scaffoldMessenger.clearSnackBars();
+    
+    // Then show the new snackbar
+    scaffoldMessenger.showSnackBar(
+      SnackBar(
+        content: Text('$featureName control feature not implemented yet'),
+        backgroundColor: AppColors.info,
+        duration: const Duration(seconds: 2), // Reduced duration for better UX
+        behavior: SnackBarBehavior.floating, // Better visual separation
+        margin: const EdgeInsets.all(16), // Add margin for floating style
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+        ),
+        // Removed action button for cleaner look since user can't dismiss anyway
+      ),
+    );
+  }
+
   Widget _buildControlRow(String label, String value, String controlType) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -443,20 +549,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
               if (user?.role == AppConstants.roleOwner || 
                   user?.role == AppConstants.roleAdmin || 
                   user?.role == AppConstants.roleTech) {
-                return Row(
-                  children: [
-                    IconButton(
-                      onPressed: () => _adjustValue(controlType, -1),
-                      icon: const Icon(Icons.remove_circle_outline),
-                      color: AppColors.warning,
-                    ),
-                    IconButton(
-                      onPressed: () => _adjustValue(controlType, 1),
-                      icon: const Icon(Icons.add_circle_outline),
-                      color: AppColors.success,
-                    ),
-                  ],
-                );
+                return _buildContextualControlButton(controlType, label, value, context);
               }
               return const SizedBox.shrink();
             },
@@ -591,17 +684,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
         border: Border.all(color: AppColors.border.withOpacity(0.3)),
       ),
       child: control,
-    );
-  }
-
-  void _adjustValue(String controlType, double delta) {
-    // This method is now handled by the device detail screen
-    // Temperature controls are implemented there with real Firebase integration
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Use "View Details" to control ${controlType.toUpperCase()}'),
-        duration: const Duration(seconds: 2),
-      ),
     );
   }
 

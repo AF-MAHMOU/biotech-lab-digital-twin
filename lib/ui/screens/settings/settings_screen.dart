@@ -5,8 +5,10 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../state/auth/auth_provider.dart' as app_auth;
 import '../../../services/settings_service.dart';
+import '../../../services/maintenance_service.dart';
 import '../../../services/real_notification_service.dart';
 import '../auth/login_screen.dart';
+import '../owner/owner_management_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -195,6 +197,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Icons.notifications,
               _notificationsEnabled,
               (value) async {
+                if (!value) {
+                  // Show confirmation dialog when disabling notifications
+                  final confirmed = await _showNotificationDisableDialog(context);
+                  if (!confirmed) {
+                    return; // User cancelled, don't disable notifications
+                  }
+                }
+                
                 setState(() {
                   _notificationsEnabled = value;
                 });
@@ -252,33 +262,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'System Maintenance',
               'Schedule system maintenance',
               Icons.build,
-              () {
-                // Handle system maintenance
-              },
+              () => _showMaintenanceDialog(context),
             ),
             _buildAdminSettingItem(
               'Data Backup',
               'Create system backup',
               Icons.backup,
-              () {
-                // Handle data backup
-              },
+              () => _showBackupDialog(context),
             ),
             _buildAdminSettingItem(
               'User Management',
               'Manage user accounts',
               Icons.people,
-              () {
-                // Handle user management
-              },
+              () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const OwnerManagementScreen(initialIndex: 1)), // Users tab
+              ),
             ),
             _buildAdminSettingItem(
               'Device Configuration',
               'Configure device settings',
               Icons.devices,
-              () {
-                // Handle device configuration
-              },
+              () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const OwnerManagementScreen(initialIndex: 2)), // Devices tab
+              ),
             ),
           ],
         ),
@@ -478,6 +486,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<bool> _showNotificationDisableDialog(BuildContext context) async {
+    return await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 24),
+            const SizedBox(width: 8),
+            const Text('Disable Notifications?'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'You will NOT receive critical lab alerts including:',
+              style: TextStyle(fontWeight: FontWeight.w500),
+            ),
+            const SizedBox(height: 12),
+            _buildWarningItem('🚨 Temperature anomalies'),
+            _buildWarningItem('🔴 Door left open alerts'),
+            _buildWarningItem('⚠️ Service required notifications'),
+            _buildWarningItem('💧 Humidity/temperature warnings'),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.error.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.error.withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, color: AppColors.error, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Consider keeping notifications enabled for critical lab safety.',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text('Keep Enabled', style: TextStyle(color: AppColors.success)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Disable'),
+          ),
+        ],
+      ),
+    ) ?? false;
+  }
+
+  Widget _buildWarningItem(String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          const SizedBox(width: 8),
+          Text(text, style: TextStyle(fontSize: 14)),
+        ],
+      ),
+    );
+  }
+
+  void _showMaintenanceDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => _MaintenanceDialog(),
+    );
+  }
+
+  void _showBackupDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => _BackupDialog(),
+    );
+  }
+
   void _showSignOutDialog(BuildContext context) {
     showDialog(
       context: context,
@@ -506,4 +609,364 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
+}
+
+class _MaintenanceDialog extends StatefulWidget {
+  @override
+  State<_MaintenanceDialog> createState() => _MaintenanceDialogState();
+}
+
+class _MaintenanceDialogState extends State<_MaintenanceDialog> {
+  final _formKey = GlobalKey<FormState>();
+  String? _selectedDevice;
+  String? _selectedType;
+  DateTime _selectedDate = DateTime.now().add(const Duration(days: 7));
+  String _reason = '';
+  bool _isLoading = false;
+
+  final List<String> _deviceTypes = ['Freezer (20220000007549)', 'Incubator (20220000001994)'];
+  final List<String> _maintenanceTypes = [
+    'compressor_service',
+    'general_checkup',
+    'calibration',
+    'filter_change',
+    'sensor_calibration',
+    'preventive_maintenance',
+    'emergency_repair'
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(Icons.build, color: AppColors.primary, size: 24),
+          const SizedBox(width: 8),
+          const Text('Schedule Maintenance'),
+        ],
+      ),
+      content: Container(
+        width: double.maxFinite,
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+              // Device Selection
+              DropdownButtonFormField<String>(
+                value: _selectedDevice,
+                decoration: InputDecoration(
+                  labelText: 'Device',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.devices),
+                ),
+                items: _deviceTypes.map((device) {
+                  return DropdownMenuItem(
+                    value: device,
+                    child: Text(
+                      device,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14),
+                    ),
+                  );
+                }).toList(),
+                onChanged: (value) => setState(() => _selectedDevice = value),
+                validator: (value) => value == null ? 'Please select a device' : null,
+              ),
+              
+              const SizedBox(height: 16),
+              
+              // Maintenance Type
+              DropdownButtonFormField<String>(
+                value: _selectedType,
+                decoration: InputDecoration(
+                  labelText: 'Maintenance Type',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.category),
+                ),
+                items: _maintenanceTypes.map((type) {
+                  return DropdownMenuItem(
+                    value: type,
+                    child: Text(
+                      type.replaceAll('_', ' ').toUpperCase(),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14),
+                    ),
+                  );
+                }).toList(),
+                onChanged: (value) => setState(() => _selectedType = value),
+                validator: (value) => value == null ? 'Please select maintenance type' : null,
+              ),
+              
+              const SizedBox(height: 16),
+              
+              // Due Date
+              InkWell(
+                onTap: () async {
+                  final date = await showDatePicker(
+                    context: context,
+                    initialDate: _selectedDate,
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (date != null) {
+                    final time = await showTimePicker(
+                      context: context,
+                      initialTime: TimeOfDay.fromDateTime(_selectedDate),
+                    );
+                    if (time != null) {
+                      setState(() {
+                        _selectedDate = DateTime(
+                          date.year, date.month, date.day,
+                          time.hour, time.minute,
+                        );
+                      });
+                    }
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: AppColors.border),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.calendar_today, size: 20),
+                      const SizedBox(width: 12),
+                      Text(
+                        'Due: ${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year} at ${_selectedDate.hour.toString().padLeft(2, '0')}:${_selectedDate.minute.toString().padLeft(2, '0')}',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              
+              const SizedBox(height: 16),
+              
+              // Reason
+              TextFormField(
+                decoration: InputDecoration(
+                  labelText: 'Reason/Notes',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.note),
+                  hintText: 'e.g., High vibration detected, Routine check',
+                ),
+                maxLines: 3,
+                onSaved: (value) => _reason = value ?? '',
+                validator: (value) => value == null || value.isEmpty ? 'Please provide a reason' : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+        ),
+        ElevatedButton(
+          onPressed: _isLoading ? null : _scheduleMaintenance,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+          ),
+          child: _isLoading 
+              ? const SizedBox(
+                  width: 16, 
+                  height: 16, 
+                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                )
+              : const Text('Schedule'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _scheduleMaintenance() async {
+    if (!_formKey.currentState!.validate()) return;
+    
+    setState(() => _isLoading = true);
+    
+    try {
+      final deviceId = _selectedDevice!.contains('20220000007549') ? '20220000007549' : '20220000001994';
+      final deviceType = _selectedDevice!.toLowerCase().contains('freezer') ? 'freezer' : 'incubator';
+      
+      // Get current user info
+      final user = FirebaseAuth.instance.currentUser;
+      final scheduledBy = user?.email ?? 'Unknown';
+      
+      // Use MaintenanceService to save to Firestore
+      await MaintenanceService.scheduleMaintenance(
+        deviceId: deviceId,
+        deviceName: _selectedDevice!,
+        deviceType: deviceType,
+        maintenanceType: _selectedType!,
+        dueDate: _selectedDate,
+        reason: _reason,
+        scheduledBy: scheduledBy,
+      );
+      
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('✅ Maintenance scheduled for $_selectedDevice'),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Failed to schedule maintenance: $e'),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+}
+
+class _BackupDialog extends StatefulWidget {
+  @override
+  State<_BackupDialog> createState() => _BackupDialogState();
+}
+
+class _BackupDialogState extends State<_BackupDialog> {
+  bool _isCreatingBackup = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(Icons.backup, color: AppColors.info, size: 24),
+          const SizedBox(width: 8),
+          const Text('Create Backup'),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.info.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.info.withOpacity(0.3)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, color: AppColors.info, size: 24),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'This will create a complete backup of your Firebase Realtime Database including all devices, alerts, and maintenance records.',
+                    style: TextStyle(color: AppColors.info, fontSize: 14),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Backup will be saved to: /backup_backup_${DateTime.now().millisecondsSinceEpoch}',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+        ),
+        ElevatedButton(
+          onPressed: _isCreatingBackup ? null : _createBackup,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.info,
+            foregroundColor: Colors.white,
+          ),
+          child: _isCreatingBackup 
+              ? const SizedBox(
+                  width: 16, 
+                  height: 16, 
+                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                )
+              : const Text('Create Backup'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _createBackup() async {
+    setState(() => _isCreatingBackup = true);
+    
+    try {
+      // Use MaintenanceService to create real backup
+      final backupResult = await MaintenanceService.createBackup();
+      
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('✅ Backup completed successfully!'),
+                const SizedBox(height: 4),
+                Text('📱 Devices: ${backupResult['size']['devices']}'),
+                Text('🚨 Alerts: ${backupResult['size']['alerts']}'),
+                Text('🔧 Maintenance: ${backupResult['size']['maintenance']}'),
+                Text('📅 Created: ${backupResult['createdAt'].toString().substring(0, 16)}'),
+                Text('🆔 ID: ${backupResult['backupId']}'),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text('Backup failed: $e'),
+              backgroundColor: AppColors.error,
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isCreatingBackup = false);
+    }
+  }
+}
+
+// Helper class for string builder
+class StringBuilder {
+  StringBuffer _buffer = StringBuffer();
+
+  void writeln(String line) => _buffer.writeln(line);
+
+  @override
+  String toString() => _buffer.toString();
 }
