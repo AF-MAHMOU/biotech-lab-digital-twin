@@ -5,6 +5,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../../../state/devices/device_provider.dart';
 import '../../../data/models/log_model.dart';
+import '../../../services/maintenance_service.dart';
 
 class LogsScreen extends StatefulWidget {
   final Map<String, dynamic>? arguments;
@@ -29,60 +30,10 @@ class _LogsScreenState extends State<LogsScreen> {
       _selectedFilter = 'Alert Actions';
     }
     
-    // Add some test device action logs immediately
-    _addTestDeviceActions();
-    
-    // Load device action logs
+    // Load device action logs from real Firebase data
     _loadDeviceActionLogs();
     // Load timeseries data
     _loadTimeseriesData();
-  }
-
-  void _addTestDeviceActions() {
-    final testActions = [
-      LogModel(
-        id: 'test_door_1',
-        timestamp: DateTime.now().subtract(const Duration(minutes: 5)),
-        message: 'Door opened',
-        type: 'device_action',
-        userId: 'system',
-        userName: 'System',
-        deviceId: 'Incubator',
-      ),
-      LogModel(
-        id: 'test_temp_1',
-        timestamp: DateTime.now().subtract(const Duration(minutes: 10)),
-        message: 'Temperature increased by 3.2°C',
-        type: 'device_action',
-        userId: 'system',
-        userName: 'System',
-        deviceId: 'Freezer',
-      ),
-      LogModel(
-        id: 'test_humidity_1',
-        timestamp: DateTime.now().subtract(const Duration(minutes: 15)),
-        message: 'Humidity decreased by 12.5%',
-        type: 'device_action',
-        userId: 'system',
-        userName: 'System',
-        deviceId: 'Incubator',
-      ),
-      LogModel(
-        id: 'test_vibration_1',
-        timestamp: DateTime.now().subtract(const Duration(minutes: 20)),
-        message: 'Vibration increased by 45mg',
-        type: 'device_action',
-        userId: 'system',
-        userName: 'System',
-        deviceId: 'Freezer',
-      ),
-    ];
-    
-    setState(() {
-      _deviceActionLogs.addAll(testActions);
-    });
-    
-    print('📝 Added ${testActions.length} test device actions');
   }
 
   Future<void> _loadTimeseriesData() async {
@@ -107,70 +58,6 @@ class _LogsScreenState extends State<LogsScreen> {
     }
   }
 
-  // Sample logs data - in real app this would come from Firebase
-  final List<Map<String, dynamic>> _allLogs = [
-    {
-      'id': '1',
-      'timestamp': DateTime.now().subtract(const Duration(minutes: 5)),
-      'action': 'Temperature adjusted',
-      'device': 'Incubator',
-      'user': 'John Doe',
-      'userId': 'user123',
-      'details': 'Temperature changed from 36.5°C to 37.0°C',
-      'type': 'device_action',
-    },
-    {
-      'id': '2',
-      'timestamp': DateTime.now().subtract(const Duration(minutes: 15)),
-      'action': 'User login',
-      'device': 'System',
-      'user': 'Jane Smith',
-      'userId': 'user456',
-      'details': 'User logged in from mobile app',
-      'type': 'user_action',
-    },
-    {
-      'id': '3',
-      'timestamp': DateTime.now().subtract(const Duration(minutes: 30)),
-      'action': 'Alert acknowledged',
-      'device': 'Freezer',
-      'user': 'Mike Johnson',
-      'userId': 'user789',
-      'details': 'Critical temperature alert acknowledged',
-      'type': 'alert_action',
-    },
-    {
-      'id': '4',
-      'timestamp': DateTime.now().subtract(const Duration(hours: 1)),
-      'action': 'System maintenance',
-      'device': 'System',
-      'user': 'Admin User',
-      'userId': 'admin001',
-      'details': 'Scheduled maintenance completed',
-      'type': 'system_action',
-    },
-    {
-      'id': '5',
-      'timestamp': DateTime.now().subtract(const Duration(hours: 2)),
-      'action': 'Role changed',
-      'device': 'System',
-      'user': 'Owner',
-      'userId': 'owner001',
-      'details': 'User role changed from viewer to tech',
-      'type': 'admin_action',
-    },
-  ];
-
-  // Convert _allLogs to LogModel format for compatibility
-  List<LogModel> get _dummyLogs => _allLogs.map((log) => LogModel(
-    id: log['id'],
-    timestamp: log['timestamp'],
-    message: log['details'] ?? log['action'],
-    type: log['type'],
-    userId: log['userId'],
-    userName: log['user'],
-    deviceId: log['device'],
-  )).toList();
 
   // Device action logs from Firebase RTDB
   List<LogModel> _deviceActionLogs = [];
@@ -187,6 +74,7 @@ class _LogsScreenState extends State<LogsScreen> {
       
       final allActions = <LogModel>[];
       
+      // Load device actions from timeseries data
       for (final device in devices) {
         if (device.id != null) {
           final actions = await _getDeviceActions(device.id!, device.name ?? 'Unknown Device');
@@ -194,18 +82,28 @@ class _LogsScreenState extends State<LogsScreen> {
         }
       }
       
-      // Sort by timestamp (newest first) and take last 30
+      // Load maintenance actions (user actions)
+      print('🔧 Loading maintenance actions...');
+      final maintenanceActions = await _getMaintenanceActions();
+      allActions.addAll(maintenanceActions);
+      print('🔧 Added ${maintenanceActions.length} maintenance actions');
+      
+      // Load device status changes (online/offline)
+      print('📡 Loading device status changes...');
+      final statusActions = await _getDeviceStatusChanges(devices);
+      allActions.addAll(statusActions);
+      print('📡 Added ${statusActions.length} status actions');
+      
+      // Sort by timestamp (newest first) and take last 50
       allActions.sort((a, b) => b.timestamp.compareTo(a.timestamp));
       
       setState(() {
-        // Keep existing test device actions and add detected actions
-        final existingTestActions = _deviceActionLogs.where((action) => action.id.startsWith('test_')).toList();
-        final newActions = allActions.take(20 - existingTestActions.length).toList();
-        _deviceActionLogs = [...existingTestActions, ...newActions];
+        // Only use real detected actions from Firebase data
+        _deviceActionLogs = allActions.take(50).toList(); // Show last 50 actions
         _isLoadingDeviceActions = false;
       });
       
-      print('✅ Device actions loaded: ${allActions.length} total, showing ${allActions.take(20).length}');
+      print('✅ Device actions loaded: ${allActions.length} total, showing ${allActions.take(50).length}');
       
     } catch (e) {
       print('❌ Error loading device action logs: $e');
@@ -316,6 +214,108 @@ class _LogsScreenState extends State<LogsScreen> {
       return actions;
     } catch (e) {
       print('❌ Error analyzing device actions for $deviceId: $e');
+      return [];
+    }
+  }
+
+  Future<List<LogModel>> _getMaintenanceActions() async {
+    try {
+      // Get maintenance data from Firebase using a timeout
+      final maintenanceStream = MaintenanceService.getMaintenance();
+      final maintenanceRecords = await maintenanceStream.first.timeout(
+        const Duration(seconds: 10),
+        onTimeout: () {
+          print('⏰ Maintenance stream timeout, returning empty list');
+          return <Map<String, dynamic>>[];
+        },
+      );
+      
+      final actions = <LogModel>[];
+      
+      print('🔍 Processing ${maintenanceRecords.length} maintenance records');
+      
+      if (maintenanceRecords.isEmpty) {
+        print('⚠️ No maintenance records found in Firebase');
+        return actions;
+      }
+      
+      for (final record in maintenanceRecords) {
+        print('📋 Processing maintenance record: ${record['id']} - ${record['type']} - ${record['status']}');
+        
+        // Create log for maintenance creation
+        final createdAt = record['createdAt'] as DateTime;
+        final scheduledBy = record['scheduledBy'] as String;
+        final userName = scheduledBy.split('@')[0]; // Extract name from email
+        
+        actions.add(LogModel(
+          id: 'mnt_created_${record['id']}',
+          timestamp: createdAt,
+          message: 'Maintenance scheduled: ${record['type']} for ${record['deviceName']}',
+          type: 'user_action',
+          userId: scheduledBy,
+          userName: userName,
+          deviceId: record['deviceName'] as String,
+        ));
+        
+        print('✅ Added maintenance creation log: ${record['type']} for ${record['deviceName']}');
+        
+        // Create log for maintenance completion if completed
+        if (record['status'] == 'completed' && record['completedAt'] != null) {
+          final completedAt = DateTime.fromMillisecondsSinceEpoch(record['completedAt'] as int);
+          
+          actions.add(LogModel(
+            id: 'mnt_completed_${record['id']}',
+            timestamp: completedAt,
+            message: 'Maintenance completed: ${record['type']} for ${record['deviceName']}',
+            type: 'user_action',
+            userId: scheduledBy,
+            userName: userName,
+            deviceId: record['deviceName'] as String,
+          ));
+          
+          print('✅ Added maintenance completion log: ${record['type']} for ${record['deviceName']}');
+        }
+      }
+      
+      print('🔧 Maintenance actions loaded: ${actions.length} total');
+      return actions;
+    } catch (e) {
+      print('❌ Error loading maintenance actions: $e');
+      return [];
+    }
+  }
+
+  Future<List<LogModel>> _getDeviceStatusChanges(List<dynamic> devices) async {
+    try {
+      final actions = <LogModel>[];
+      
+      for (final device in devices) {
+        if (device.id != null && device.liveData != null) {
+          final deviceName = device.name ?? 'Unknown Device';
+          // DeviceData is an object, not a Map - use property access
+          final status = device.liveData.status;
+          final timestamp = device.liveData.timestamp.millisecondsSinceEpoch;
+          
+          final statusTime = DateTime.fromMillisecondsSinceEpoch(timestamp);
+          
+          // Create log for current status
+          final statusMessage = status == 'online' ? 'Device came online' : 'Device went offline';
+          actions.add(LogModel(
+            id: 'status_${device.id}_${timestamp}',
+            timestamp: statusTime,
+            message: statusMessage,
+            type: 'system_action',
+            userId: 'system',
+            userName: 'System',
+            deviceId: deviceName,
+          ));
+        }
+      }
+      
+      print('📡 Device status changes loaded: ${actions.length}');
+      return actions;
+    } catch (e) {
+      print('❌ Error loading device status changes: $e');
       return [];
     }
   }
@@ -708,44 +708,6 @@ class _LogsScreenState extends State<LogsScreen> {
     );
   }
 
-  List<Map<String, dynamic>> _getFilteredLogs(String userRole) {
-    List<Map<String, dynamic>> logs = List.from(_allLogs);
-    
-    // Apply role-based filtering
-    if (userRole == AppConstants.roleViewer || userRole == AppConstants.roleTech) {
-      // Hide user details for viewer and tech
-      logs = logs.map((log) {
-        return {
-          ...log,
-          'user': 'User',
-          'userId': 'hidden',
-        };
-      }).toList();
-    }
-    
-    // Apply filter
-    if (_selectedFilter != 'All') {
-      logs = logs.where((log) {
-        switch (_selectedFilter) {
-          case 'Device Actions':
-            return log['type'] == 'device_action';
-          case 'User Actions':
-            return log['type'] == 'user_action';
-          case 'Alert Actions':
-            return log['type'] == 'alert_action';
-          case 'System Actions':
-            return log['type'] == 'system_action';
-          case 'Admin Actions':
-            return log['type'] == 'admin_action';
-          default:
-            return true;
-        }
-      }).toList();
-    }
-    
-    return logs;
-  }
-
   List<LogModel> _getFilteredLogsFromList(List<LogModel> allLogs, String userRole) {
     List<LogModel> logs = allLogs;
     
@@ -981,6 +943,10 @@ class _LogsScreenState extends State<LogsScreen> {
 
   String _getDeviceName(String deviceId) {
     switch (deviceId) {
+      case '20220000001994':
+        return 'Incubator (BINDER CB 170)';
+      case '20220000007549':
+        return 'Freezer (BINDER UF V 500)';
       case 'SXL90OgtnvVaySjf0uZAmxDN7503':
         return 'Incubator';
       case '9xlWS3FcbndS8B9SPrrka3dweD12':
@@ -993,21 +959,19 @@ class _LogsScreenState extends State<LogsScreen> {
   String _formatTimeseriesMessage(Map<String, dynamic> data) {
     final temperatureC = data['temperatureC'];
     final humidity = data['humidity'];
-    final pressure = data['pressure'];
-    final co2 = data['co2'];
-    final o2 = data['o2'];
-    final batteryLevel = data['batteryLevel'];
-    final doorStatus = data['doorStatus'];
+    final co2Percent = data['co2Percent'];
+    final o2Percent = data['o2Percent'];
+    final door = data['door'];
     final serviceStatus = data['serviceStatus'];
+    final vibRms = data['vibRms'];
+    final status = data['status'];
 
     // Check for specific events first
-    if (doorStatus != null) {
-      if (doorStatus.toLowerCase() == 'open') {
+    if (door != null) {
+      if (door == 0) {
         return 'Door opened';
-      } else if (doorStatus.toLowerCase() == 'closed') {
+      } else if (door == 1) {
         return 'Door closed';
-      } else {
-        return 'Door status: $doorStatus';
       }
     }
 
@@ -1015,8 +979,8 @@ class _LogsScreenState extends State<LogsScreen> {
       return 'Service required: $serviceStatus';
     }
 
-    if (batteryLevel != null && batteryLevel is num && batteryLevel < 20) {
-      return 'Low battery: ${batteryLevel.toStringAsFixed(1)}%';
+    if (status != null && status == 'offline') {
+      return 'Device went offline';
     }
 
     // Check for significant temperature changes
@@ -1044,7 +1008,7 @@ class _LogsScreenState extends State<LogsScreen> {
       }
     }
 
-    // Check for significant humidity changes
+    // Check for significant humidity changes (incubator only)
     if (humidity != null && humidity is num) {
       if (humidity > 90) {
         return 'High humidity: ${humidity.toStringAsFixed(1)}%';
@@ -1053,30 +1017,28 @@ class _LogsScreenState extends State<LogsScreen> {
       }
     }
 
-    // Check for significant pressure changes
-    if (pressure != null && pressure is num) {
-      if (pressure > 30) {
-        return 'High pressure: ${pressure.toStringAsFixed(1)} bar';
-      } else if (pressure < 10) {
-        return 'Low pressure: ${pressure.toStringAsFixed(1)} bar';
+    // Check for significant CO2 changes (incubator only)
+    if (co2Percent != null && co2Percent is num) {
+      if (co2Percent > 5) {
+        return 'High CO₂: ${co2Percent.toStringAsFixed(1)}%';
+      } else if (co2Percent < 0.1) {
+        return 'Low CO₂: ${co2Percent.toStringAsFixed(1)}%';
       }
     }
 
-    // Check for significant CO2 changes
-    if (co2 != null && co2 is num) {
-      if (co2 > 5) {
-        return 'High CO₂: ${co2.toStringAsFixed(1)}%';
-      } else if (co2 < 0.1) {
-        return 'Low CO₂: ${co2.toStringAsFixed(1)}%';
+    // Check for significant O2 changes (incubator only)
+    if (o2Percent != null && o2Percent is num) {
+      if (o2Percent > 25) {
+        return 'High O₂: ${o2Percent.toStringAsFixed(1)}%';
+      } else if (o2Percent < 15) {
+        return 'Low O₂: ${o2Percent.toStringAsFixed(1)}%';
       }
     }
 
-    // Check for significant O2 changes
-    if (o2 != null && o2 is num) {
-      if (o2 > 25) {
-        return 'High O₂: ${o2.toStringAsFixed(1)}%';
-      } else if (o2 < 15) {
-        return 'Low O₂: ${o2.toStringAsFixed(1)}%';
+    // Check for significant vibration changes (freezer only)
+    if (vibRms != null && vibRms is num) {
+      if (vibRms > 0.1) {
+        return 'High vibration: ${(vibRms * 1000).toStringAsFixed(0)}mg';
       }
     }
 
@@ -1084,22 +1046,28 @@ class _LogsScreenState extends State<LogsScreen> {
     List<String> readings = [];
 
     if (temperatureC != null) {
-      readings.add('Temperature: ${temperatureC.toStringAsFixed(1)}°C');
+      if (temperatureC is Map) {
+        final tempData = Map<String, dynamic>.from(temperatureC as Map<Object?, Object?>);
+        final airTemp = tempData['air'] as num?;
+        final massTemp = tempData['mass'] as num?;
+        if (airTemp != null && massTemp != null) {
+          readings.add('Air: ${airTemp.toStringAsFixed(1)}°C, Mass: ${massTemp.toStringAsFixed(1)}°C');
+        }
+      } else {
+        readings.add('Temperature: ${temperatureC.toStringAsFixed(1)}°C');
+      }
     }
     if (humidity != null) {
       readings.add('Humidity: ${humidity.toStringAsFixed(1)}%');
     }
-    if (pressure != null) {
-      readings.add('Pressure: ${pressure.toStringAsFixed(1)} bar');
+    if (co2Percent != null) {
+      readings.add('CO₂: ${co2Percent.toStringAsFixed(1)}%');
     }
-    if (co2 != null) {
-      readings.add('CO₂: ${co2.toStringAsFixed(1)}%');
+    if (o2Percent != null) {
+      readings.add('O₂: ${o2Percent.toStringAsFixed(1)}%');
     }
-    if (o2 != null) {
-      readings.add('O₂: ${o2.toStringAsFixed(1)}%');
-    }
-    if (batteryLevel != null) {
-      readings.add('Battery: ${batteryLevel.toStringAsFixed(1)}%');
+    if (vibRms != null) {
+      readings.add('Vibration: ${(vibRms * 1000).toStringAsFixed(0)}mg');
     }
 
     if (readings.isEmpty) {
@@ -1111,16 +1079,24 @@ class _LogsScreenState extends State<LogsScreen> {
 
   String _getLogTypeFromMessage(String message) {
     // Determine log type based on message content
-    if (message.toLowerCase().contains('door')) {
-      return 'device_action';
-    } else if (message.toLowerCase().contains('service') || 
-               message.toLowerCase().contains('battery') ||
-               message.toLowerCase().contains('high') ||
-               message.toLowerCase().contains('low') ||
-               message.toLowerCase().contains('freezing') ||
-               message.toLowerCase().contains('ultra-low')) {
+    final lowerMessage = message.toLowerCase();
+    
+    if (lowerMessage.contains('maintenance scheduled') || 
+        lowerMessage.contains('maintenance completed')) {
+      return 'user_action';
+    } else if (lowerMessage.contains('device came online') || 
+               lowerMessage.contains('device went offline')) {
       return 'system_action';
-    } else if (message.toLowerCase().contains('data update')) {
+    } else if (lowerMessage.contains('door')) {
+      return 'device_action';
+    } else if (lowerMessage.contains('service') || 
+               lowerMessage.contains('battery') ||
+               lowerMessage.contains('high') ||
+               lowerMessage.contains('low') ||
+               lowerMessage.contains('freezing') ||
+               lowerMessage.contains('ultra-low')) {
+      return 'system_action';
+    } else if (lowerMessage.contains('data update')) {
       return 'device_action';
     } else {
       return 'device_action';

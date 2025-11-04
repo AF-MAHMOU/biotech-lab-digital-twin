@@ -6,6 +6,13 @@ class MaintenanceService {
   // Cache streams to prevent multiple listeners
   static Stream<List<Map<String, dynamic>>>? _abnormalEventsStream;
   static Stream<List<Map<String, dynamic>>>? _probableFailuresStream;
+  
+  /// Clear cached streams (useful for debugging or when data structure changes)
+  static void clearCache() {
+    _abnormalEventsStream = null;
+    _probableFailuresStream = null;
+    print('🧹 MaintenanceService: Cache cleared');
+  }
 
   /// Schedule a new maintenance task
   static Future<void> scheduleMaintenance({
@@ -16,6 +23,8 @@ class MaintenanceService {
     required DateTime dueDate,
     required String reason,
     required String scheduledBy,
+    String priority = 'medium', // Default to medium if not specified
+    String? assignedTo, // Optional assigned to field
   }) async {
     try {
       final maintenanceId = 'mnt_${DateTime.now().millisecondsSinceEpoch}';
@@ -27,14 +36,14 @@ class MaintenanceService {
         'deviceType': deviceType,
         'type': maintenanceType,
         'status': 'scheduled', // scheduled, in_progress, completed, cancelled
-        'priority': 'medium', // low, medium, high, critical
+        'priority': priority, // low, medium, high, critical
         'dueDate': dueDate.millisecondsSinceEpoch,
         'reason': reason,
         'scheduledBy': scheduledBy,
         'createdAt': DateTime.now().millisecondsSinceEpoch,
         'updatedAt': DateTime.now().millisecondsSinceEpoch,
         'completedAt': null,
-        'assignedTo': null,
+        'assignedTo': assignedTo,
         'notes': '',
       };
 
@@ -45,8 +54,8 @@ class MaintenanceService {
     }
   }
 
-  /// Get maintenance tasks with optional status filtering
-  static Stream<List<Map<String, dynamic>>> getMaintenance({String? statusFilter}) {
+  /// Get maintenance tasks with optional status filtering and assigned user filtering
+  static Stream<List<Map<String, dynamic>>> getMaintenance({String? statusFilter, String? assignedTo}) {
     return _database.child('/maintenance').onValue.map((event) {
       if (event.snapshot.value == null) return <Map<String, dynamic>>[];
       
@@ -56,15 +65,31 @@ class MaintenanceService {
       data.forEach((key, value) {
         final maintenanceData = Map<String, dynamic>.from(value as Map<dynamic, dynamic>);
         final status = maintenanceData['status'] ?? 'unknown';
+        final maintenanceAssignedTo = maintenanceData['assignedTo'] as String? ?? '';
+        
+        // Apply assignedTo filter (for tech users to see only their assignments)
+        if (assignedTo != null && assignedTo.isNotEmpty) {
+          if (maintenanceAssignedTo != assignedTo) {
+            return; // Skip this maintenance if not assigned to the specified user
+          }
+        }
         
         // Apply status filter
         bool includeEntry = false;
         if (statusFilter == null || statusFilter == 'all') {
           includeEntry = true; // Include all
-        } else if (statusFilter == 'scheduled') {
-          includeEntry = status == 'scheduled' || status == 'in_progress';
         } else if (statusFilter == 'completed') {
           includeEntry = status == 'completed';
+        } else if (statusFilter == 'completed_with_issues') {
+          includeEntry = status == 'completed' && (maintenanceData['notes']?.toString().contains('completed_with_issues') ?? false);
+        } else if (statusFilter == 'in_progress') {
+          includeEntry = status == 'in_progress';
+        } else if (statusFilter == 'on_hold') {
+          includeEntry = status == 'on_hold';
+        } else if (statusFilter == 'other') {
+          // Include any status that doesn't match the standard completion types
+          // This catches custom entries, scheduled, cancelled, overdue, etc.
+          includeEntry = !['completed', 'completed_with_issues', 'in_progress', 'on_hold'].contains(status);
         }
         
         if (includeEntry) {
@@ -206,18 +231,35 @@ class MaintenanceService {
         
         analyticsData.forEach((deviceId, deviceData) {
           final deviceAnalytics = Map<String, dynamic>.from(deviceData as Map<dynamic, dynamic>);
-          final abnormalData = deviceAnalytics['abnormal'] as Map<dynamic, dynamic>?;
+          final abnormalData = deviceAnalytics['abnormal'];
+          
+          print('🔍 DEBUG: Device $deviceId abnormal data type: ${abnormalData.runtimeType}');
           
           if (abnormalData != null) {
-            abnormalData.forEach((key, value) {
-              final eventData = Map<String, dynamic>.from(value as Map<dynamic, dynamic>);
-              allEvents.add({
-                'id': key,
-                'deviceId': deviceId,
-                ...eventData,
-                'timestamp': DateTime.fromMillisecondsSinceEpoch(eventData['timestamp'] ?? 0),
+            // Handle both Map and List structures
+            if (abnormalData is Map<dynamic, dynamic>) {
+              // Structure: /analytics/{deviceId}/abnormal/{eventId}
+              abnormalData.forEach((key, value) {
+                final eventData = Map<String, dynamic>.from(value as Map<dynamic, dynamic>);
+                allEvents.add({
+                  'id': key,
+                  'deviceId': deviceId,
+                  ...eventData,
+                  'timestamp': DateTime.fromMillisecondsSinceEpoch(eventData['timestamp'] ?? 0),
+                });
               });
-            });
+            } else if (abnormalData is List) {
+              // Structure: /analytics/{deviceId}/abnormal as List
+              for (int i = 0; i < abnormalData.length; i++) {
+                final eventData = Map<String, dynamic>.from(abnormalData[i] as Map<dynamic, dynamic>);
+                allEvents.add({
+                  'id': 'event_$i',
+                  'deviceId': deviceId,
+                  ...eventData,
+                  'timestamp': DateTime.fromMillisecondsSinceEpoch(eventData['timestamp'] ?? 0),
+                });
+              }
+            }
           }
         });
         
@@ -261,18 +303,50 @@ class MaintenanceService {
       return _database.child('/analytics/$deviceId/probable').onValue.map((event) {
         if (event.snapshot.value == null) return <Map<String, dynamic>>[];
         
+        // Handle case where data might not be a Map
+        if (event.snapshot.value is! Map<dynamic, dynamic>) {
+          print('⚠️ DEBUG: Device $deviceId probable data is not a Map, returning empty list');
+          return <Map<String, dynamic>>[];
+        }
+        
         final data = event.snapshot.value as Map<dynamic, dynamic>;
         final failures = <Map<String, dynamic>>[];
         
         data.forEach((key, value) {
-          final failureData = Map<String, dynamic>.from(value as Map<dynamic, dynamic>);
-          failures.add({
-            'id': key,
-            ...failureData,
-            'predictedAt': DateTime.fromMillisecondsSinceEpoch(failureData['predictedAt'] ?? 0),
-            'rulDays': failureData['rulDays'] ?? 0,
-            'confidence': failureData['confidence'] ?? 0.0,
-          });
+          // Only process if value is a Map (failure data structure)
+          if (value is Map<dynamic, dynamic>) {
+            try {
+              // Safe conversion - handle nested structures
+              final failureData = Map<String, dynamic>.from(value.map((k, v) => MapEntry(k.toString(), v)));
+              failures.add({
+                'id': key.toString(),
+                ...failureData,
+                'predictedAt': DateTime.fromMillisecondsSinceEpoch(
+                  failureData['predictedAt'] is int 
+                    ? failureData['predictedAt'] as int
+                    : failureData['predictedAt'] is double 
+                      ? (failureData['predictedAt'] as double).toInt()
+                      : 0
+                ),
+                'rulDays': failureData['rulDays'] is int 
+                  ? failureData['rulDays'] as int
+                  : failureData['rulDays'] is double 
+                    ? (failureData['rulDays'] as double).toInt()
+                    : 0,
+                'confidence': failureData['confidence'] is double 
+                  ? failureData['confidence'] as double
+                  : failureData['confidence'] is int 
+                    ? (failureData['confidence'] as int).toDouble()
+                    : 0.0,
+              });
+            } catch (e, stackTrace) {
+              print('⚠️ DEBUG: Failed to parse probable failure for device $deviceId, key $key: $e');
+              print('⚠️ DEBUG: Stack trace: $stackTrace');
+              print('⚠️ DEBUG: Value type: ${value.runtimeType}, value: $value');
+            }
+          } else {
+            print('⚠️ DEBUG: Device $deviceId probable failure $key is not a Map (type: ${value.runtimeType}), skipping');
+          }
         });
         
         // Sort by RUL days (soonest failures first)
@@ -289,21 +363,56 @@ class MaintenanceService {
         final analyticsData = event.snapshot.value as Map<dynamic, dynamic>;
         
         analyticsData.forEach((deviceId, deviceData) {
-          final deviceAnalytics = Map<String, dynamic>.from(deviceData as Map<dynamic, dynamic>);
-          final probableData = deviceAnalytics['probable'] as Map<dynamic, dynamic>?;
+          // Handle case where deviceData might not be a Map
+          if (deviceData is! Map<dynamic, dynamic>) {
+            print('⚠️ DEBUG: Device $deviceId analytics data is not a Map, skipping');
+            return;
+          }
           
-          if (probableData != null) {
+          final deviceAnalytics = Map<String, dynamic>.from(deviceData);
+          final probableData = deviceAnalytics['probable'];
+          
+          if (probableData != null && probableData is Map<dynamic, dynamic>) {
             probableData.forEach((key, value) {
-              final failureData = Map<String, dynamic>.from(value as Map<dynamic, dynamic>);
-              allFailures.add({
-                'id': key,
-                'deviceId': deviceId,
-                ...failureData,
-                'predictedAt': DateTime.fromMillisecondsSinceEpoch(failureData['predictedAt'] ?? 0),
-                'rulDays': failureData['rulDays'] ?? 0,
-                'confidence': failureData['confidence'] ?? 0.0,
-              });
+              // Only process if value is a Map (failure data structure)
+              if (value is Map<dynamic, dynamic>) {
+                try {
+                  // Safe conversion - handle nested structures
+                  final failureData = Map<String, dynamic>.from(value.map((k, v) => MapEntry(k.toString(), v)));
+                  allFailures.add({
+                    'id': key.toString(),
+                    'deviceId': deviceId.toString(),
+                    ...failureData,
+                    'predictedAt': DateTime.fromMillisecondsSinceEpoch(
+                      failureData['predictedAt'] is int 
+                        ? failureData['predictedAt'] as int
+                        : failureData['predictedAt'] is double 
+                          ? (failureData['predictedAt'] as double).toInt()
+                          : 0
+                    ),
+                    'rulDays': failureData['rulDays'] is int 
+                      ? failureData['rulDays'] as int
+                      : failureData['rulDays'] is double 
+                        ? (failureData['rulDays'] as double).toInt()
+                        : 0,
+                    'confidence': failureData['confidence'] is double 
+                      ? failureData['confidence'] as double
+                      : failureData['confidence'] is int 
+                        ? (failureData['confidence'] as int).toDouble()
+                        : 0.0,
+                  });
+                } catch (e, stackTrace) {
+                  print('⚠️ DEBUG: Failed to parse probable failure for device $deviceId, key $key: $e');
+                  print('⚠️ DEBUG: Stack trace: $stackTrace');
+                  print('⚠️ DEBUG: Value type: ${value.runtimeType}, value: $value');
+                }
+              } else {
+                print('⚠️ DEBUG: Device $deviceId probable failure $key is not a Map (type: ${value.runtimeType}), skipping');
+              }
             });
+          } else if (probableData != null && probableData is List) {
+            // Handle List structure if needed
+            print('⚠️ DEBUG: Device $deviceId probable data is a List, not supported yet');
           }
         });
         

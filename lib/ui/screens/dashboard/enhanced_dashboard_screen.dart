@@ -10,10 +10,14 @@ import '../../../state/auth/auth_provider.dart';
 import '../../../state/devices/device_provider.dart';
 import '../../../data/models/device_model.dart';
 import '../../../data/models/alert_model.dart';
+import '../../../services/global_interval_service.dart';
 import '../auth/login_screen.dart';
 import '../owner/owner_management_screen.dart';
 import '../device_detail/device_detail_screen.dart';
 import '../logs/logs_screen.dart';
+import '../tech/tech_setup_requests_screen.dart';
+import '../maintenance/maintenance_screen.dart';
+import '../../../services/maintenance_service.dart';
 
 class EnhancedDashboardScreen extends StatefulWidget {
   const EnhancedDashboardScreen({super.key});
@@ -24,28 +28,81 @@ class EnhancedDashboardScreen extends StatefulWidget {
 
 class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
   String _selectedMetric = 'Temperature (°C)';
-  String _selectedDevice = 'Incubator';
+  String? _selectedDeviceId; // Changed to device ID instead of name
   List<Map<String, dynamic>> _timeseriesData = [];
   bool _isLoadingTimeseries = false;
   
   // Auto-refresh timer for live data
   Timer? _refreshTimer;
+  final GlobalIntervalService _globalIntervalService = GlobalIntervalService();
+  
+  // Maintenance count for tech users
+  int _pendingMaintenanceCount = 0;
+  StreamSubscription<List<Map<String, dynamic>>>? _maintenanceSubscription;
 
   @override
   void initState() {
     super.initState();
-    _loadTimeseriesData();
+    _initializeDeviceSelection();
     _startAutoRefresh();
+    _startMaintenanceCountListener();
+  }
+  
+  void _startMaintenanceCountListener() {
+    // Listen for maintenance count updates for tech users
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final user = authProvider.user;
+      
+      if (user?.role == AppConstants.roleTech) {
+        final techName = user?.displayName.isNotEmpty == true ? user?.displayName : user?.email;
+        _maintenanceSubscription?.cancel();
+        _maintenanceSubscription = MaintenanceService.getMaintenance(
+          statusFilter: 'all',
+          assignedTo: techName,
+        ).listen((maintenances) {
+          final pendingCount = maintenances.where((m) {
+            final status = m['status'] ?? 'unknown';
+            return status != 'completed';
+          }).length;
+          
+          if (mounted) {
+            setState(() {
+              _pendingMaintenanceCount = pendingCount;
+            });
+          }
+        });
+      }
+    });
   }
 
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _maintenanceSubscription?.cancel();
     super.dispose();
   }
 
-  void _startAutoRefresh() {
-    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+  void _initializeDeviceSelection() {
+    // Initialize with first available device that has liveData
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+      final devicesWithLiveData = _getDevicesWithLiveData(deviceProvider.devices);
+      
+      if (devicesWithLiveData.isNotEmpty && _selectedDeviceId == null) {
+        setState(() {
+          _selectedDeviceId = devicesWithLiveData.first.id;
+          _selectedMetric = _getAvailableMetrics(devicesWithLiveData.first).first;
+        });
+        _loadTimeseriesData();
+      }
+    });
+  }
+
+  void _startAutoRefresh() async {
+    // Use global interval service (device config overrides personal settings)
+    final refreshInterval = await _globalIntervalService.getEffectiveRefreshInterval();
+    _refreshTimer = Timer.periodic(Duration(seconds: refreshInterval), (timer) {
       if (mounted) {
         _loadTimeseriesData();
       }
@@ -53,11 +110,12 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
   }
 
   Future<void> _loadTimeseriesData() async {
+    if (_selectedDeviceId == null) return;
+    
     setState(() => _isLoadingTimeseries = true);
 
     try {
       final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
-      final deviceId = _getDeviceIdFromName(_selectedDevice);
       
       // Smart live tracking: Start from now and go back to find available data
       final now = DateTime.now();
@@ -68,26 +126,26 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       print('📅 Time range: ${oneHourAgo.toIso8601String()} to ${now.toIso8601String()}');
       
       // First try to get the last hour of data
-      var data = await deviceProvider.getTimeseriesData(deviceId, oneHourAgo, now);
+      var data = await deviceProvider.getTimeseriesData(_selectedDeviceId!, oneHourAgo, now);
       print('📊 Attempted to load last hour: ${data.length} entries');
       
       // If no recent data, try getting data from last 2 hours
       if (data.isEmpty) {
-        data = await deviceProvider.getTimeseriesData(deviceId, twoHoursAgo, now);
+        data = await deviceProvider.getTimeseriesData(_selectedDeviceId!, twoHoursAgo, now);
         print('📊 No recent data, trying last 2 hours: ${data.length} entries');
       }
       
       // If still no data, try getting any available data from today
       if (data.isEmpty) {
         final todayStart = DateTime(now.year, now.month, now.day);
-        data = await deviceProvider.getTimeseriesData(deviceId, todayStart, now);
+        data = await deviceProvider.getTimeseriesData(_selectedDeviceId!, todayStart, now);
         print('📊 No recent data, trying today: ${data.length} entries');
       }
       
       // If still no data, try getting all available data within last 24 hours
       if (data.isEmpty) {
         final yesterday = now.subtract(const Duration(hours: 24));
-        data = await deviceProvider.getTimeseriesData(deviceId, yesterday, now);
+        data = await deviceProvider.getTimeseriesData(_selectedDeviceId!, yesterday, now);
         print('📊 No today data, trying last 24h: ${data.length} entries');
       }
       
@@ -117,12 +175,10 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
           print('🎯 Using 1-hour window: ${data.length} points over ${dataSpanHours}h');
         }
       } else {
-        print('❌ No timeseries data found for $deviceId (${_selectedDevice})');
+        final device = deviceProvider.getDeviceById(_selectedDeviceId ?? '');
+        print('❌ No timeseries data found for ${device?.name ?? _selectedDeviceId}');
         print('🔍 Tried ranges: last hour, last 2 hours, today, last 24 hours');
-        
-        // Create a fallback: Try to generate a minimal chart from current live data
-        print('🆘 Attempting fallback: Create minimal chart from current live data...');
-        data = await _createFallbackLiveChart(deviceId);
+        // No fallback chart creation - let the UI handle empty state appropriately
       }
       
       print('📊 Final dataset: ${data.length} entries for live tracking');
@@ -135,6 +191,11 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
         setState(() => _isLoadingTimeseries = false);
       }
     }
+  }
+
+  // Helper method to get devices with liveData
+  List<DeviceModel> _getDevicesWithLiveData(List<DeviceModel> devices) {
+    return devices.where((device) => device.liveData != null).toList();
   }
 
   @override
@@ -164,7 +225,10 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     return AppBar(
       title: const Text(AppText.dashboard),
       leading: _buildUserMenu(),
-      actions: [_buildOwnerManagementButton()],
+      actions: [
+        _buildTechSetupRequestsButton(),
+        _buildOwnerManagementButton(),
+      ],
     );
   }
 
@@ -210,6 +274,131 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
         );
       },
     );
+  }
+
+  Widget _buildTechSetupRequestsButton() {
+    return Consumer<AuthProvider>(
+      builder: (context, authProvider, child) {
+        final user = authProvider.user;
+        if (user?.role != AppConstants.roleTech) {
+          return const SizedBox.shrink();
+        }
+        
+        return Consumer<DeviceProvider>(
+          builder: (context, deviceProvider, child) {
+            final setupRequestsCount = deviceProvider.pendingSetupRequestsCount;
+            final maintenanceRequestsCount = _getPendingMaintenanceCount(deviceProvider);
+            final totalCount = setupRequestsCount + maintenanceRequestsCount;
+            
+            return Stack(
+              children: [
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.build_circle),
+                  tooltip: 'Tech Requests',
+                  onSelected: (value) {
+                    if (value == 'setup') {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const TechSetupRequestsScreen()),
+                      );
+                    } else if (value == 'maintenance') {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const MaintenanceScreen()),
+                      );
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'setup',
+                      child: Row(
+                        children: [
+                          const Icon(Icons.build_circle, size: 20, color: AppColors.primary),
+                          const SizedBox(width: 12),
+                          const Expanded(child: Text('View Setup Requests')),
+                          if (setupRequestsCount > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: const BoxDecoration(
+                                color: Colors.red,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Text(
+                                setupRequestsCount > 9 ? '9+' : '$setupRequestsCount',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'maintenance',
+                      child: Row(
+                        children: [
+                          const Icon(Icons.build, size: 20, color: AppColors.primary),
+                          const SizedBox(width: 12),
+                          const Expanded(child: Text('View Maintenance Requests')),
+                          if (maintenanceRequestsCount > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: const BoxDecoration(
+                                color: Colors.orange,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Text(
+                                maintenanceRequestsCount > 9 ? '9+' : '$maintenanceRequestsCount',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (totalCount > 0)
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 16,
+                        minHeight: 16,
+                      ),
+                      child: Text(
+                        totalCount > 9 ? '9+' : '$totalCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  int _getPendingMaintenanceCount(DeviceProvider deviceProvider) {
+    // Return the cached count maintained by the stream listener
+    return _pendingMaintenanceCount;
   }
 
   Widget _buildOwnerManagementButton() {
@@ -303,10 +492,19 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     return _DashboardCard(
       icon: Icons.live_tv,
       title: 'Live Performance Tracking',
-      trailing: IconButton(
-        icon: Icon(Icons.refresh, color: AppColors.primary),
-        onPressed: _loadTimeseriesData,
-        tooltip: 'Refresh Live Data',
+      trailing: Row(
+        children: [
+          IconButton(
+            icon: Icon(Icons.fullscreen, color: AppColors.primary),
+            onPressed: () => _showExpandedChart(context),
+            tooltip: 'Expand Chart',
+          ),
+          IconButton(
+            icon: Icon(Icons.refresh, color: AppColors.primary),
+            onPressed: _loadTimeseriesData,
+            tooltip: 'Refresh Live Data',
+          ),
+        ],
       ),
       child: Column(
         children: [
@@ -328,31 +526,75 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
   }
 
   Widget _buildDeviceMetricSelection() {
-    return Column(
-      children: [
-        DropdownButtonFormField<String>(
-          value: _selectedDevice,
-          decoration: const InputDecoration(labelText: 'Device', border: OutlineInputBorder()),
-          items: ['Incubator', 'Freezer'].map((device) => DropdownMenuItem(value: device, child: Text(device))).toList(),
-          onChanged: (value) => _handleDeviceChange(value!),
-        ),
-        const SizedBox(height: 16),
-        DropdownButtonFormField<String>(
-          value: _selectedMetric,
-          decoration: const InputDecoration(labelText: 'Metric', border: OutlineInputBorder()),
-          items: _getAvailableMetrics().map((metric) => 
-            DropdownMenuItem(value: metric, child: Text(metric, overflow: TextOverflow.ellipsis))
-          ).toList(),
-          onChanged: (value) => setState(() => _selectedMetric = value!),
-        ),
-      ],
+    return Consumer<DeviceProvider>(
+      builder: (context, deviceProvider, child) {
+        final devicesWithLiveData = _getDevicesWithLiveData(deviceProvider.devices);
+        final selectedDevice = _selectedDeviceId != null 
+            ? deviceProvider.getDeviceById(_selectedDeviceId!)
+            : null;
+
+        if (devicesWithLiveData.isEmpty) {
+          return Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.warning.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.warning.withOpacity(0.3)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, color: AppColors.warning, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'No devices with live data available',
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Column(
+          children: [
+            DropdownButtonFormField<String>(
+              value: _selectedDeviceId,
+              decoration: const InputDecoration(labelText: 'Device', border: OutlineInputBorder()),
+              items: devicesWithLiveData.map((device) {
+                final displayText = '${device.name ?? device.model ?? "Unknown"} (${device.location ?? "Unknown Location"})';
+                return DropdownMenuItem(
+                  value: device.id,
+                  child: Text(displayText, overflow: TextOverflow.ellipsis),
+                );
+              }).toList(),
+              onChanged: (value) => _handleDeviceChange(value!),
+            ),
+            const SizedBox(height: 16),
+            if (selectedDevice != null)
+              DropdownButtonFormField<String>(
+                value: _selectedMetric,
+                decoration: const InputDecoration(labelText: 'Metric', border: OutlineInputBorder()),
+                items: _getAvailableMetrics(selectedDevice).map((metric) => 
+                  DropdownMenuItem(value: metric, child: Text(metric, overflow: TextOverflow.ellipsis))
+                ).toList(),
+                onChanged: (value) => setState(() => _selectedMetric = value!),
+              ),
+          ],
+        );
+      },
     );
   }
 
-  void _handleDeviceChange(String device) {
+  void _handleDeviceChange(String deviceId) {
+    final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+    final device = deviceProvider.getDeviceById(deviceId);
+    
+    if (device == null) return;
+
     setState(() {
-      _selectedDevice = device;
-      final availableMetrics = _getAvailableMetrics();
+      _selectedDeviceId = deviceId;
+      final availableMetrics = _getAvailableMetrics(device);
       _selectedMetric = availableMetrics.isNotEmpty ? availableMetrics.first : 'Temperature (°C)';
     });
     _loadTimeseriesData();
@@ -361,6 +603,8 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
   Widget _buildQuickDeviceAccess() {
     return Consumer<DeviceProvider>(
       builder: (context, deviceProvider, child) {
+        final devicesWithLiveData = _getDevicesWithLiveData(deviceProvider.devices);
+        
         return _DashboardCard(
           icon: Icons.devices,
           title: 'Quick Device Access',
@@ -368,14 +612,18 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
           child: Column(
             children: [
               if (deviceProvider.isLoading) const Center(child: CircularProgressIndicator()),
-              if (!deviceProvider.isLoading && deviceProvider.devices.isEmpty)
-                const Center(child: Text('No devices found')),
-              if (!deviceProvider.isLoading && deviceProvider.devices.isNotEmpty)
-                Row(children: [
-                  Expanded(child: _DeviceCard(device: _getDeviceByType(deviceProvider.devices, 'incubator'))),
-                  const SizedBox(width: 16),
-                  Expanded(child: _DeviceCard(device: _getDeviceByType(deviceProvider.devices, 'freezer'))),
-                ]),
+              if (!deviceProvider.isLoading && devicesWithLiveData.isEmpty)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'No devices with live data available',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
+                  ),
+                ),
+              if (!deviceProvider.isLoading && devicesWithLiveData.isNotEmpty)
+                _buildDeviceGrid(devicesWithLiveData),
             ],
           ),
         );
@@ -383,8 +631,31 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     );
   }
 
+  Widget _buildDeviceGrid(List<DeviceModel> devices) {
+    // For many devices, use compact grid layout
+    if (devices.length > 2) {
+      return GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: 1.5,
+        ),
+        itemCount: devices.length,
+        itemBuilder: (context, index) => _DeviceCard(device: devices[index], compact: true),
+      );
+    } else {
+      // For 1-2 devices, show in row format
+      return Row(
+        children: devices.map((device) => Expanded(child: _DeviceCard(device: device))).toList(),
+      );
+    }
+  }
+
   Widget _buildOnlineDevicesBadge(DeviceProvider deviceProvider) {
-    final onlineCount = deviceProvider.devices.where((d) => d.isOnline).length;
+    final onlineCount = deviceProvider.devices.where((d) => d.isDeviceOnline).length;
     final totalCount = deviceProvider.devices.length;
     
     return Container(
@@ -400,21 +671,6 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     );
   }
 
-  DeviceModel _getDeviceByType(List<DeviceModel> devices, String type) {
-    return devices.firstWhere(
-      (d) => d.type == type,
-      orElse: () => DeviceModel(
-        id: 'placeholder',
-        name: type.capitalize(),
-        model: type == 'incubator' ? 'BINDER CB 170' : 'BINDER UF V 500',
-        type: type,
-        serialNo: type == 'incubator' ? '20220000001994' : '20220000007549',
-        location: type == 'incubator' ? 'Lab B' : 'Lab A',
-        lastSeen: DateTime.now(),
-        firmwareVersion: type == 'incubator' ? '337.03.02' : '380.02.04',
-      ),
-    );
-  }
 
   Widget _buildLoadingIndicator() {
     return Center(
@@ -432,37 +688,72 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
   }
 
   Widget _buildTemperatureChart() {
-    final deviceId = _getDeviceIdFromName(_selectedDevice);
-    final deviceData = _timeseriesData.where((data) => data['deviceId'] == deviceId).toList();
+    if (_selectedDeviceId == null) {
+      return _buildEmptyChartState();
+    }
+    
+    final deviceData = _timeseriesData.where((data) => data['deviceId'] == _selectedDeviceId).toList();
+    
+    // Check if device is online
+    final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+    final device = deviceProvider.getDeviceById(_selectedDeviceId!);
+    
+    if (device == null) {
+      return _buildEmptyChartState();
+    }
+    
+    final isDeviceOnline = device.isDeviceOnline;
+    final now = DateTime.now();
+    final oneHourAgo = now.subtract(const Duration(hours: 1));
+    
+    // Filter data to only include last hour
+    final recentData = deviceData.where((data) {
+      final timestamp = data['timestamp'] ?? 0;
+      final dataTime = DateTime.fromMillisecondsSinceEpoch(timestamp);
+      return dataTime.isAfter(oneHourAgo);
+    }).toList();
 
+    // If device is offline and no recent data, show offline status
+    if (!isDeviceOnline && recentData.isEmpty) {
+      return _buildOfflineChartState();
+    }
+
+    // If no data at all, show empty state
     if (deviceData.isEmpty) {
       return _buildEmptyChartState();
     }
 
-    deviceData.sort((a, b) => (a['timestamp'] ?? 0).compareTo(b['timestamp'] ?? 0));
+    // Sort data with newest first (reverse chronological order)
+    deviceData.sort((a, b) => (b['timestamp'] ?? 0).compareTo(a['timestamp'] ?? 0));
     
     final metricConfig = _getMetricConfig();
-    final spots = _prepareLiveChartSpots(deviceData, metricConfig.key);
+    final spots = _prepareChartSpots(deviceData, metricConfig.key);
     
     if (spots.isEmpty) {
       return Center(child: Text('No ${_selectedMetric.toLowerCase()} data available', style: TextStyle(color: AppColors.textSecondary)));
     }
 
-    final yAxisRange = _calculateYAxisRange(deviceData, metricConfig.key);
+    final yAxisRange = _calculateYAxisRange(spots);
     
-    // Calculate smart X-axis range based on actual data span
-    final dataSpan = _calculateDataSpan(deviceData);
-    final maxX = dataSpan.maxX;
+    // Determine chart status based on device and data
+    String chartStatus = 'Live Performance (Newest → Oldest)';
+    Color statusColor = AppColors.success;
     
-    print('📊 Chart X-axis: 0 to ${maxX.toStringAsFixed(1)} minutes (${dataSpan.description})');
+    if (!isDeviceOnline) {
+      chartStatus = 'Historical Data (Device Offline)';
+      statusColor = AppColors.warning;
+    } else if (recentData.isEmpty) {
+      chartStatus = 'Historical Data (No Recent Updates)';
+      statusColor = AppColors.warning;
+    }
     
     return Container(
-      height: 220, // Slightly taller for better visibility
+      height: 220,
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          // Chart header with live indicator
-          _buildChartHeader(deviceData.length, dataSpan.description),
+          // Chart header with status indicator
+          _buildChartHeaderWithDensity(deviceData.length, chartStatus, statusColor),
           const SizedBox(height: 8),
           Expanded(
             child: Container(
@@ -481,54 +772,22 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
                 padding: const EdgeInsets.all(12),
                 child: LineChart(
                   LineChartData(
-                    gridData: _buildEnhancedGridData(maxX),
-                    titlesData: _buildEnhancedTitlesData(metricConfig.unit, maxX),
+                    gridData: _buildGridData(),
+                    titlesData: _buildTitlesData(metricConfig),
                     borderData: FlBorderData(
                       show: true,
-                      border: Border.all(
-                        color: AppColors.border.withOpacity(0.3),
-                        width: 1,
+                      border: Border(
+                        left: BorderSide(color: AppColors.border.withOpacity(0.3)),
+                        bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+                        top: BorderSide.none,
+                        right: BorderSide.none,
                       ),
                     ),
-                    minX: 0,
-                    maxX: maxX,
                     minY: yAxisRange.min,
                     maxY: yAxisRange.max,
-                    lineBarsData: [_buildEnhancedLineBarData(spots, metricConfig.unit)],
-                    // Add these for better touch interaction
-                    lineTouchData: LineTouchData(
-                      enabled: true,
-                      touchTooltipData: LineTouchTooltipData(
-                        getTooltipColor: (touchedSpot) => AppColors.primary.withOpacity(0.9),
-                        getTooltipItems: (touchedSpots) {
-                          return touchedSpots.map((touchedSpot) {
-                            final date = DateTime.now().subtract(
-                              Duration(minutes: touchedSpot.x.toInt()),
-                            );
-                            return LineTooltipItem(
-                              '${touchedSpot.y.toStringAsFixed(1)}${metricConfig.unit}\n'
-                              '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}',
-                              const TextStyle(color: Colors.white, fontSize: 12),
-                            );
-                          }).toList();
-                        },
-                      ),
-                    ),
-                    // Add range annotations for better readability
-                    rangeAnnotations: RangeAnnotations(
-                      horizontalRangeAnnotations: [
-                        HorizontalRangeAnnotation(
-                          y1: yAxisRange.min + (yAxisRange.max - yAxisRange.min) * 0.25,
-                          y2: yAxisRange.min + (yAxisRange.max - yAxisRange.min) * 0.25,
-                          color: AppColors.border.withOpacity(0.2),
-                        ),
-                        HorizontalRangeAnnotation(
-                          y1: yAxisRange.min + (yAxisRange.max - yAxisRange.min) * 0.75,
-                          y2: yAxisRange.min + (yAxisRange.max - yAxisRange.min) * 0.75,
-                          color: AppColors.border.withOpacity(0.2),
-                        ),
-                      ],
-                    ),
+                    lineBarsData: [
+                      _buildLineBarData(spots, metricConfig),
+                    ],
                   ),
                 ),
               ),
@@ -550,6 +809,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
             border: Border.all(color: AppColors.success.withOpacity(0.3)),
           ),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
                 width: 6,
@@ -572,14 +832,154 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
           ),
         ),
         const SizedBox(width: 8),
-        Text(
-          '$dataPoints data points • $description',
-          style: TextStyle(
-            fontSize: 12,
-            color: AppColors.textSecondary,
+        Expanded(
+          child: Text(
+            '$dataPoints data points • $description',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildChartHeaderWithDensity(int dataPoints, String description, Color statusColor) {
+    final densityLevel = dataPoints <= 50 ? 'Low' : 
+                        dataPoints <= 200 ? 'Medium' : 'High';
+    final densityColor = dataPoints <= 50 ? AppColors.success : 
+                        dataPoints <= 200 ? AppColors.warning : AppColors.error;
+    
+    return Row(
+      children: [
+        // Status indicator
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: statusColor.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: statusColor.withOpacity(0.3)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: statusColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                statusColor == AppColors.success ? 'LIVE' : 'OFFLINE',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: statusColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        
+        // Data density indicator
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: densityColor.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            '$densityLevel Density',
+            style: TextStyle(
+              fontSize: 10,
+              color: densityColor,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        
+        Expanded(
+          child: Text(
+            '$dataPoints points • $description',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOfflineChartState() {
+    return Container(
+      height: 220,
+      padding: const EdgeInsets.all(16),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.error.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.error.withOpacity(0.3)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: AppColors.error,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'OFFLINE',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.error,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Icon(Icons.wifi_off, size: 40, color: AppColors.error.withOpacity(0.7)),
+            const SizedBox(height: 8),
+            Text(
+              'No Data Available',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.error,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'No data available for the last hour.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.textSecondary.withOpacity(0.8),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -587,45 +987,361 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     return Container(
       height: 220,
       padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.auto_graph_rounded, size: 48, color: AppColors.textSecondary.withOpacity(0.5)),
-          const SizedBox(height: 12),
-          Text(
-            'Awaiting Live Data',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.auto_graph_rounded, size: 40, color: AppColors.textSecondary.withOpacity(0.5)),
+            const SizedBox(height: 10),
+            Text(
+              'Awaiting Live Data',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Live performance data will appear here\nwhen the device starts sending telemetry',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondary.withOpacity(0.8),
+            const SizedBox(height: 6),
+            Text(
+              'Live performance data will appear here\nwhen the device starts sending telemetry',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.textSecondary.withOpacity(0.8),
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: _loadTimeseriesData,
-            icon: Icon(Icons.refresh, size: 16),
-            label: Text('Check for Data'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary.withOpacity(0.1),
-              foregroundColor: AppColors.primary,
-              elevation: 0,
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: _loadTimeseriesData,
+              icon: Icon(Icons.refresh, size: 14),
+              label: Text('Check for Data'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary.withOpacity(0.1),
+                foregroundColor: AppColors.primary,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   // Helper methods for chart data preparation
+  
+  // Chart spots preparation with smart aggregation
+  List<FlSpot> _prepareChartSpots(List<Map<String, dynamic>> deviceData, String metricKey) {
+    if (deviceData.isEmpty) return [];
+    
+    // Sort data by timestamp
+    deviceData.sort((a, b) => (a['timestamp'] ?? 0).compareTo(b['timestamp'] ?? 0));
+    
+    final values = deviceData.map((data) => _extractValue(data, metricKey)).toList();
+    
+    // Smart aggregation based on data density
+    if (deviceData.length <= 50) {
+      // For small datasets, show all points
+      return deviceData.asMap().entries.map((entry) {
+        final index = entry.key;
+        final value = values[index];
+        return FlSpot(index.toDouble(), value);
+      }).toList();
+    } else if (deviceData.length <= 200) {
+      // For medium datasets, show every 2nd point
+      return deviceData.asMap().entries.where((entry) => entry.key % 2 == 0).map((entry) {
+        final index = entry.key;
+        final value = values[index];
+        return FlSpot((index / 2).toDouble(), value);
+      }).toList();
+    } else {
+      // For large datasets, aggregate by time windows or use min/max/avg
+      return _aggregateDataByTimeWindows(deviceData, metricKey);
+    }
+  }
+
+  List<FlSpot> _aggregateDataByTimeWindows(List<Map<String, dynamic>> deviceData, String metricKey) {
+    if (deviceData.isEmpty) return [];
+    
+    final aggregatedSpots = <FlSpot>[];
+    final int maxPoints = 100; // Maximum points to display
+    
+    // Calculate time window size based on data density
+    final timeRange = (deviceData.last['timestamp'] ?? 0) - (deviceData.first['timestamp'] ?? 0);
+    final windowSize = (timeRange / maxPoints).ceil();
+    
+    if (windowSize <= 0) return [];
+    
+    Map<String, dynamic>? currentWindowStart;
+    List<double> currentWindowValues = [];
+    int spotIndex = 0;
+    
+    for (final data in deviceData) {
+      final timestamp = data['timestamp'] ?? 0;
+      final value = _extractValue(data, metricKey);
+      
+      if (currentWindowStart == null) {
+        currentWindowStart = data;
+      }
+      
+      final windowStartTime = currentWindowStart!['timestamp'] ?? 0;
+      
+      // Check if we're still in the same time window
+      if (timestamp - windowStartTime <= windowSize) {
+        currentWindowValues.add(value);
+      } else {
+        // Time to aggregate and create a new spot
+        if (currentWindowValues.isNotEmpty) {
+          final avgValue = currentWindowValues.reduce((a, b) => a + b) / currentWindowValues.length;
+          aggregatedSpots.add(FlSpot(spotIndex.toDouble(), avgValue));
+          spotIndex++;
+        }
+        
+        // Start new window
+        currentWindowStart = data;
+        currentWindowValues = [value];
+      }
+    }
+    
+    // Add the last window
+    if (currentWindowValues.isNotEmpty) {
+      final avgValue = currentWindowValues.reduce((a, b) => a + b) / currentWindowValues.length;
+      aggregatedSpots.add(FlSpot(spotIndex.toDouble(), avgValue));
+    }
+    
+    print('DATA: Aggregated ${deviceData.length} points → ${aggregatedSpots.length} points');
+    return aggregatedSpots;
+  }
+  
+  // Grid data (same as device detail)
+  FlGridData _buildGridData() {
+    return FlGridData(
+      show: true,
+      drawVerticalLine: true,
+      drawHorizontalLine: true,
+      getDrawingHorizontalLine: (value) {
+        return FlLine(
+          color: AppColors.border.withOpacity(0.1),
+          strokeWidth: 1,
+        );
+      },
+      getDrawingVerticalLine: (value) {
+        return FlLine(
+          color: AppColors.border.withOpacity(0.1),
+          strokeWidth: 1,
+        );
+      },
+    );
+  }
+
+  // Titles data with improved X-axis labeling
+  FlTitlesData _buildTitlesData(DashboardMetricConfig metricConfig) {
+    return FlTitlesData(
+      leftTitles: AxisTitles(
+        sideTitles: SideTitles(
+          showTitles: true,
+          interval: _calculateYAxisInterval(metricConfig),
+          reservedSize: 40,
+          getTitlesWidget: (value, meta) {
+            return Text(
+              '${value.toStringAsFixed(1)}${metricConfig.unit}',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            );
+          },
+        ),
+      ),
+      bottomTitles: AxisTitles(
+        sideTitles: SideTitles(
+          showTitles: true,
+          reservedSize: 30,
+          interval: _calculateXAxisInterval(), // NEW: Smart interval calculation
+          getTitlesWidget: (value, meta) {
+            final index = value.toInt();
+            if (_selectedDeviceId == null) return const SizedBox();
+            final deviceData = _timeseriesData.where((data) => data['deviceId'] == _selectedDeviceId).toList();
+            
+            if (index >= 0 && index < deviceData.length) {
+              // Only show labels for selected intervals to avoid crowding
+              final timestamp = DateTime.fromMillisecondsSinceEpoch(
+                deviceData[index]['timestamp'] ?? 0,
+              );
+              
+              // Show time in a cleaner format
+              final shouldShowLabel = _shouldShowXAxisLabel(index, deviceData.length);
+              if (shouldShowLabel) {
+                return Text(
+                  '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 10,
+                  ),
+                );
+              }
+            }
+            return const SizedBox(); // Return empty for skipped labels
+          },
+        ),
+      ),
+      topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+      rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+    );
+  }
+
+  // Y-axis range calculation (same as device detail)
+  ({double min, double max}) _calculateYAxisRange(List<FlSpot> spots) {
+    if (spots.isEmpty) return (min: 0, max: 10);
+    
+    final values = spots.map((s) => s.y).toList();
+    final minValue = values.reduce((a, b) => a < b ? a : b);
+    final maxValue = values.reduce((a, b) => a > b ? a : b);
+    
+    // Add padding: 10% above and below the range
+    final padding = (maxValue - minValue) * 0.1;
+    final min = minValue - padding;
+    final max = maxValue + padding;
+    
+    return (min: min, max: max);
+  }
+
+  double _calculateYAxisInterval(DashboardMetricConfig metricConfig) {
+    if (_selectedDeviceId == null) {
+      return switch (metricConfig.key) {
+        'temperatureC' || 'temperatureF' => 20.0,
+        'humidity' => 25.0,
+        'co2Percent' || 'o2Percent' => 10.0,
+        'vibRms' => 2.0,
+        _ => 20.0,
+      };
+    }
+    final deviceData = _timeseriesData.where((data) => data['deviceId'] == _selectedDeviceId).toList();
+    
+    if (deviceData.isEmpty) {
+      // Default intervals based on metric type - SUPER COMPACT
+      return switch (metricConfig.key) {
+        'temperatureC' || 'temperatureF' => 20.0,  // 20° intervals
+        'humidity' => 25.0,  // 25% intervals
+        'co2Percent' || 'o2Percent' => 10.0,  // 10% intervals
+        'vibRms' => 2.0,  // 2g intervals
+        _ => 20.0,
+      };
+    }
+    
+    final values = deviceData.map((data) => _extractValue(data, metricConfig.key)).where((value) => value != 0.0).toList();
+    
+    if (values.isEmpty) {
+      return switch (metricConfig.key) {
+        'temperatureC' || 'temperatureF' => 20.0,
+        'humidity' => 25.0,
+        'co2Percent' || 'o2Percent' => 10.0,
+        'vibRms' => 2.0,
+        _ => 20.0,
+      };
+    }
+    
+    final minValue = values.reduce((a, b) => a < b ? a : b);
+    final maxValue = values.reduce((a, b) => a > b ? a : b);
+    final range = maxValue - minValue;
+    
+    // Calculate SUPER COMPACT logical interval based on data range
+    double interval;
+    
+    if (range <= 20) {
+      interval = 5.0;  // Small range: 5 unit intervals
+    } else if (range <= 50) {
+      interval = 10.0;  // Medium range: 10 unit intervals
+    } else if (range <= 100) {
+      interval = 20.0;  // Large range: 20 unit intervals
+    } else if (range <= 200) {
+      interval = 50.0; // Very large range: 50 unit intervals
+    } else {
+      interval = 100.0; // Huge range: 100 unit intervals
+    }
+    
+    // Ensure we don't have too many labels (max 3 labels for super clean look)
+    final maxLabels = 3;
+    final currentLabels = (range / interval).ceil();
+    
+    if (currentLabels > maxLabels) {
+      interval = range / maxLabels;
+      // Round to nice numbers
+      if (interval <= 5) interval = 5.0;
+      else if (interval <= 10) interval = 10.0;
+      else if (interval <= 20) interval = 20.0;
+      else if (interval <= 50) interval = 50.0;
+      else if (interval <= 100) interval = 100.0;
+      else interval = (interval / 100).ceil() * 100.0;
+    }
+    
+    return interval;
+  }
+
+  // X-axis interval calculation for smart labeling
+  double _calculateXAxisInterval() {
+    if (_selectedDeviceId == null) return 1.0;
+    final deviceData = _timeseriesData.where((data) => data['deviceId'] == _selectedDeviceId).toList();
+    
+    if (deviceData.length <= 10) return 1.0;
+    if (deviceData.length <= 30) return 2.0;
+    if (deviceData.length <= 100) return 5.0;
+    if (deviceData.length <= 200) return 10.0;
+    return (deviceData.length / 15).ceilToDouble(); // Max 15 labels
+  }
+
+  bool _shouldShowXAxisLabel(int index, int totalPoints) {
+    if (totalPoints <= 15) return true; // Show all for small datasets
+    
+    final interval = _calculateXAxisInterval();
+    return index % interval.toInt() == 0;
+  }
+
+  // Improved visual presentation with reduced clutter
+  LineChartBarData _buildLineBarData(List<FlSpot> spots, DashboardMetricConfig metricConfig) {
+    final shouldShowDots = spots.length <= 50; // Only show dots for small datasets
+    
+    return LineChartBarData(
+      spots: spots,
+      isCurved: true,
+      color: metricConfig.color,
+      gradient: LinearGradient(
+        colors: [metricConfig.color.withOpacity(0.8), metricConfig.color.withOpacity(0.3)],
+        stops: const [0.0, 1.0],
+      ),
+      barWidth: 2, // Thinner line for less visual weight
+      isStrokeCapRound: true,
+      dotData: FlDotData(
+        show: shouldShowDots, // Conditionally show dots
+        getDotPainter: (spot, percent, barData, index) {
+          // Only show dots for key points in large datasets
+          if (!shouldShowDots) {
+            final shouldShowKeyPoint = index == 0 || 
+                                      index == barData.spots.length - 1 || 
+                                      index % 20 == 0;
+            if (!shouldShowKeyPoint) return FlDotCirclePainter(radius: 0);
+          }
+          
+          return FlDotCirclePainter(
+            radius: shouldShowDots ? 3 : 2,
+            color: metricConfig.color,
+            strokeWidth: shouldShowDots ? 2 : 1,
+            strokeColor: Colors.white,
+          );
+        },
+      ),
+      belowBarData: BarAreaData(
+        show: spots.length <= 100, // Only show area for smaller datasets
+        gradient: LinearGradient(
+          colors: [metricConfig.color.withOpacity(0.3), metricConfig.color.withOpacity(0.1)],
+          stops: const [0.0, 1.0],
+          begin: Alignment.topCenter, 
+          end: Alignment.bottomCenter,
+        ),
+      ),
+    );
+  }
   
   // Smart live chart methods - adapts to available data span
   List<FlSpot> _prepareLiveChartSpots(List<Map<String, dynamic>> deviceData, String metricKey) {
@@ -641,7 +1357,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     final latestTime = sortedData.last['timestamp'] ?? now;
     final dataSpanMinutes = (latestTime - earliestTime) / (1000 * 60);
     
-    print('🎯 Chart span: ${dataSpanMinutes.toStringAsFixed(1)} minutes');
+    print('Chart span: ${dataSpanMinutes.toStringAsFixed(1)} minutes');
     
     return sortedData.map((data) {
       final timestamp = data['timestamp'] ?? 0;
@@ -666,24 +1382,6 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     }).where((spot) => spot != null).cast<FlSpot>().toList();
   }
   
-  // Legacy method for general chart data
-  List<FlSpot> _prepareChartSpots(List<Map<String, dynamic>> deviceData, String metricKey) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    const maxMinutesToShow = 60.0; // 1 hour boundary
-    
-    return deviceData.map((data) {
-      final timestamp = data['timestamp'] ?? 0;
-      final value = _extractValue(data, metricKey);
-      final minutesAgo = (now - timestamp) / (1000 * 60);
-      
-      // Enforce 1-hour boundary - don't show data older than 60 minutes
-      if (minutesAgo > maxMinutesToShow) {
-        return null; // Filter out old data
-      }
-      
-      return FlSpot(minutesAgo.toDouble(), value);
-    }).where((spot) => spot != null && spot!.y != 0.0).cast<FlSpot>().toList();
-  }
 
   // Calculate smart data span for flexible chart sizing
   ({double maxX, String description}) _calculateDataSpan(List<Map<String, dynamic>> deviceData) {
@@ -718,9 +1416,6 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     }
   }
 
-  ({double min, double max}) _calculateYAxisRange(List<Map<String, dynamic>> deviceData, String metricKey) {
-    return _calculateSmartYAxisRange(deviceData, metricKey);
-  }
 
   ({double min, double max}) _calculateSmartYAxisRange(List<Map<String, dynamic>> deviceData, String metricKey) {
     final values = deviceData.map((data) => _extractValue(data, metricKey)).where((value) => value != 0.0).toList();
@@ -800,16 +1495,6 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     return 15.0;
   }
 
-  FlGridData _buildGridData() {
-    return FlGridData(
-      show: true,
-      drawVerticalLine: true,
-      horizontalInterval: 5,
-      verticalInterval: 10,
-      getDrawingHorizontalLine: (value) => FlLine(color: AppColors.border.withOpacity(0.3), strokeWidth: 1),
-      getDrawingVerticalLine: (value) => FlLine(color: AppColors.border.withOpacity(0.3), strokeWidth: 1),
-    );
-  }
 
   FlTitlesData _buildLiveTitlesData(String unit, [double maxX = 60.0]) {
     return _buildEnhancedTitlesData(unit, maxX);
@@ -876,36 +1561,6 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     );
   }
 
-  FlTitlesData _buildTitlesData(String unit) {
-    return FlTitlesData(
-      show: true,
-      rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-      topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-      bottomTitles: AxisTitles(
-        sideTitles: SideTitles(
-          showTitles: true,
-          reservedSize: 30,
-          interval: 30,
-          getTitlesWidget: (value, meta) {
-            return switch (value.toInt()) {
-              0 => const Text('Now'),
-              60 => const Text('1h ago'),
-              120 => const Text('2h ago'),
-              _ => const Text(''),
-            };
-          },
-        ),
-      ),
-      leftTitles: AxisTitles(
-        sideTitles: SideTitles(
-          showTitles: true,
-          interval: 10,
-          reservedSize: 40,
-          getTitlesWidget: (value, meta) => Text('${value.toStringAsFixed(1)}$unit', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-        ),
-      ),
-    );
-  }
 
   LineChartBarData _buildLiveLineBarData(List<FlSpot> spots) {
     return _buildEnhancedLineBarData(spots, '°C');
@@ -982,55 +1637,31 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     return variance < 5.0; // Adjust threshold based on your data
   }
 
-  LineChartBarData _buildLineBarData(List<FlSpot> spots) {
-    return LineChartBarData(
-      spots: spots,
-      isCurved: true,
-      color: AppColors.primary,
-      gradient: LinearGradient(
-        colors: [AppColors.primary.withOpacity(0.8), AppColors.primary.withOpacity(0.3)],
-        stops: const [0.0, 1.0],
-      ),
-      barWidth: 3,
-      isStrokeCapRound: true,
-      dotData: FlDotData(
-        show: true,
-        getDotPainter: (spot, percent, barData, index) => FlDotCirclePainter(
-          radius: 4, color: AppColors.primary, strokeWidth: 2, strokeColor: Colors.white,
-        ),
-      ),
-      belowBarData: BarAreaData(
-        show: true,
-        gradient: LinearGradient(
-          colors: [AppColors.primary.withOpacity(0.3), AppColors.primary.withOpacity(0.1)],
-          stops: const [0.0, 1.0],
-          begin: Alignment.topCenter, 
-          end: Alignment.bottomCenter,
-        ),
-      ),
-    );
-  }
-
 
   DashboardMetricConfig _getMetricConfig() {
     const configs = {
-      'Temperature (°C)': DashboardMetricConfig(key: 'temperatureC', unit: '°C'),
-      'Temperature (°F)': DashboardMetricConfig(key: 'temperatureF', unit: '°F'),
-      'Humidity (%)': DashboardMetricConfig(key: 'humidity', unit: '%'),
-      'CO₂ (%)': DashboardMetricConfig(key: 'co2Percent', unit: '%'),
-      'O₂ (%)': DashboardMetricConfig(key: 'o2Percent', unit: '%'),
-      'Vibration (RMS)': DashboardMetricConfig(key: 'vibRms', unit: 'g'),
+      'Temperature (°C)': DashboardMetricConfig(key: 'temperatureC', unit: '°C', color: AppColors.warning),
+      'Temperature (°F)': DashboardMetricConfig(key: 'temperatureF', unit: '°F', color: AppColors.warning),
+      'Humidity (%)': DashboardMetricConfig(key: 'humidity', unit: '%', color: AppColors.info),
+      'CO₂ (%)': DashboardMetricConfig(key: 'co2Percent', unit: '%', color: AppColors.error),
+      'O₂ (%)': DashboardMetricConfig(key: 'o2Percent', unit: '%', color: AppColors.success),
+      'Vibration (RMS)': DashboardMetricConfig(key: 'vibRms', unit: 'g', color: AppColors.secondary),
     };
     
-    return configs[_selectedMetric] ?? const DashboardMetricConfig(key: 'temperatureC', unit: '°C');
+    return configs[_selectedMetric] ?? const DashboardMetricConfig(key: 'temperatureC', unit: '°C', color: AppColors.warning);
   }
 
-  List<String> _getAvailableMetrics() {
-    return switch (_selectedDevice) {
-      'Incubator' => ['Temperature (°C)', 'Temperature (°F)', 'Humidity (%)', 'CO₂ (%)', 'O₂ (%)'],
-      'Freezer' => ['Temperature (°C)', 'Temperature (°F)', 'Vibration (RMS)'],
-      _ => ['Temperature (°C)'],
-    };
+  List<String> _getAvailableMetrics(DeviceModel device) {
+    final deviceType = device.type?.toLowerCase() ?? '';
+    final deviceName = device.name?.toLowerCase() ?? '';
+    
+    if (deviceType == 'incubator' || deviceName.contains('incubator')) {
+      return ['Temperature (°C)', 'Temperature (°F)', 'Humidity (%)', 'CO₂ (%)', 'O₂ (%)'];
+    } else if (deviceType == 'freezer' || deviceName.contains('freezer')) {
+      return ['Temperature (°C)', 'Temperature (°F)', 'Vibration (RMS)'];
+    } else {
+      return ['Temperature (°C)'];
+    }
   }
 
   double _extractValue(Map<String, dynamic> data, String metricKey) {
@@ -1051,65 +1682,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     return (temperatureC as num?)?.toDouble() ?? 0.0;
   }
 
-  // Fallback method to create minimal chart from live data when no timeseries available
-  Future<List<Map<String, dynamic>>> _createFallbackLiveChart(String deviceId) async {
-    try {
-      // Use the device provider to get live data
-      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
-      final devices = deviceProvider.devices;
-      
-      // Find the device by serial number
-      final device = devices.where((d) => d.serialNo == deviceId).first;
-      final liveData = device.liveData;
-      
-      if (liveData != null) {
-        // Create a minimal dataset with current live data
-        print('🎯 Creating fallback chart from live data for ${device.model}');
-        
-        // Generate a few chart points to create a minimal visualization
-        final now = DateTime.now().millisecondsSinceEpoch;
-        final samplePoints = <Map<String, dynamic>>[];
-        
-        // Create 3-5 sample points descending from current time (simulating recent activity)
-        for (int i = 0; i < 4; i++) {
-          final timestamp = now - (i * 60000); // 1 minute intervals
-          final value = liveData.temperatureC;
-          
-          if (device.type == 'freezer' && value is Map) {
-            // Handle freezer nested temperature
-            final tempData = Map<String, dynamic>.from(value as Map<Object?, Object?>);
-            samplePoints.add({
-              'timestamp': timestamp,
-              'temperatureC': tempData['air'] ?? tempData.values.first ?? 0.0,
-              'deviceId': deviceId,
-            });
-          } else {
-            // Handle incubator flat temperature
-            samplePoints.add({
-              'timestamp': timestamp,
-              'temperatureC': value?.toDouble() ?? 37.0,
-              'deviceId': deviceId,
-            });
-          }
-        }
-        
-        print('🆘 Fallback chart: Created ${samplePoints.length} sample points');
-        return samplePoints;
-      }
-    } catch (e) {
-      print('❌ Fallback chart creation failed: $e');
-    }
-    
-    return [];
-  }
 
-  String _getDeviceIdFromName(String deviceName) {
-    return switch (deviceName) {
-      'Incubator' => '20220000001994', // Serial number from timeseries structure
-      'Freezer' => '20220000007549',   // Serial number from timeseries structure
-      _ => '',
-    };
-  }
 
   void _showSignOutDialog(BuildContext context) {
     showDialog(
@@ -1134,6 +1707,203 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  void _showExpandedChart(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: Container(
+          width: MediaQuery.of(context).size.width * 0.95,
+          height: MediaQuery.of(context).size.height * 0.8,
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.3),
+                blurRadius: 20,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              // Header
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(16),
+                    topRight: Radius.circular(16),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.fullscreen, color: Colors.white),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Consumer<DeviceProvider>(
+                        builder: (context, deviceProvider, child) {
+                          final device = _selectedDeviceId != null 
+                              ? deviceProvider.getDeviceById(_selectedDeviceId!)
+                              : null;
+                          final deviceName = device?.name ?? 'Unknown Device';
+                          return Text(
+                            'Expanded Chart - $deviceName - $_selectedMetric',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+              ),
+              // Chart controls
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Expanded(child: _buildDeviceMetricSelection()),
+                    const SizedBox(width: 16),
+                    IconButton(
+                      icon: Icon(Icons.refresh, color: AppColors.primary),
+                      onPressed: () {
+                        _loadTimeseriesData();
+                        Navigator.pop(context);
+                        _showExpandedChart(context);
+                      },
+                      tooltip: 'Refresh Data',
+                    ),
+                  ],
+                ),
+              ),
+              // Expanded chart
+              Expanded(
+                child: Container(
+                  margin: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: _isLoadingTimeseries ? _buildLoadingIndicator() : _buildExpandedChart(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExpandedChart() {
+    if (_selectedDeviceId == null) {
+      return _buildEmptyChartState();
+    }
+    final deviceData = _timeseriesData.where((data) => data['deviceId'] == _selectedDeviceId).toList();
+    
+    if (deviceData.isEmpty) {
+      return _buildEmptyChartState();
+    }
+
+    // Sort data with newest first (reverse chronological order)
+    deviceData.sort((a, b) => (b['timestamp'] ?? 0).compareTo(a['timestamp'] ?? 0));
+    
+    final metricConfig = _getMetricConfig();
+    final spots = _prepareChartSpots(deviceData, metricConfig.key);
+    
+    if (spots.isEmpty) {
+      return Center(child: Text('No ${_selectedMetric.toLowerCase()} data available', style: TextStyle(color: AppColors.textSecondary)));
+    }
+
+    final yAxisRange = _calculateYAxisRange(spots);
+    
+    return Container(
+      padding: const EdgeInsets.all(16),
+      child: InteractiveViewer(
+        boundaryMargin: const EdgeInsets.all(20),
+        minScale: 0.5,
+        maxScale: 4.0,
+        child: LineChart(
+          LineChartData(
+            gridData: _buildGridData(),
+            titlesData: _buildExpandedTitlesData(metricConfig, deviceData),
+            borderData: FlBorderData(
+              show: true,
+              border: Border(
+                left: BorderSide(color: AppColors.border.withOpacity(0.3)),
+                bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+                top: BorderSide.none,
+                right: BorderSide.none,
+              ),
+            ),
+            minY: yAxisRange.min,
+            maxY: yAxisRange.max,
+            lineBarsData: [
+              _buildLineBarData(spots, metricConfig),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  FlTitlesData _buildExpandedTitlesData(DashboardMetricConfig metricConfig, List<Map<String, dynamic>> deviceData) {
+    return FlTitlesData(
+      leftTitles: AxisTitles(
+        sideTitles: SideTitles(
+          showTitles: true,
+          interval: _calculateYAxisInterval(metricConfig),
+          reservedSize: 60,
+          getTitlesWidget: (value, meta) {
+            return Text(
+              '${value.toStringAsFixed(1)}${metricConfig.unit}',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            );
+          },
+        ),
+      ),
+      bottomTitles: AxisTitles(
+        sideTitles: SideTitles(
+          showTitles: true,
+          reservedSize: 40,
+          interval: deviceData.length > 20 ? (deviceData.length / 10).ceil().toDouble() : 1,
+          getTitlesWidget: (value, meta) {
+            final index = value.toInt();
+            if (index >= 0 && index < deviceData.length) {
+              final timestamp = DateTime.fromMillisecondsSinceEpoch(
+                deviceData[index]['timestamp'] ?? 0,
+              );
+              return Text(
+                '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}',
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 10,
+                ),
+              );
+            }
+            return const SizedBox();
+          },
+        ),
+      ),
+      topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+      rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
     );
   }
 }
@@ -1164,8 +1934,10 @@ class _DashboardCard extends StatelessWidget {
               children: [
                 Icon(icon, color: AppColors.primary),
                 const SizedBox(width: 8),
-                Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                if (trailing != null) ...[const Spacer(), trailing!],
+                Expanded(
+                  child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+                if (trailing != null) trailing!,
               ],
             ),
             const SizedBox(height: 16),
@@ -1206,15 +1978,41 @@ class _AlertItem extends StatelessWidget {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    Text('Device: ${_getDeviceName(alert.deviceId)}', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                    Expanded(
+                      child: Consumer<DeviceProvider>(
+                        builder: (context, deviceProvider, child) {
+                          final device = deviceProvider.getDeviceById(alert.deviceId);
+                          final deviceName = device?.name ?? device?.model ?? 'Unknown Device';
+                          return Text(
+                            'Device: $deviceName',
+                            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          );
+                        },
+                      ),
+                    ),
                     const SizedBox(width: 8),
-                    Text(_formatTimeAgo(alert.timestamp), style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                    Flexible(
+                      child: Text(
+                        _formatTimeAgo(alert.timestamp),
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
+                    ),
                   ],
                 ),
               ],
             ),
           ),
-          Text(alert.severity.toUpperCase(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+          Flexible(
+            child: Text(
+              alert.severity.toUpperCase(),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
     );
@@ -1226,16 +2024,6 @@ class _AlertItem extends StatelessWidget {
       'warning' => AppColors.alertWarning,
       'info' => AppColors.alertInfo,
       _ => AppColors.textSecondary,
-    };
-  }
-
-  String _getDeviceName(String deviceId) {
-    return switch (deviceId) {
-      '20220000001994' => 'Incubator',
-      '20220000007549' => 'Freezer',
-      'SXL90OgtnvVaySjf0uZAmxDN7503' => 'Incubator', // Fallback for old IDs
-      '9xlWS3FcbndS8B9SPrrka3dweD12' => 'Freezer',   // Fallback for old IDs
-      _ => 'Unknown Device',
     };
   }
 
@@ -1252,22 +2040,27 @@ class _AlertItem extends StatelessWidget {
 
 class _DeviceCard extends StatelessWidget {
   final DeviceModel device;
+  final bool compact;
 
-  const _DeviceCard({required this.device});
+  const _DeviceCard({required this.device, this.compact = false});
 
   @override
   Widget build(BuildContext context) {
     final liveData = device.liveData;
     final statusColor = device.statusColor;
-    final icon = device.type == 'incubator' ? Icons.science : Icons.ac_unit;
+    final icon = device.type == 'incubator' ? Icons.science : 
+                device.type == 'freezer' ? Icons.ac_unit : Icons.devices;
     
     final temperature = liveData != null ? '${liveData.temperatureC.toStringAsFixed(1)}°C' : 'N/A';
     final additionalInfo = _getAdditionalInfo(device, liveData);
+    final displayName = compact 
+        ? '${device.name ?? device.model ?? "Unknown"} (${device.location ?? "N/A"})'
+        : '${device.name ?? device.model ?? "Unknown Device"}';
     
     return GestureDetector(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => DeviceDetailScreen(device: device))),
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(compact ? 12 : 16),
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(12),
@@ -1276,33 +2069,50 @@ class _DeviceCard extends StatelessWidget {
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
           children: [
             Row(
               children: [
-                Icon(icon, size: 24, color: AppColors.primary),
-                const SizedBox(width: 8),
-                Expanded(child: Text(device.model ?? 'Unknown Device', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(color: statusColor.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
-                    child: Text(device.statusText, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor), overflow: TextOverflow.ellipsis),
+                Icon(icon, size: compact ? 20 : 24, color: AppColors.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    displayName,
+                    style: TextStyle(
+                      fontSize: compact ? 12 : 14,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: compact ? 1 : 2,
                   ),
                 ),
+                if (!compact)
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(color: statusColor.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
+                      child: Text(device.statusText, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor), overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
               ],
             ),
-            const SizedBox(height: 12),
-            Text(temperature, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
-            const SizedBox(height: 4),
-            Text(additionalInfo, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(liveData?.doorStatus == 'open' ? Icons.open_in_new : Icons.lock, size: 14, color: liveData?.doorStatus == 'open' ? AppColors.warning : AppColors.success),
-                const SizedBox(width: 4),
-                Text('Door: ${liveData?.doorStatus ?? 'Unknown'}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-              ],
+            SizedBox(height: compact ? 6 : 12),
+            Text(
+              temperature,
+              style: TextStyle(fontSize: compact ? 16 : 20, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
             ),
+            if (!compact) ...[
+              const SizedBox(height: 4),
+              Text(additionalInfo, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(liveData?.doorStatus == 'open' ? Icons.open_in_new : Icons.lock, size: 14, color: liveData?.doorStatus == 'open' ? AppColors.warning : AppColors.success),
+                  const SizedBox(width: 4),
+                  Text('Door: ${liveData?.doorStatus ?? 'Unknown'}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -1332,6 +2142,7 @@ extension StringExtension on String {
 class DashboardMetricConfig {
   final String key;
   final String unit;
+  final Color color;
   
-  const DashboardMetricConfig({required this.key, required this.unit});
+  const DashboardMetricConfig({required this.key, required this.unit, required this.color});
 }

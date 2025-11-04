@@ -1,6 +1,36 @@
-import 'package:firebase_database/firebase_database.dart';
-
 import 'package:flutter/material.dart';
+
+// Helper function to parse timestamp (handles both seconds and milliseconds)
+DateTime _parseTimestamp(dynamic timestampValue) {
+  try {
+    if (timestampValue == null) {
+      return DateTime.now();
+    }
+    
+    final timestamp = (timestampValue as num).toInt();
+    
+    // Handle invalid/negative timestamps
+    if (timestamp < 0) {
+      print('⚠️ Warning: Negative timestamp detected: $timestamp. Using current time instead.');
+      return DateTime.now();
+    }
+    
+    // Check if timestamp is in seconds (< year 2001 in milliseconds) or milliseconds
+    // Timestamps before year 2001 (946684800000 ms) are likely in seconds
+    final bool isInSeconds = timestamp < 946684800000; // Jan 1, 2001 in milliseconds
+    
+    if (isInSeconds) {
+      // Convert seconds to milliseconds
+      return DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
+    } else {
+      // Already in milliseconds
+      return DateTime.fromMillisecondsSinceEpoch(timestamp);
+    }
+  } catch (e) {
+    print('⚠️ Error parsing timestamp: $timestampValue, error: $e. Using current time.');
+    return DateTime.now();
+  }
+}
 
 class DeviceModel {
   final String id;
@@ -9,12 +39,32 @@ class DeviceModel {
   final String? model;
   final String? serialNo;
   final String? location;
+  final String? description;
+  final String? status;
   final DateTime? lastSeen;
   final String? firmwareVersion;
   final DeviceData? liveData;
   final DeviceConfig? config;
   final double? healthIndex;
   final int? remainingUsefulLife;
+  
+  // Configuration fields
+  final bool? isOnline;
+  final bool? enableAlerts;
+  final bool? enableTimeseries;
+  final bool? enableLiveData;
+  final int? dataIntervalSeconds;
+  final int? heartbeatIntervalMinutes;
+  final int? alertThresholdMinutes;
+  
+  // Data source paths
+  final String? dataSource;
+  final String? timeseriesSource;
+  final String? alertsSource;
+  final String? configSource;
+  
+  // Device image
+  final String? imageUrl;
 
   DeviceModel({
     required this.id,
@@ -23,12 +73,26 @@ class DeviceModel {
     this.model,
     this.serialNo,
     this.location,
+    this.description,
+    this.status,
     this.lastSeen,
     this.firmwareVersion,
     this.liveData,
     this.config,
     this.healthIndex,
     this.remainingUsefulLife,
+    this.isOnline,
+    this.enableAlerts,
+    this.enableTimeseries,
+    this.enableLiveData,
+    this.dataIntervalSeconds,
+    this.heartbeatIntervalMinutes,
+    this.alertThresholdMinutes,
+    this.dataSource,
+    this.timeseriesSource,
+    this.alertsSource,
+    this.configSource,
+    this.imageUrl,
   });
 
   factory DeviceModel.fromMap(String id, Map<String, dynamic> data) {
@@ -45,19 +109,37 @@ class DeviceModel {
       
       final result = DeviceModel(
         id: id,
-        name: profileData['model'] ?? _getDefaultName(profileData['type']), // Use model from profile
+        name: profileData['name'] ?? profileData['model'] ?? _getDefaultName(profileData['type']),
         type: profileData['type'] ?? 'unknown',
         model: profileData['model'] ?? 'Unknown Model',
         serialNo: profileData['serialNo'] ?? 'N/A',
         location: profileData['location'] ?? 'Unknown Location',
+        description: profileData['description'],
+        status: profileData['status'] ?? 'active',
         lastSeen: liveDataRaw?['timestamp'] != null 
-            ? DateTime.fromMillisecondsSinceEpoch(liveDataRaw!['timestamp'] * 1000) // Convert to milliseconds
+            ? _parseTimestamp(liveDataRaw!['timestamp'])
             : null,
         firmwareVersion: profileData['firmware']?['version'] ?? 'Unknown',
         liveData: liveDataRaw != null ? DeviceData.fromMap(liveDataRaw) : null,
         config: data['config'] != null ? DeviceConfig.fromMap(Map<String, dynamic>.from(data['config'] as Map<Object?, Object?>)) :null,
         healthIndex: data['healthIndex']?.toDouble(),
-        remainingUsefulLife: data['remainingUsefulLife'],      );
+        remainingUsefulLife: data['remainingUsefulLife'],
+        // Configuration fields
+        isOnline: profileData['isOnline'] ?? true,
+        enableAlerts: profileData['enableAlerts'] ?? true,
+        enableTimeseries: profileData['enableTimeseries'] ?? true,
+        enableLiveData: profileData['enableLiveData'] ?? true,
+        dataIntervalSeconds: profileData['dataIntervalSeconds'] ?? 30,
+        heartbeatIntervalMinutes: profileData['heartbeatIntervalMinutes'] ?? 5,
+        alertThresholdMinutes: profileData['alertThresholdMinutes'] ?? 60,
+        // Data source paths
+        dataSource: profileData['dataSource'] ?? '/devices/$id/liveData',
+        timeseriesSource: profileData['timeseriesSource'] ?? '/timeseries/$id',
+        alertsSource: profileData['alertsSource'] ?? '/alerts',
+        configSource: profileData['configSource'] ?? '/devices/$id/config',
+        // Device image
+        imageUrl: profileData['imageUrl'],
+      );
       print('DeviceModel.fromMap: Successfully parsed device $id');
       return result;
     } catch (e, stackTrace) {
@@ -88,7 +170,7 @@ class DeviceModel {
 
   /// Get simple type name for cards
   String get typeName {
-    return type != null ? _getDefaultName(type)! : 'Unknown';
+    return type != null ? _getDefaultName(type) : 'Unknown';
   }
 
   Map<String, dynamic> toMap() {
@@ -99,8 +181,22 @@ class DeviceModel {
         'model': model,
         'serialNo': serialNo,
         'location': location,
+        'description': description,
+        'status': status,
         'lastSeen': lastSeen?.millisecondsSinceEpoch,
         'firmwareVersion': firmwareVersion,
+        'isOnline': isOnline,
+        'enableAlerts': enableAlerts,
+        'enableTimeseries': enableTimeseries,
+        'enableLiveData': enableLiveData,
+        'dataIntervalSeconds': dataIntervalSeconds,
+        'heartbeatIntervalMinutes': heartbeatIntervalMinutes,
+        'alertThresholdMinutes': alertThresholdMinutes,
+        'dataSource': dataSource,
+        'timeseriesSource': timeseriesSource,
+        'alertsSource': alertsSource,
+        'configSource': configSource,
+        'imageUrl': imageUrl,
       },
       'liveData': liveData?.toMap(),
       'config': config?.toMap(),
@@ -116,12 +212,26 @@ class DeviceModel {
     String? model,
     String? serialNo,
     String? location,
+    String? description,
+    String? status,
     DateTime? lastSeen,
     String? firmwareVersion,
     DeviceData? liveData,
     DeviceConfig? config,
     double? healthIndex,
     int? remainingUsefulLife,
+    bool? isOnline,
+    bool? enableAlerts,
+    bool? enableTimeseries,
+    bool? enableLiveData,
+    int? dataIntervalSeconds,
+    int? heartbeatIntervalMinutes,
+    int? alertThresholdMinutes,
+    String? dataSource,
+    String? timeseriesSource,
+    String? alertsSource,
+    String? configSource,
+    String? imageUrl,
   }) {
     return DeviceModel(
       id: id ?? this.id,
@@ -130,27 +240,65 @@ class DeviceModel {
       model: model ?? this.model,
       serialNo: serialNo ?? this.serialNo,
       location: location ?? this.location,
+      description: description ?? this.description,
+      status: status ?? this.status,
       lastSeen: lastSeen ?? this.lastSeen,
       firmwareVersion: firmwareVersion ?? this.firmwareVersion,
       liveData: liveData ?? this.liveData,
       config: config ?? this.config,
       healthIndex: healthIndex ?? this.healthIndex,
       remainingUsefulLife: remainingUsefulLife ?? this.remainingUsefulLife,
+      isOnline: isOnline ?? this.isOnline,
+      enableAlerts: enableAlerts ?? this.enableAlerts,
+      enableTimeseries: enableTimeseries ?? this.enableTimeseries,
+      enableLiveData: enableLiveData ?? this.enableLiveData,
+      dataIntervalSeconds: dataIntervalSeconds ?? this.dataIntervalSeconds,
+      heartbeatIntervalMinutes: heartbeatIntervalMinutes ?? this.heartbeatIntervalMinutes,
+      alertThresholdMinutes: alertThresholdMinutes ?? this.alertThresholdMinutes,
+      dataSource: dataSource ?? this.dataSource,
+      timeseriesSource: timeseriesSource ?? this.timeseriesSource,
+      alertsSource: alertsSource ?? this.alertsSource,
+      configSource: configSource ?? this.configSource,
+      imageUrl: imageUrl ?? this.imageUrl,
     );
   }
 
   // Method to determine if device is online based on liveData status
-  bool get isOnline {
+  bool get isDeviceOnline {
     return liveData != null ? liveData!.status == 'online' : false;
+  }
+
+  // Method to check if device is online but not sending telemetry
+  bool get isOnlineButNotSendingData {
+    if (!isDeviceOnline) return false; // Only check if device shows as online
+    
+    if (liveData == null || lastSeen == null) return true; // No data = not sending
+    
+    final now = DateTime.now();
+    final timeSinceLastData = now.difference(lastSeen!);
+    
+    // Get expected data interval (default to 30 seconds if not configured)
+    final expectedIntervalSeconds = dataIntervalSeconds ?? 30;
+    
+    // Consider it "not sending" if no data received for more than 3x the expected interval
+    // This accounts for network delays but catches actual telemetry failures
+    final thresholdSeconds = expectedIntervalSeconds * 3;
+    
+    return timeSinceLastData.inSeconds > thresholdSeconds;
   }
 
   // Method to get device status text
   String get statusText {
-    if (isOnline) {
+    if (isDeviceOnline) {
       return 'Online';
     } else if (lastSeen != null) {
       final now = DateTime.now();
       final timeDifference = now.difference(lastSeen!);
+      
+      // Handle negative time differences (invalid timestamp)
+      if (timeDifference.isNegative) {
+        return 'Offline';
+      }
       
       if (timeDifference.inMinutes < 60) {
         return 'Offline (${timeDifference.inMinutes}m ago)';
@@ -166,7 +314,7 @@ class DeviceModel {
 
   // Method to get status color
   Color get statusColor {
-    if (isOnline) {
+    if (isDeviceOnline) {
       return const Color(0xFF4CAF50); // Green for online
     } else {
       return const Color(0xFFF44336); // Red for offline
@@ -214,16 +362,26 @@ class DeviceData {
         temperatureValue = (data['temperatureC'] as num?)?.toDouble(); // safer conversion
       }
       
-      // Convert vibRms safely
-      final vibRmsConverted = (data['vibRms'] as num?)?.toDouble();
-      
+      // Parse doorStatus: Support both string format ("open"/"closed") and legacy integer format (1=closed, 0=open)
+      String? parsedDoorStatus;
+      if (data['doorStatus'] != null) {
+        // New format: string ("open" or "closed")
+        final doorStr = data['doorStatus'].toString().toLowerCase();
+        parsedDoorStatus = (doorStr == 'open' || doorStr == 'closed') ? doorStr : null;
+      } else if (data['door'] != null) {
+        // Legacy format: integer (1 = closed, 0 = open)
+        parsedDoorStatus = (data['door'] == 1 || data['door'] == '1') ? 'closed' : 'open';
+      }
+
       final result = DeviceData(
-        timestamp: DateTime.fromMillisecondsSinceEpoch(data['timestamp'] != null ? ((data['timestamp'] as num) * 1000).round() : DateTime.now().millisecondsSinceEpoch), // Convert to milliseconds - safer conversion
+        timestamp: data['timestamp'] != null 
+            ? _parseTimestamp(data['timestamp'])
+            : DateTime.now(),
         temperatureC: temperatureValue ?? 0.0,
         humidity: (data['humidity'] as num?)?.toDouble(),
         co2: (data['co2Percent'] as num?)?.toDouble(), // NEW: Changed from 'co2' to 'co2Percent' - safer conversion
         o2: (data['o2Percent'] as num?)?.toDouble(),   // NEW: Changed from 'o2' to 'o2Percent' - safer conversion
-        doorStatus: data['door'] == 1 ? 'closed' : 'open', // NEW: Convert binary to string
+        doorStatus: parsedDoorStatus, // Support both string and legacy integer formats
         serviceStatus: data['serviceStatus']?.toString(),
         status: data['status'] ?? 'unknown', // Extract status from liveData
         vibRms: (data['vibRms'] as num?)?.toDouble(), // Extract vibration data - safer conversion
