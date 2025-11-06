@@ -28,9 +28,22 @@ try {
     throw new Error(`Invalid database URL: must contain .firebasedatabase.app. Got: ${databaseURL}`);
   }
   
-  // Check for invalid characters in the URL
-  if (/[\.#\$\[\]]/.test(databaseURL)) {
-    throw new Error(`Invalid database URL: contains invalid characters (., #, $, [, ]). Got: ${databaseURL}`);
+  // Extract the path portion (after .app) and check for invalid characters there
+  // Dots are allowed in domain names, but not in paths
+  const urlParts = databaseURL.split('.firebasedatabase.app');
+  if (urlParts.length > 1 && urlParts[1]) {
+    const pathPortion = urlParts[1];
+    // Check for invalid characters in the path portion only
+    if (/[#\$\[\]]/.test(pathPortion)) {
+      throw new Error(`Invalid database URL: path contains invalid characters (#, $, [, ]). URL should be just the base URL without paths. Got: ${databaseURL}`);
+    }
+  }
+  
+  // Validate it's a proper URL format
+  try {
+    new URL(databaseURL);
+  } catch (e) {
+    throw new Error(`Invalid database URL format: ${databaseURL}. Error: ${e.message}`);
   }
   
   console.log(`📡 Using database URL: ${databaseURL}`);
