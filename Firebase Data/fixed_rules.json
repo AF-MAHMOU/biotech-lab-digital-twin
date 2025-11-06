@@ -114,8 +114,9 @@
       
       "$alertId": {
         // Admin/owner/tech (for logical alerts) or devices can create/modify alerts
-        // Note: Cloud Functions use Admin SDK and bypass rules, so this mainly applies to Flutter service
-        ".write": "auth != null && ((root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')) || (auth.token.email !== null && auth.token.email.endsWith('@lab.local')))",
+        // Also allow service accounts (for GitHub Actions/Cloud Functions)
+        // Note: Service accounts should use Admin SDK which bypasses rules, but this is a fallback
+        ".write": "auth != null && ((root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')) || (auth.token.email !== null && (auth.token.email.endsWith('@lab.local') || auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
         
         // Alert acknowledgment - any authenticated user with valid role can acknowledge
         "ackBy": {
