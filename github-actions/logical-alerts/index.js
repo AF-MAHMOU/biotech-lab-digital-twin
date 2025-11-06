@@ -49,17 +49,14 @@ try {
   console.log(`📡 Using database URL: ${databaseURL}`);
 
   if (!admin.apps.length) {
-    // Initialize with databaseAuthVariableOverride to ensure Admin SDK bypasses rules
-    // This allows the service account to write to the database regardless of security rules
+    // Initialize Admin SDK - it should automatically bypass security rules
+    // when using service account credentials with proper IAM permissions
     admin.initializeApp({
       credential: admin.credential.cert(serviceAccount),
       databaseURL: databaseURL,
-      databaseAuthVariableOverride: {
-        uid: 'service-account-logical-alerts',
-      },
     });
     console.log('✅ Firebase Admin initialized with service account: logical-alerts-bot');
-    console.log('   Using databaseAuthVariableOverride to bypass security rules');
+    console.log('   Admin SDK should bypass security rules with service account credentials');
   }
 } catch (error) {
   console.error('❌ Failed to initialize Firebase Admin:', error.message);
