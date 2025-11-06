@@ -7,7 +7,33 @@ try {
   }
 
   const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-  const databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+  
+  // Get database URL from environment or use default
+  let databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+  
+  // Clean up the URL - remove quotes, whitespace, trailing slashes, and newlines
+  databaseURL = databaseURL
+    .trim()
+    .replace(/^["']|["']$/g, '') // Remove surrounding quotes
+    .replace(/\/+$/, '') // Remove trailing slashes
+    .replace(/\s+/g, '') // Remove all whitespace/newlines
+    .replace(/[\n\r]/g, ''); // Remove newlines
+  
+  // Validate URL format - must be a valid Firebase Realtime Database URL
+  if (!databaseURL.startsWith('https://')) {
+    throw new Error(`Invalid database URL: must start with https://. Got: ${databaseURL}`);
+  }
+  
+  if (!databaseURL.includes('.firebasedatabase.app')) {
+    throw new Error(`Invalid database URL: must contain .firebasedatabase.app. Got: ${databaseURL}`);
+  }
+  
+  // Check for invalid characters in the URL
+  if (/[\.#\$\[\]]/.test(databaseURL)) {
+    throw new Error(`Invalid database URL: contains invalid characters (., #, $, [, ]). Got: ${databaseURL}`);
+  }
+  
+  console.log(`📡 Using database URL: ${databaseURL}`);
 
   if (!admin.apps.length) {
     admin.initializeApp({
