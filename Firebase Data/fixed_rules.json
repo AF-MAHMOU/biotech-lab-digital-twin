@@ -96,6 +96,9 @@
         // Admin/owner can delete timeseries data (for permanent device deletion)
         ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
         
+        // Index on timestamp for better query performance
+        ".indexOn": ["timestamp"],
+        
         "$date": {
           "$minuteKey": {
             // Devices with @lab.local email can write their own timeseries data
