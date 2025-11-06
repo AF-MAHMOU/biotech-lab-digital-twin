@@ -7,8 +7,12 @@ import '../../../state/auth/auth_provider.dart' as app_auth;
 import '../../../services/settings_service.dart';
 import '../../../services/maintenance_service.dart';
 import '../../../services/real_notification_service.dart';
+import '../../../services/global_interval_service.dart';
+import '../../../data/sources/user_role_source.dart';
+import '../../../data/models/user_model.dart';
 import '../auth/login_screen.dart';
 import '../owner/owner_management_screen.dart';
+import '../devices/deleted_devices_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -19,63 +23,122 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final SettingsService _settingsService = SettingsService();
+  final UserRoleSource _userRoleSource = UserRoleSource();
+  final GlobalIntervalService _globalIntervalService = GlobalIntervalService();
   
   bool _notificationsEnabled = true;
   bool _autoRefreshEnabled = true;
   int _refreshInterval = 30;
-  
+  int? _customNotificationInterval;
+  UserModel? _currentUser;
+  bool _isLoadingUser = false;
+  bool _isUsingDeviceIntervals = false;
+  bool _isUsingCustomNotificationInterval = false;
 
   @override
   void initState() {
     super.initState();
     _loadSettings();
+    _loadCurrentUser();
   }
 
   Future<void> _loadSettings() async {
     final notifications = await _settingsService.notificationsEnabled;
     final autoRefresh = await _settingsService.autoRefreshEnabled;
     final interval = await _settingsService.refreshInterval;
+    final customNotificationInterval = await _settingsService.getCustomNotificationInterval();
+    
+    // Refresh interval is now always personal preference
+    final isUsingCustomNotificationInterval = customNotificationInterval != null;
     
     setState(() {
       _notificationsEnabled = notifications;
       _autoRefreshEnabled = autoRefresh;
-      _refreshInterval = interval;
+      _refreshInterval = interval; // Always use personal settings
+      _customNotificationInterval = customNotificationInterval;
+      _isUsingDeviceIntervals = false; // No longer relevant for refresh
+      _isUsingCustomNotificationInterval = isUsingCustomNotificationInterval;
     });
+  }
+
+  Future<void> _loadCurrentUser() async {
+    setState(() => _isLoadingUser = true);
+    
+    try {
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+      final authUser = authProvider.user;
+      
+      if (authUser != null) {
+        // Get the latest user data from database
+        final users = await _userRoleSource.getAllUsers();
+        final currentUser = users.firstWhere(
+          (user) => user.uid == authUser.uid,
+          orElse: () => authUser, // Fallback to auth user if not found in database
+        );
+        
+        setState(() => _currentUser = currentUser);
+        print('✅ Loaded current user: ${currentUser.displayName} (${currentUser.email})');
+      }
+    } catch (e) {
+      print('❌ Error loading current user: $e');
+    } finally {
+      if (mounted) setState(() => _isLoadingUser = false);
+    }
   }
 
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Settings'),
+        title: const Text(
+          'Settings',
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 20,
+            color: Colors.white,
+          ),
+        ),
+        centerTitle: false,
+        elevation: 2,
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: Consumer<app_auth.AuthProvider>(
         builder: (context, authProvider, child) {
-          final user = authProvider.user;
-          if (user == null) {
-            return const Center(child: CircularProgressIndicator());
+          final authUser = authProvider.user;
+          if (authUser == null) {
+            return const Center(
+              child: CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+              ),
+            );
           }
 
+          // Use current user from database if available, otherwise fallback to auth user
+          final user = _currentUser ?? authUser;
+
           return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // User Profile Section
                 _buildUserProfileSection(user),
-                const SizedBox(height: 24),
+                const SizedBox(height: 28),
                 
                 // App Settings Section
                 _buildAppSettingsSection(),
-                const SizedBox(height: 24),
+                const SizedBox(height: 28),
                 
                 // Role-specific Settings
                 if (user.role == AppConstants.roleOwner || 
                     user.role == AppConstants.roleAdmin)
                   _buildAdminSettingsSection(),
                 
-                const SizedBox(height: 24),
+                const SizedBox(height: 28),
                 
                 // Account Actions Section
                 _buildAccountActionsSection(context, user),
@@ -88,43 +151,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildUserProfileSection(user) {
-    return Card(
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.primary.withOpacity(0.05),
+            AppColors.primary.withOpacity(0.02),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.person, color: AppColors.primary),
-                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.person, color: AppColors.primary, size: 20),
+                ),
+                const SizedBox(width: 12),
                 const Text(
                   'User Profile',
                   style: TextStyle(
                     fontSize: 18,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             Row(
               children: [
-                CircleAvatar(
-                  radius: 30,
-                  backgroundColor: _getRoleColor(user.role),
+                Container(
+                  width: 70,
+                  height: 70,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        _getRoleColor(user.role),
+                        _getRoleColor(user.role).withOpacity(0.8),
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: _getRoleColor(user.role).withOpacity(0.3),
+                        blurRadius: 8,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Center(
                   child: Text(
                     user.displayName.isNotEmpty 
                         ? user.displayName[0].toUpperCase()
                         : user.email[0].toUpperCase(),
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-                const SizedBox(width: 16),
+                ),
+                const SizedBox(width: 20),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -132,30 +235,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Text(
                         user.displayName.isNotEmpty ? user.displayName : 'User',
                         style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
                         ),
                       ),
+                      const SizedBox(height: 4),
                       Text(
                         user.email,
                         style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 14,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         decoration: BoxDecoration(
                           color: _getRoleColor(user.role).withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: _getRoleColor(user.role).withOpacity(0.2),
+                          ),
                         ),
                         child: Text(
                           user.roleDisplayName.toUpperCase(),
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w700,
                             color: _getRoleColor(user.role),
+                            letterSpacing: 0.5,
                           ),
                         ),
                       ),
@@ -171,30 +281,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildAppSettingsSection() {
-    return Card(
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 20,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.settings, color: AppColors.primary),
-                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.settings, color: AppColors.primary, size: 20),
+                ),
+                const SizedBox(width: 12),
                 const Text(
                   'App Settings',
                   style: TextStyle(
                     fontSize: 18,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             _buildSettingItem(
               'Notifications',
               'Push notifications for alerts',
-              Icons.notifications,
+              Icons.notifications_active,
               _notificationsEnabled,
               (value) async {
                 if (!value) {
@@ -218,19 +347,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 }
               },
             ),
-            _buildSettingItem(
-              'Auto Refresh',
-              'Automatically refresh device data',
-              Icons.refresh,
-              _autoRefreshEnabled,
-              (value) async {
-                setState(() {
-                  _autoRefreshEnabled = value;
-                });
-                await _settingsService.setAutoRefreshEnabled(value);
-              },
-            ),
-            _buildRefreshIntervalSetting(),
+            const SizedBox(height: 12),
+            _buildNotificationIntervalSetting(),
+            const SizedBox(height: 12),
+            _buildAutoRefreshCombinedSetting(),
           ],
         ),
       ),
@@ -261,7 +381,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _buildAdminSettingItem(
               'System Maintenance',
               'Schedule system maintenance',
-              Icons.build,
+              Icons.build_circle,
               () => _showMaintenanceDialog(context),
             ),
             _buildAdminSettingItem(
@@ -273,19 +393,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _buildAdminSettingItem(
               'User Management',
               'Manage user accounts',
-              Icons.people,
-              () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const OwnerManagementScreen(initialIndex: 1)), // Users tab
-              ),
+              Icons.people_alt,
+              () => _showUserManagementDialog(context),
             ),
             _buildAdminSettingItem(
-              'Device Configuration',
-              'Configure device settings',
-              Icons.devices,
+              'Deleted Devices',
+              'Restore or permanently delete devices',
+              Icons.delete_sweep,
               () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const OwnerManagementScreen(initialIndex: 2)), // Devices tab
+                MaterialPageRoute(
+                  builder: (context) => const DeletedDevicesScreen(),
+                ),
               ),
             ),
           ],
@@ -347,14 +466,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildSettingItem(String title, String subtitle, IconData icon, bool value, Function(bool) onChanged) {
-    return ListTile(
-      leading: Icon(icon, color: AppColors.primary),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: Switch(
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+      ),
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: AppColors.primary.withOpacity(0.1),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: AppColors.primary, size: 20),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 16,
+          ),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: 13,
+          ),
+        ),
+        trailing: Transform.scale(
+          scale: 1.2,
+          child: Switch(
         value: value,
         onChanged: onChanged,
         activeColor: AppColors.primary,
+            activeTrackColor: AppColors.primary.withOpacity(0.3),
+            thumbColor: MaterialStateProperty.all(Colors.white),
+          ),
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       ),
     );
   }
@@ -385,57 +536,326 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Color _getRoleColor(String role) {
-    switch (role) {
-      case AppConstants.roleOwner:
-        return AppColors.roleOwner;
-      case AppConstants.roleAdmin:
-        return AppColors.roleAdmin;
-      case AppConstants.roleTech:
-        return AppColors.roleTech;
-      case AppConstants.roleViewer:
-        return AppColors.roleViewer;
-      default:
-        return AppColors.textSecondary;
+    // Handle both AppConstants format and string format
+    final roleLower = role.toLowerCase();
+    
+    if (roleLower == 'owner' || roleLower == AppConstants.roleOwner.toLowerCase()) {
+      return AppColors.error;
+    } else if (roleLower == 'admin' || roleLower == AppConstants.roleAdmin.toLowerCase()) {
+      return AppColors.warning;
+    } else if (roleLower == 'tech' || roleLower == AppConstants.roleTech.toLowerCase()) {
+      return AppColors.info;
+    } else if (roleLower == 'viewer' || roleLower == AppConstants.roleViewer.toLowerCase()) {
+      return AppColors.success;
+    } else {
+      return AppColors.textSecondary;
     }
   }
 
-  void _showChangePasswordDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Change Password'),
-        content: const Text('Password change functionality will be implemented here.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
+  Widget _buildAutoRefreshCombinedSetting() {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Auto Refresh Toggle
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.refresh, color: AppColors.primary, size: 20),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Auto Refresh',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 16,
+                        ),
+                      ),
+                      Text(
+                        'Automatically refresh device data',
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Transform.scale(
+                  scale: 1.2,
+                  child: Switch(
+                    value: _autoRefreshEnabled,
+                    onChanged: (value) async {
+                      setState(() {
+                        _autoRefreshEnabled = value;
+                      });
+                      await _settingsService.setAutoRefreshEnabled(value);
+                    },
+                    activeColor: AppColors.primary,
+                    activeTrackColor: AppColors.primary.withOpacity(0.3),
+                    thumbColor: MaterialStateProperty.all(Colors.white),
+                  ),
+                ),
+              ],
+            ),
+            // Refresh Interval (only when auto refresh is enabled)
+            if (_autoRefreshEnabled) ...[
+              const SizedBox(height: 16),
+              Container(
+                height: 1,
+                color: AppColors.border.withOpacity(0.3),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withOpacity(0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.timer, color: AppColors.primary, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Refresh Interval',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 16,
+                          ),
+                        ),
+                        Text('Auto refresh every $_refreshInterval seconds'),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.primary.withOpacity(0.3),
+                      ),
+                    ),
+                    child: DropdownButton<int>(
+                      value: _refreshInterval,
+                      underline: const SizedBox(),
+                      icon: Icon(
+                        Icons.arrow_drop_down,
+                        color: AppColors.primary,
+                      ),
+                      items: [10, 30, 60, 120, 300].map((seconds) {
+                        return DropdownMenuItem(
+                          value: seconds,
+                          child: Text(
+                            '${seconds}s',
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (value) async {
+                        if (value != null) {
+                          setState(() {
+                            _refreshInterval = value;
+                          });
+                          await _settingsService.setRefreshInterval(value);
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildRefreshIntervalSetting() {
-    return ListTile(
-      leading: Icon(Icons.timer, color: AppColors.primary),
-      title: const Text('Refresh Interval'),
-      subtitle: Text('Auto refresh every $_refreshInterval seconds'),
-      trailing: DropdownButton<int>(
-        value: _refreshInterval,
-        items: [10, 30, 60, 120, 300].map((seconds) {
-          return DropdownMenuItem(
-            value: seconds,
-            child: Text('${seconds}s'),
-          );
-        }).toList(),
-        onChanged: (value) async {
-          if (value != null) {
-            setState(() {
-              _refreshInterval = value;
-            });
-            await _settingsService.setRefreshInterval(value);
-          }
-        },
+  Widget _buildNotificationIntervalSetting() {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.notifications_active, color: AppColors.primary, size: 20),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Notification Check Interval',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 16,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              _customNotificationInterval != null 
+                  ? 'Check alerts every ${_customNotificationInterval}s' 
+                  : 'Using device default (customizable)',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: _isUsingCustomNotificationInterval 
+                    ? AppColors.success.withOpacity(0.1)
+                    : AppColors.info.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: _isUsingCustomNotificationInterval 
+                      ? AppColors.success.withOpacity(0.3)
+                      : AppColors.info.withOpacity(0.3)
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _isUsingCustomNotificationInterval ? Icons.person : Icons.devices, 
+                    color: _isUsingCustomNotificationInterval ? AppColors.success : AppColors.info, 
+                    size: 12
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    _isUsingCustomNotificationInterval 
+                        ? 'Personal (overrides device)'
+                        : 'Device default (tap to customize)',
+                    style: TextStyle(
+                      color: _isUsingCustomNotificationInterval ? AppColors.success : AppColors.info,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.primary.withOpacity(0.3)),
+                    ),
+                    child: DropdownButton<int?>(
+                      value: _customNotificationInterval,
+                      isExpanded: true,
+                      underline: const SizedBox(),
+                      icon: Icon(Icons.arrow_drop_down, color: AppColors.primary, size: 20),
+                      hint: Text(
+                        'Select interval',
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 14,
+                        ),
+                      ),
+                      items: [
+                        DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text(
+                            'Device Default',
+                            style: TextStyle(
+                              color: AppColors.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        ...([30, 60, 120, 300, 600]).map((seconds) {
+                          return DropdownMenuItem<int?>(
+                            value: seconds,
+                            child: Text(
+                              '${seconds} seconds',
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ],
+                      onChanged: (value) async {
+                        setState(() {
+                          _customNotificationInterval = value;
+                          _isUsingCustomNotificationInterval = value != null;
+                        });
+                        await _settingsService.setCustomNotificationInterval(value);
+                      },
+                    ),
+                  ),
+                ),
+                if (_customNotificationInterval != null) ...[
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () async {
+                      setState(() {
+                        _customNotificationInterval = null;
+                        _isUsingCustomNotificationInterval = false;
+                      });
+                      await _settingsService.setCustomNotificationInterval(null);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(Icons.clear, color: AppColors.error, size: 18),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -581,6 +1001,224 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  // Change Password Dialog
+  void _showChangePasswordDialog(BuildContext context) {
+    final TextEditingController currentPasswordController = TextEditingController();
+    final TextEditingController newPasswordController = TextEditingController();
+    final TextEditingController confirmPasswordController = TextEditingController();
+    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+    bool isLoading = false;
+    bool obscureCurrentPassword = true;
+    bool obscureNewPassword = true;
+    bool obscureConfirmPassword = true;
+
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return AlertDialog(
+              title: const Text('Change Password'),
+              content: SizedBox(
+                width: 300,
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Enter your current password and choose a new one.',
+                        style: TextStyle(fontSize: 14),
+                      ),
+                      const SizedBox(height: 16),
+                      
+                      // Current Password Field
+                      TextFormField(
+                        controller: currentPasswordController,
+                        obscureText: obscureCurrentPassword,
+                        decoration: InputDecoration(
+                          labelText: 'Current Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            onPressed: () {
+                              setState(() {
+                                obscureCurrentPassword = !obscureCurrentPassword;
+                              });
+                            },
+                            icon: Icon(
+                              obscureCurrentPassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                          border: const OutlineInputBorder(),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.isEmpty) {
+                            return 'Please enter your current password';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      
+                      // New Password Field
+                      TextFormField(
+                        controller: newPasswordController,
+                        obscureText: obscureNewPassword,
+                        decoration: InputDecoration(
+                          labelText: 'New Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            onPressed: () {
+                              setState(() {
+                                obscureNewPassword = !obscureNewPassword;
+                              });
+                            },
+                            icon: Icon(
+                              obscureNewPassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                          border: const OutlineInputBorder(),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.isEmpty) {
+                            return 'Please enter a new password';
+                          }
+                          if (value.length < 6) {
+                            return 'Password must be at least 6 characters';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      
+                      // Confirm Password Field
+                      TextFormField(
+                        controller: confirmPasswordController,
+                        obscureText: obscureConfirmPassword,
+                        decoration: InputDecoration(
+                          labelText: 'Confirm New Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            onPressed: () {
+                              setState(() {
+                                obscureConfirmPassword = !obscureConfirmPassword;
+                              });
+                            },
+                            icon: Icon(
+                              obscureConfirmPassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                          border: const OutlineInputBorder(),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.isEmpty) {
+                            return 'Please confirm your new password';
+                          }
+                          if (value != newPasswordController.text) {
+                            return 'Passwords do not match';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isLoading ? null : () {
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: isLoading ? null : () async {
+                    if (!formKey.currentState!.validate()) return;
+
+                    setState(() {
+                      isLoading = true;
+                    });
+
+                    try {
+                      final user = FirebaseAuth.instance.currentUser;
+                      if (user == null) {
+                        throw Exception('No user logged in');
+                      }
+
+                      // Re-authenticate user with current password
+                      final credential = EmailAuthProvider.credential(
+                        email: user.email!,
+                        password: currentPasswordController.text,
+                      );
+
+                      await user.reauthenticateWithCredential(credential);
+
+                      // Update password
+                      await user.updatePassword(newPasswordController.text);
+
+                      if (context.mounted) {
+                        Navigator.of(context).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Password changed successfully!'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        setState(() {
+                          isLoading = false;
+                        });
+                        
+                        String errorMessage = 'Failed to change password';
+                        if (e is FirebaseAuthException) {
+                          switch (e.code) {
+                            case 'wrong-password':
+                              errorMessage = 'Current password is incorrect';
+                              break;
+                            case 'weak-password':
+                              errorMessage = 'New password is too weak. Use at least 6 characters';
+                              break;
+                            case 'requires-recent-login':
+                              errorMessage = 'Please sign out and sign in again before changing password';
+                              break;
+                            case 'too-many-requests':
+                              errorMessage = 'Too many requests. Please try again later';
+                              break;
+                            default:
+                              errorMessage = 'Error: ${e.message}';
+                          }
+                        }
+                        
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(errorMessage),
+                            backgroundColor: AppColors.error,
+                          ),
+                        );
+                      }
+                    }
+                  },
+                  child: isLoading
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Text('Change Password'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _showSignOutDialog(BuildContext context) {
     showDialog(
       context: context,
@@ -595,17 +1233,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
           TextButton(
             onPressed: () async {
               Navigator.of(context).pop();
-              await Provider.of<app_auth.AuthProvider>(context, listen: false).signOut();
-              if (context.mounted) {
-                Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (context) => const LoginScreen()),
-                  (route) => false,
-                );
+              
+              // Show loading indicator
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Signing out...'),
+                  backgroundColor: Colors.blue,
+                  duration: Duration(seconds: 1),
+                ),
+              );
+              
+              try {
+                await Provider.of<app_auth.AuthProvider>(context, listen: false).signOut();
+                
+                if (context.mounted) {
+                  // Clear all routes and navigate to login
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(builder: (context) => const LoginScreen()),
+                    (route) => false,
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Error signing out: ${e.toString()}'),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                }
               }
             },
             child: const Text('Sign Out'),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showUserManagementDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => _UserManagementDialog(
+        onUserUpdated: () {
+          // Refresh current user data when user is updated
+          _loadCurrentUser();
+        },
       ),
     );
   }
@@ -620,8 +1293,10 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
   final _formKey = GlobalKey<FormState>();
   String? _selectedDevice;
   String? _selectedType;
+  String? _selectedPriority;
   DateTime _selectedDate = DateTime.now().add(const Duration(days: 7));
   String _reason = '';
+  String _customType = ''; // Add custom type field
   bool _isLoading = false;
 
   final List<String> _deviceTypes = ['Freezer (20220000007549)', 'Incubator (20220000001994)'];
@@ -632,8 +1307,10 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
     'filter_change',
     'sensor_calibration',
     'preventive_maintenance',
-    'emergency_repair'
+    'emergency_repair',
+    'custom', // Add custom option
   ];
+  final List<String> _priorities = ['low', 'medium', 'high'];
 
   @override
   Widget build(BuildContext context) {
@@ -688,17 +1365,126 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
                   prefixIcon: const Icon(Icons.category),
                 ),
                 items: _maintenanceTypes.map((type) {
+                  final isCustom = type == 'custom';
                   return DropdownMenuItem(
                     value: type,
-                    child: Text(
-                      type.replaceAll('_', ' ').toUpperCase(),
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 14),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isCustom) ...[
+                            Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.withOpacity(0.2),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Icon(
+                                Icons.edit,
+                                size: 16,
+                                color: Colors.orange,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Flexible(
+                            child: Text(
+                              type.replaceAll('_', ' ').toUpperCase(),
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: isCustom ? FontWeight.bold : FontWeight.normal,
+                                color: isCustom ? Colors.orange : null,
+                              ),
+                            ),
+                          ),
+                          if (isCustom) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                              ),
+                              child: const Text(
+                                'CUSTOM',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.orange,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   );
                 }).toList(),
                 onChanged: (value) => setState(() => _selectedType = value),
                 validator: (value) => value == null ? 'Please select maintenance type' : null,
+              ),
+              
+                const SizedBox(height: 16),
+                
+                // Custom Maintenance Type (only show if "custom" is selected)
+                if (_selectedType == 'custom') ...[
+                  TextFormField(
+                    decoration: InputDecoration(
+                      labelText: 'Custom Maintenance Type',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      prefixIcon: const Icon(Icons.edit),
+                      hintText: 'e.g., Fan replacement, Software update',
+                    ),
+                    onChanged: (value) => _customType = value,
+                    validator: (value) {
+                      if (_selectedType == 'custom' && (value == null || value.trim().isEmpty)) {
+                        return 'Please enter a custom maintenance type';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                
+                // Priority Selection
+              DropdownButtonFormField<String>(
+                value: _selectedPriority,
+                decoration: InputDecoration(
+                  labelText: 'Priority',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.flag),
+                ),
+                items: _priorities.map((priority) {
+                  return DropdownMenuItem(
+                    value: priority,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 12,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: _getPriorityColor(priority),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          priority.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: _getPriorityColor(priority),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+                onChanged: (value) => setState(() => _selectedPriority = value),
+                validator: (value) => value == null ? 'Please select priority' : null,
               ),
               
               const SizedBox(height: 16),
@@ -756,6 +1542,7 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
                   hintText: 'e.g., High vibration detected, Routine check',
                 ),
                 maxLines: 3,
+                onChanged: (value) => _reason = value,
                 onSaved: (value) => _reason = value ?? '',
                 validator: (value) => value == null || value.isEmpty ? 'Please provide a reason' : null,
               ),
@@ -805,10 +1592,11 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
         deviceId: deviceId,
         deviceName: _selectedDevice!,
         deviceType: deviceType,
-        maintenanceType: _selectedType!,
+        maintenanceType: _selectedType == 'custom' ? _customType.trim() : _selectedType!,
         dueDate: _selectedDate,
         reason: _reason,
         scheduledBy: scheduledBy,
+        priority: _selectedPriority!,
       );
       
       if (mounted) {
@@ -837,6 +1625,19 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Color _getPriorityColor(String priority) {
+    switch (priority.toLowerCase()) {
+      case 'high':
+        return Colors.red.shade400;
+      case 'medium':
+        return Colors.orange.shade400;
+      case 'low':
+        return Colors.blue.shade400;
+      default:
+        return Colors.grey.shade400;
     }
   }
 }
@@ -958,6 +1759,410 @@ class _BackupDialogState extends State<_BackupDialog> {
     } finally {
       if (mounted) setState(() => _isCreatingBackup = false);
     }
+  }
+}
+
+class _UserManagementDialog extends StatefulWidget {
+  final VoidCallback? onUserUpdated;
+  
+  const _UserManagementDialog({this.onUserUpdated});
+  
+  @override
+  State<_UserManagementDialog> createState() => _UserManagementDialogState();
+}
+
+class _UserManagementDialogState extends State<_UserManagementDialog> {
+  bool _isLoading = false;
+  List<UserModel> _users = [];
+  final UserRoleSource _userRoleSource = UserRoleSource();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUsers();
+  }
+
+  Future<void> _loadUsers() async {
+    setState(() => _isLoading = true);
+    
+    try {
+      print('🔄 Loading users from database...');
+      _users = await _userRoleSource.getAllUsers();
+      print('✅ Loaded ${_users.length} users from database');
+      
+    } catch (e) {
+      print('❌ Error loading users: $e');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error loading users: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<app_auth.AuthProvider>(
+      builder: (context, authProvider, child) {
+        final currentUser = authProvider.user;
+        final isOwner = currentUser?.role == AppConstants.roleOwner;
+        
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.people, color: AppColors.primary),
+              const SizedBox(width: 8),
+              const Text('User Management'),
+            ],
+          ),
+          content: SizedBox(
+            width: MediaQuery.of(context).size.width * 0.8,
+            height: MediaQuery.of(context).size.height * 0.6,
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _users.isEmpty
+                    ? const Center(child: Text('No users found'))
+                    : ListView.builder(
+                        itemCount: _users.length,
+                        itemBuilder: (context, index) {
+                          final user = _users[index];
+                          return _buildUserCard(user, isOwner);
+                        },
+                      ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+            if (isOwner)
+              ElevatedButton.icon(
+                onPressed: _showAddUserDialog,
+                icon: const Icon(Icons.add),
+                label: const Text('Add User'),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildUserCard(UserModel user, bool isOwner) {
+    final displayName = user.displayName.isNotEmpty ? user.displayName : user.email.split('@')[0];
+    
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: AppColors.primary.withOpacity(0.1),
+              child: Text(
+                displayName[0].toUpperCase(),
+                style: TextStyle(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  GestureDetector(
+                    onTap: () => _showEditNameDialog(user),
+                    child: Text(
+                      displayName,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    user.email,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: _getRoleColor(user.role).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      user.role.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: _getRoleColor(user.role),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (isOwner) ...[
+              PopupMenuButton<String>(
+                onSelected: (value) {
+                  if (value == 'edit_role') {
+                    _showEditRoleDialog(user);
+                  } else if (value == 'delete') {
+                    _showDeleteUserDialog(user);
+                  }
+                },
+                itemBuilder: (context) => [
+                  const PopupMenuItem(
+                    value: 'edit_role',
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit),
+                        SizedBox(width: 8),
+                        Text('Edit Role'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete, color: Colors.red),
+                        SizedBox(width: 8),
+                        Text('Delete User', style: TextStyle(color: Colors.red)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Color _getRoleColor(String role) {
+    final roleLower = role.toLowerCase();
+    
+    if (roleLower == 'owner' || roleLower == AppConstants.roleOwner.toLowerCase()) {
+      return AppColors.error;
+    } else if (roleLower == 'admin' || roleLower == AppConstants.roleAdmin.toLowerCase()) {
+      return AppColors.warning;
+    } else if (roleLower == 'tech' || roleLower == AppConstants.roleTech.toLowerCase()) {
+      return AppColors.info;
+    } else if (roleLower == 'viewer' || roleLower == AppConstants.roleViewer.toLowerCase()) {
+      return AppColors.success;
+    } else {
+      return AppColors.textSecondary;
+    }
+  }
+
+  void _showEditNameDialog(UserModel user) {
+    final TextEditingController nameController = TextEditingController(text: user.displayName);
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Edit User Name'),
+        content: TextField(
+          controller: nameController,
+          decoration: const InputDecoration(
+            labelText: 'Display Name',
+            border: OutlineInputBorder(),
+            hintText: 'Enter display name',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              try {
+                final updatedUser = UserModel(
+                  uid: user.uid,
+                  email: user.email,
+                  displayName: nameController.text.trim(),
+                  role: user.role,
+                  createdAt: user.createdAt,
+                  lastLogin: user.lastLogin,
+                );
+                
+                final success = await _userRoleSource.createOrUpdateUser(updatedUser);
+                if (success) {
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Name updated to: ${nameController.text}'),
+                      backgroundColor: AppColors.success,
+                    ),
+                  );
+                  _loadUsers(); // Refresh the list
+                  widget.onUserUpdated?.call(); // Notify parent to refresh current user
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('Failed to update name'),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                }
+              } catch (e) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Error updating name: $e'),
+                    backgroundColor: AppColors.error,
+                  ),
+                );
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEditRoleDialog(UserModel user) {
+    String? selectedRole = user.role;
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Edit User Role'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Current role: ${user.role.toUpperCase()}'),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              value: selectedRole,
+              decoration: const InputDecoration(
+                labelText: 'New Role',
+                border: OutlineInputBorder(),
+              ),
+              items: ['owner', 'admin', 'tech', 'viewer'].map((role) {
+                return DropdownMenuItem(
+                  value: role,
+                  child: Text(role.toUpperCase()),
+                );
+              }).toList(),
+              onChanged: (value) {
+                selectedRole = value;
+              },
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              if (selectedRole != null && selectedRole != user.role) {
+                try {
+                  final success = await _userRoleSource.setUserRole(user.uid, selectedRole!);
+                  if (success) {
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Role updated to: ${selectedRole!.toUpperCase()}'),
+                        backgroundColor: AppColors.success,
+                      ),
+                    );
+                    _loadUsers(); // Refresh the list
+                    widget.onUserUpdated?.call(); // Notify parent to refresh current user
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: const Text('Failed to update role'),
+                        backgroundColor: AppColors.error,
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Error updating role: $e'),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDeleteUserDialog(UserModel user) {
+    final displayName = user.displayName.isNotEmpty ? user.displayName : user.email.split('@')[0];
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete User'),
+        content: Text('Are you sure you want to delete $displayName (${user.email})? This action cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              try {
+                final success = await _userRoleSource.deleteUser(user.uid);
+                if (success) {
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('$displayName has been deleted'),
+                      backgroundColor: AppColors.success,
+                    ),
+                  );
+                  _loadUsers(); // Refresh the list
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('Failed to delete user'),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                }
+              } catch (e) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Error deleting user: $e'),
+                    backgroundColor: AppColors.error,
+                  ),
+                );
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Delete', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAddUserDialog() {
+    // TODO: Implement add user dialog
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Add User functionality coming soon')),
+    );
   }
 }
 

@@ -45,6 +45,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _loadSavedCredentials() async {
+    // Always clear auto-login flag first to prevent unwanted auto-login
+    await AuthStorageService.setAutoLogin(false);
+    
     final credentials = await AuthStorageService.getSavedCredentials();
     if (credentials['rememberMe'] && credentials['email'].isNotEmpty) {
       setState(() {
@@ -52,6 +55,11 @@ class _LoginScreenState extends State<LoginScreen> {
         _passwordController.text = credentials['password'];
         _rememberMe = true;
       });
+      // Only set auto-login to true if rememberMe was explicitly true
+      await AuthStorageService.setAutoLogin(true);
+    } else {
+      // If rememberMe was false, ensure auto-login is also disabled
+      await AuthStorageService.setAutoLogin(false);
     }
   }
 
@@ -70,6 +78,11 @@ class _LoginScreenState extends State<LoginScreen> {
         AppConstants.roleViewer, // Always create as viewer
       );
     } else {
+      // If "Remember Me" is unchecked, clear any existing auto-login flag first
+      if (!_rememberMe) {
+        await AuthStorageService.setAutoLogin(false);
+      }
+      
       success = await authProvider.signIn(
         _emailController.text.trim(),
         _passwordController.text,
@@ -82,17 +95,20 @@ class _LoginScreenState extends State<LoginScreen> {
         MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
       );
     } else if (mounted) {
+      // Get the error message from AuthProvider (should be user-friendly)
+      final errorMessage = authProvider.error ?? 'Email or password is incorrect.';
+      print('🔐 Login failed: $errorMessage');
+      
       // Check if it's a network/reCAPTCHA error and offer retry
-      final error = authProvider.error ?? AppText.errorOccurred;
-      final isNetworkError = error.contains('network') || 
-                            error.contains('reCAPTCHA') || 
-                            error.contains('timeout') ||
-                            error.contains('SocketException');
+      final isNetworkError = errorMessage.contains('network') || 
+                            errorMessage.contains('reCAPTCHA') || 
+                            errorMessage.contains('timeout') ||
+                            errorMessage.contains('SocketException');
 
       if (isNetworkError) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('$error\nTap to retry with fresh state'),
+            content: const Text('Network error occurred. Tap to retry with fresh state'),
             backgroundColor: AppColors.error,
             duration: const Duration(seconds: 5),
             action: SnackBarAction(
@@ -103,9 +119,10 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
       } else {
+        // Show the user-friendly error message from AuthProvider
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(error),
+            content: Text(errorMessage),
             backgroundColor: AppColors.error,
           ),
         );
@@ -125,6 +142,11 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
 
+    // If "Remember Me" is unchecked, clear any existing auto-login flag first
+    if (!_rememberMe) {
+      await AuthStorageService.setAutoLogin(false);
+    }
+
     // Retry authentication
     final success = await authProvider.retryAuthentication(
       _emailController.text.trim(),
@@ -137,9 +159,13 @@ class _LoginScreenState extends State<LoginScreen> {
         MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
       );
     } else if (mounted) {
+      // Get the error message from AuthProvider (should be user-friendly)
+      final retryError = authProvider.error ?? 'Email or password is incorrect.';
+      print('🔄 Retry authentication failed: $retryError');
+      
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(authProvider.error ?? 'Retry failed. Please try again.'),
+          content: Text(retryError),
           backgroundColor: AppColors.error,
         ),
       );
@@ -393,10 +419,15 @@ class _LoginScreenState extends State<LoginScreen> {
                                 children: [
                                   Checkbox(
                                     value: _rememberMe,
-                                    onChanged: (value) {
+                                    onChanged: (value) async {
                                       setState(() {
                                         _rememberMe = value ?? false;
                                       });
+                                      
+                                      // Immediately clear auto-login if unchecked
+                                      if (!_rememberMe) {
+                                        await AuthStorageService.setAutoLogin(false);
+                                      }
                                     },
                                     activeColor: AppColors.primary,
                                     shape: RoundedRectangleBorder(

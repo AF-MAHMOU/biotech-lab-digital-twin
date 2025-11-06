@@ -20,11 +20,25 @@ class BiotechLabApp extends StatelessWidget {
           final authProvider = AuthProvider();
           // Initialize error handler with auth provider
           AppErrorHandler().initialize(authProvider);
+          // Initialize auth provider (sets up Firebase auth listener and auto-login)
+          Future.microtask(() => authProvider.initialize());
           return authProvider;
         }),
         ChangeNotifierProvider(create: (_) => DeviceProvider()),
       ],
-      child: MaterialApp(
+      child: Consumer<AuthProvider>(
+        builder: (context, authProvider, child) {
+          // Listen to authentication state changes and restart DeviceProvider services
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+            if (authProvider.isAuthenticated) {
+              deviceProvider.restartServices();
+            } else {
+              deviceProvider.stopServices();
+            }
+          });
+          
+          return MaterialApp(
         title: AppText.appName,
         theme: ThemeData(
           // Clinical Tech Theme
@@ -123,6 +137,8 @@ class BiotechLabApp extends StatelessWidget {
         ),
         home: const SplashScreen(),
         debugShowCheckedModeBanner: false,
+      );
+        },
       ),
     );
   }

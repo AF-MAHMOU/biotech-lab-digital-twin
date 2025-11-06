@@ -3,7 +3,9 @@ import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'real_notification_service.dart';
+import 'alert_state_service.dart';
 import '../data/models/alert_model.dart';
 
 class BackgroundMonitoringService {
@@ -28,11 +30,21 @@ class BackgroundMonitoringService {
       // Initialize Firebase if not already done
       await Firebase.initializeApp();
       
+      // Check if user is authenticated before starting monitoring
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        print('⚠️ No authenticated user - skipping background monitoring');
+        return;
+      }
+      
+      print('✅ User authenticated (${user.email}) - starting background monitoring');
+      
       // Initialize notification service
       await _notificationService.initialize();
       
-      // Start monitoring timer - check every 30 seconds like Outlook
-      _monitoringTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+      // Start monitoring timer - use device-specific heartbeat interval or default to 30 seconds
+      final heartbeatInterval = await _getDeviceHeartbeatInterval();
+      _monitoringTimer = Timer.periodic(Duration(seconds: heartbeatInterval), (timer) {
         _checkForNewAlerts();
       });
       
@@ -63,6 +75,14 @@ class BackgroundMonitoringService {
   /// Check for new alerts in background
   Future<void> _checkForNewAlerts() async {
     try {
+      // Check if user is still authenticated before checking alerts
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        print('⚠️ User not authenticated - stopping background monitoring');
+        stopBackgroundMonitoring();
+        return;
+      }
+      
       print('🔍 Checking for new alerts in background...');
       
       // Get alerts from Firebase
@@ -87,16 +107,25 @@ class BackgroundMonitoringService {
         // Check for new alerts
         for (final alert in alerts) {
           if (!_notifiedAlerts.contains(alert.id)) {
-            print('🚨 NEW ALERT DETECTED: ${alert.deviceName}: ${alert.message}');
+            // Check if alert has been viewed before showing notification
+            final alertStateService = AlertStateService();
+            final isViewed = await alertStateService.isAlertViewed(alert.id);
             
-            // Mark as notified
-            _notifiedAlerts.add(alert.id);
-            
-            // Show notification
-            await _notificationService.triggerBackgroundAlert(
-              title: alert.severity == 'critical' ? '🚨 Critical Lab Alert' : '⚠️ Lab Warning',
-              body: '${alert.deviceName}: ${alert.message}',
-            );
+            if (!isViewed) {
+              print('🚨 NEW ALERT DETECTED: ${alert.deviceName}: ${alert.message}');
+              
+              // Mark as notified
+              _notifiedAlerts.add(alert.id);
+              
+              // Show notification
+              await _notificationService.triggerBackgroundAlert(
+                title: alert.severity == 'critical' ? '🚨 Critical Lab Alert' : '⚠️ Lab Warning',
+                body: '${alert.deviceName}: ${alert.message}',
+                alertId: alert.id,
+              );
+            } else {
+              print('✅ Alert ${alert.id} already viewed - skipping background notification');
+            }
           }
         }
         
@@ -116,6 +145,37 @@ class BackgroundMonitoringService {
     print('🧹 Cleared notified alerts cache');
   }
 
+  /// Get device-specific heartbeat interval
+  Future<int> _getDeviceHeartbeatInterval() async {
+    try {
+      final database = FirebaseDatabase.instance;
+      final devicesSnapshot = await database.ref('devices').get();
+      
+      if (devicesSnapshot.exists) {
+        final devicesData = devicesSnapshot.value as Map<dynamic, dynamic>;
+        final intervals = <int>[];
+        
+        devicesData.forEach((deviceId, deviceData) {
+          try {
+            final profile = deviceData['profile'];
+            if (profile != null && profile['heartbeatIntervalMinutes'] != null) {
+              intervals.add(profile['heartbeatIntervalMinutes'] * 60); // Convert minutes to seconds
+            }
+          } catch (e) {
+            print('Error parsing device $deviceId: $e');
+          }
+        });
+        
+        // Return minimum interval or default to 30 seconds
+        return intervals.isEmpty ? 30 : intervals.reduce((a, b) => a < b ? a : b);
+      }
+    } catch (e) {
+      print('Error getting device heartbeat interval: $e');
+    }
+    
+    return 30; // Default fallback
+  }
+
   /// Get monitoring status info
   Map<String, dynamic> getMonitoringStatus() {
     return {
@@ -124,6 +184,37 @@ class BackgroundMonitoringService {
       'notifiedAlerts': _notifiedAlerts.toList(),
     };
   }
+}
+
+/// Get device heartbeat interval in isolate context
+Future<int> _getDeviceHeartbeatIntervalInIsolate() async {
+  try {
+    final database = FirebaseDatabase.instance;
+    final devicesSnapshot = await database.ref('devices').get();
+    
+    if (devicesSnapshot.exists) {
+      final devicesData = devicesSnapshot.value as Map<dynamic, dynamic>;
+      final intervals = <int>[];
+      
+      devicesData.forEach((deviceId, deviceData) {
+        try {
+          final profile = deviceData['profile'];
+          if (profile != null && profile['heartbeatIntervalMinutes'] != null) {
+            intervals.add(profile['heartbeatIntervalMinutes'] * 60); // Convert minutes to seconds
+          }
+        } catch (e) {
+          print('Error parsing device $deviceId in isolate: $e');
+        }
+      });
+      
+      // Return minimum interval or default to 30 seconds
+      return intervals.isEmpty ? 30 : intervals.reduce((a, b) => a < b ? a : b);
+    }
+  } catch (e) {
+    print('Error getting device heartbeat interval in isolate: $e');
+  }
+  
+  return 30; // Default fallback
 }
 
 /// Background isolate entry point for heavy monitoring tasks
@@ -136,8 +227,9 @@ void backgroundMonitoringIsolate(SendPort sendPort) async {
     final notificationService = RealNotificationService();
     await notificationService.initialize();
     
-    // Monitor alerts in background isolate
-    Timer.periodic(const Duration(seconds: 30), (timer) async {
+    // Monitor alerts in background isolate - use device-specific heartbeat interval
+    final heartbeatInterval = await _getDeviceHeartbeatIntervalInIsolate();
+    Timer.periodic(Duration(seconds: heartbeatInterval), (timer) async {
       try {
         final alertsSnapshot = await database.ref('alerts').get();
         

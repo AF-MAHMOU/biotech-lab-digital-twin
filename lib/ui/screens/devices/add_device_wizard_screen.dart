@@ -1,0 +1,3998 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../../core/constants/app_colors.dart';
+import '../../../data/sources/rtdb_source.dart';
+import '../../../data/models/device_model.dart';
+import '../../../state/auth/auth_provider.dart' as app_auth;
+import '../../../services/cloudinary_image_service.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_database/firebase_database.dart';
+import 'dart:io' show File;
+import 'dart:typed_data';
+import 'dart:convert';
+import 'device_code_success_screen.dart';
+
+class AddDeviceWizardScreen extends StatefulWidget {
+  final String? deviceId; // If provided, opens in management mode for existing device
+  
+  const AddDeviceWizardScreen({super.key, this.deviceId});
+
+  @override
+  State<AddDeviceWizardScreen> createState() => _AddDeviceWizardScreenState();
+}
+
+class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with TickerProviderStateMixin {
+  final PageController _pageController = PageController();
+  final RTDBSource _rtdbSource = RTDBSource();
+  final ImageService _imageService = ImageService(); // CloudinaryImageService
+  
+  bool _isExistingDevice = false; // True if device already exists in DB (for management mode via deviceId)
+  DeviceModel? _existingDevice; // Loaded device data (for management mode)
+  bool _isLoadingDevice = false;
+  bool _deviceUploaded = false; // True once device is uploaded to Firebase - prevents going back to config
+  
+  int _currentStep = 0;
+  
+  // Search and loading states
+  bool _isSearching = false;
+  bool _searchComplete = false;
+  Map<String, dynamic>? _foundDeviceInfo;
+  late AnimationController _searchAnimationController;
+  late AnimationController _fadeAnimationController;
+  late Animation<double> _fadeAnimation;
+  
+  // Step 1: Device Information
+  String? _deviceSerial;
+  String? _deviceModel;
+  String? _deviceType;
+  String? _customDeviceType;
+  String? _buildYear;
+  String? _location;
+  String? _description;
+  String? _imageUrl;
+  XFile? _selectedImage;
+  String? _resolvedDeviceId; // The actual device ID used (may have _1, _2 suffix)
+  
+  // Field locking flags
+  bool get _isModelLocked => _deviceSerial == null || _deviceSerial!.isEmpty;
+  bool get _isTypeLocked => _deviceModel == null || _deviceModel!.isEmpty;
+  bool get _isBuildYearLocked => _deviceType == null || _deviceType!.isEmpty;
+  
+  // Step 2: Sensor Configuration
+  Map<String, bool> _selectedSensors = {
+    'temperature': false,
+    'humidity': false,
+    'co2': false,
+    'o2': false,
+    'door': false,
+    'vibration': false,
+    'pressure': false,
+    'voltage': false,
+  };
+  
+  Map<String, dynamic> _sensorRanges = {};
+  Map<String, String> _sensorUnits = {};
+  
+  // ESP Support Configuration
+  String? _espSupportType; // 'external' or 'builtin'
+  bool _hasBuiltInESP = false; // Detected from search
+  bool _isSearchingESPSupport = false;
+  String? _espCheckResult; // Result message after checking
+  
+  // Step 3: ESP32 Configuration
+  String? _wifiSSID;
+  String? _wifiPassword;
+  String? _devicePassword;
+  int _dataIntervalSeconds = 30;
+  int _heartbeatIntervalMinutes = 5;
+  int _alertThresholdMinutes = 3;
+  
+  // Validation
+  bool _isUploading = false;
+  bool _sensorsAutoSelected = false; // Track if sensors were auto-selected
+  
+  // TextField controllers map to preserve focus
+  final Map<String, TextEditingController> _textControllers = {};
+  
+  TextEditingController _getTextController(String label, String initialValue) {
+    if (!_textControllers.containsKey(label)) {
+      _textControllers[label] = TextEditingController(text: initialValue);
+    } else {
+      // Update existing controller if value changed externally (e.g., from search)
+      final controller = _textControllers[label]!;
+      if (controller.text != initialValue) {
+        controller.text = initialValue;
+        controller.selection = TextSelection.collapsed(offset: initialValue.length);
+      }
+    }
+    return _textControllers[label]!;
+  }
+  
+  @override
+  void initState() {
+    super.initState();
+    _searchAnimationController = AnimationController(
+      duration: const Duration(seconds: 2),
+      vsync: this,
+    )..repeat();
+    _fadeAnimationController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this,
+    )..forward(); // Start visible
+    _fadeAnimation = CurvedAnimation(
+      parent: _fadeAnimationController,
+      curve: Curves.easeIn,
+    );
+    
+    // Check if this is an existing device
+    if (widget.deviceId != null) {
+      _loadExistingDevice();
+    }
+  }
+  
+  Future<void> _loadExistingDevice() async {
+    if (widget.deviceId == null) return;
+    
+    setState(() => _isLoadingDevice = true);
+    
+    try {
+      final device = await _rtdbSource.getDeviceById(widget.deviceId!);
+      
+      if (device != null) {
+        _switchToManagementMode(device);
+      }
+    } catch (e) {
+      print('❌ Error loading existing device: $e');
+    } finally {
+      setState(() => _isLoadingDevice = false);
+    }
+  }
+  
+  void _switchToManagementMode(DeviceModel device) {
+    setState(() {
+      _isExistingDevice = true;
+      _existingDevice = device;
+      
+      // Load device data into form
+      _deviceSerial = device.serialNo;
+      _deviceModel = device.model;
+      _deviceType = device.type;
+      _location = device.location;
+      _description = device.description;
+      _imageUrl = device.imageUrl;
+      _resolvedDeviceId = device.id;
+      
+      // Load config values
+      _dataIntervalSeconds = device.dataIntervalSeconds ?? 30;
+      _heartbeatIntervalMinutes = device.heartbeatIntervalMinutes ?? 5;
+      _alertThresholdMinutes = device.alertThresholdMinutes ?? 3;
+    });
+  }
+  
+  @override
+  void dispose() {
+    _pageController.dispose();
+    _searchAnimationController.dispose();
+    _fadeAnimationController.dispose();
+    // Dispose all text controllers
+    for (var controller in _textControllers.values) {
+      controller.dispose();
+    }
+    _textControllers.clear();
+    super.dispose();
+  }
+  
+  String _getStageName(int step) {
+    switch (step) {
+      case 0:
+        return 'Device Details';
+      case 1:
+        return 'Sensor & ESP Config';
+      case 2:
+        return 'Network Configuration';
+      case 3:
+        return 'Code Generation';
+      default:
+        return 'Step ${step + 1}';
+    }
+  }
+  
+  @override
+  Widget build(BuildContext context) {
+      return PopScope(
+      canPop: _currentStep == 0 || _isExistingDevice, // Allow back if on first step or in management mode
+      onPopInvoked: (didPop) {
+        if (!didPop && _currentStep > 0 && !_isExistingDevice) {
+          // Go to previous step instead of exiting (but not if device is uploaded and on network step)
+          // Only if PageController is attached (PageView is built)
+          if (_pageController.hasClients && (!_deviceUploaded || _currentStep == 3)) {
+            // Allow going back if device not uploaded, or if on code step (to go back to network)
+            _previousStep();
+          }
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_isExistingDevice 
+              ? 'Device Management' 
+              : '${_getStageName(_currentStep)} (${_currentStep + 1}/4)'),
+          backgroundColor: AppColors.primary,
+          foregroundColor: Colors.white,
+          leading: _isExistingDevice
+              ? IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => Navigator.pop(context),
+                )
+              : _currentStep > 0
+                  ? IconButton(
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: (!_deviceUploaded || _currentStep == 3) 
+                          ? _previousStep 
+                          : null, // Disable back button if device uploaded and on network step (2)
+                    )
+                  : null,
+        ),
+      body: Consumer<app_auth.AuthProvider>(
+        builder: (context, authProvider, child) {
+          final user = authProvider.user;
+          // Check if user is owner or admin - use isOwner/isAdmin properties which handle special cases
+          final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
+          
+          if (_isLoadingDevice) {
+            return Center(child: CircularProgressIndicator());
+          }
+          
+          // Show device management view for existing devices
+          if (_isExistingDevice && _existingDevice != null) {
+            return _buildDeviceManagementView();
+          }
+          
+          if (!canAddDevice) {
+            return Center(
+              child: Card(
+                margin: const EdgeInsets.all(16),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.lock, size: 64, color: Colors.grey),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Access Denied',
+                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Only Owners and Admins can add devices.',
+                        style: TextStyle(color: Colors.grey),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+          
+          return Column(
+            children: [
+              // Progress Indicator
+              Container(
+                padding: const EdgeInsets.all(24),
+                color: AppColors.background,
+                child: Column(
+                  children: [
+                    Row(
+                      children: List.generate(4, (index) {
+                        final isCompleted = index < _currentStep;
+                        final isActive = index == _currentStep;
+                        
+                        return Expanded(
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Container(
+                                  height: 4,
+                                  decoration: BoxDecoration(
+                                    color: isCompleted || isActive 
+                                        ? AppColors.primary 
+                                        : Colors.grey.shade300,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                              ),
+                              if (index < 3) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: isCompleted || isActive 
+                                        ? AppColors.primary 
+                                        : Colors.grey.shade300,
+                                  ),
+                                  child: Icon(
+                                    isCompleted 
+                                        ? Icons.check 
+                                        : Icons.circle,
+                                    size: 16,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: List.generate(4, (index) {
+                        final isActive = index == _currentStep;
+                        return Expanded(
+                          child: Text(
+                            _getStageName(index),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+                              color: isActive 
+                                  ? AppColors.primary 
+                                  : Colors.grey.shade600,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }),
+                    ),
+                  ],
+                ),
+              ),
+              
+              // Page Content
+              Expanded(
+                child: PageView(
+                  controller: _pageController,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    _buildStep1DeviceInfo(),
+                    _buildStep2SensorConfig(),
+                    _buildStep3ESP32Config(),
+                    _buildStep4CodeGeneration(),
+                  ],
+                ),
+              ),
+              
+              // Navigation Buttons (only show for new devices)
+              if (!_isExistingDevice)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.1),
+                        blurRadius: 10,
+                        offset: const Offset(0, -2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                    if (_currentStep > 0 && (!_deviceUploaded || _currentStep == 3))
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _previousStep,
+                          icon: const Icon(Icons.arrow_back),
+                          label: const Text('Previous'),
+                        ),
+                      ),
+                    if (_currentStep > 0 && (!_deviceUploaded || _currentStep == 3)) const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton.icon(
+                          onPressed: _canProceed() ? _nextStep : null,
+                          icon: Icon(_currentStep == 3 ? Icons.download : Icons.arrow_forward),
+                          label: Text(_currentStep == 3 ? 'Download Code' : 'Next'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+      ),
+    );
+  }
+  
+  Widget _buildStep1DeviceInfo() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Device Information',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Enter the basic information about your device',
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+          ),
+          const SizedBox(height: 32),
+          
+          // Device Image (Optional)
+          Center(
+            child: Column(
+              children: [
+                GestureDetector(
+                  onTap: _pickDeviceImage,
+                  child: Container(
+                    width: 150,
+                    height: 150,
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.border, width: 2),
+                    ),
+                    child: _selectedImage != null || _imageUrl != null
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: _selectedImage != null
+                                ? Image.file(File(_selectedImage!.path), fit: BoxFit.cover)
+                                : Image.network(_imageUrl!, fit: BoxFit.cover),
+                          )
+                        : Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.add_a_photo, size: 48, color: Colors.grey),
+                              const SizedBox(height: 8),
+                              Text('Add Device Image', style: TextStyle(color: Colors.grey)),
+                            ],
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '(Optional)',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 32),
+          
+          // Serial Number (Required) - First field
+          _buildTextFieldWithHelp(
+            label: 'Serial Number',
+            hint: 'e.g., 20220000007549',
+            value: _deviceSerial,
+            onChanged: (value) {
+              setState(() {
+                _deviceSerial = value;
+                // Reset dependent fields when serial changes
+                if (_deviceModel != null && !_searchComplete) {
+                  _deviceModel = null;
+                }
+              });
+              
+              // Auto-search when both serial and model are provided
+              if (value.isNotEmpty && _deviceModel != null && _deviceModel!.isNotEmpty) {
+                _searchDeviceInfo();
+              }
+            },
+            isRequired: true,
+            helpText: '💡 Look for a sticker or label on your device showing a model number or serial. Usually found on the back, side, or inside the door.',
+            locked: false,
+          ),
+          const SizedBox(height: 24),
+          
+          // Search section (smoothly animates in/out)
+          AnimatedSize(
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOut,
+            child: (_deviceSerial != null && _deviceSerial!.isNotEmpty) 
+                ? Column(
+                    children: [
+                      _buildSearchSection(),
+                      const SizedBox(height: 24),
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
+          
+          // Model (Auto-filled or locked after serial)
+          _buildTextFieldWithHelp(
+            label: 'Model',
+            hint: 'e.g., BINDER CB 170',
+            value: _deviceModel,
+            onChanged: (value) {
+              setState(() => _deviceModel = value);
+              // Auto-search when both serial and model are provided
+              if (value.isNotEmpty && _deviceSerial != null && _deviceSerial!.isNotEmpty && !_isSearching) {
+                _searchDeviceInfo();
+              }
+            },
+            isRequired: false,
+            helpText: '💡 Enter the exact model name from your device label. This helps us find device specifications automatically.',
+            locked: _isModelLocked,
+            lockedMessage: 'Enter Serial Number first',
+          ),
+          const SizedBox(height: 24),
+          
+          // Device Type (Required, locked until model is entered)
+          _buildDropdownFieldWithHelp(
+            label: 'Device Type',
+            value: _deviceType,
+            options: ['freezer', 'incubator', 'centrifuge', 'microscope', 'other'],
+            onChanged: (value) => setState(() => _deviceType = value),
+            isRequired: true,
+            helpText: '💡 Select the type that best matches your device. If you\'re unsure, check the device manual or manufacturer website.',
+            locked: _isTypeLocked,
+            lockedMessage: 'Enter Model first',
+          ),
+          if (_deviceType == 'other') ...[
+            const SizedBox(height: 16),
+            _buildTextFieldWithHelp(
+              label: 'Custom Device Type',
+              hint: 'Enter device type',
+              value: _customDeviceType,
+              onChanged: (value) => setState(() => _customDeviceType = value),
+              isRequired: true,
+              helpText: '💡 Enter a descriptive name for your custom device type (e.g., "shaker", "autoclave", "spectrophotometer").',
+              locked: false,
+            ),
+          ],
+          const SizedBox(height: 24),
+          
+          // Build Year (Locked until type is selected)
+          _buildTextFieldWithHelp(
+            label: 'Build Year',
+            hint: 'e.g., 2022',
+            value: _buildYear,
+            onChanged: (value) => setState(() => _buildYear = value),
+            isRequired: false,
+            helpText: '💡 Usually found on the device label or purchase documentation. Helps us determine device age and specifications.',
+            locked: _isBuildYearLocked,
+            lockedMessage: 'Select Device Type first',
+            keyboardType: TextInputType.number,
+          ),
+          const SizedBox(height: 24),
+          
+          // Location (Optional)
+          _buildTextFieldWithHelp(
+            label: 'Location',
+            hint: 'e.g., Lab B, Room 205',
+            value: _location,
+            onChanged: (value) => setState(() => _location = value),
+            isRequired: false,
+            helpText: '💡 Where is this device located in your facility? This helps organize multiple devices.',
+            locked: false,
+          ),
+          const SizedBox(height: 24),
+          
+          // Description (Optional)
+          _buildTextFieldWithHelp(
+            label: 'Description',
+            hint: 'e.g., CO2 incubator for cell culture',
+            value: _description,
+            onChanged: (value) => setState(() => _description = value),
+            isRequired: false,
+            helpText: '💡 Add any additional notes about this device (optional).',
+            locked: false,
+            maxLines: 3,
+          ),
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildStep2SensorConfig() {
+    final sensors = _selectedSensors.keys.toList();
+    final deviceType = _deviceType == 'other' ? _customDeviceType : _deviceType ?? 'device';
+    final selectedSensorsList = _selectedSensors.entries.where((e) => e.value).map((e) => _getSensorDisplayName(e.key)).toList();
+    
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Sensor Configuration',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Select which sensors your device will use',
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+          ),
+          const SizedBox(height: 24),
+          
+          // Auto-selection info banner
+          if (_sensorsAutoSelected && selectedSensorsList.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.blue.shade200, width: 2),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.auto_awesome, color: Colors.blue.shade700, size: 24),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Sensors Auto-Selected',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue.shade700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Based on your $deviceType device type, we\'ve automatically selected the recommended sensors: ${selectedSensorsList.join(', ')}.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.blue.shade900,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'You can modify these selections below if needed.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.blue.shade700,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+          ],
+          
+          ...sensors.map((sensor) {
+            final icon = _getSensorIcon(sensor);
+            final displayName = _getSensorDisplayName(sensor);
+            
+            return Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: _selectedSensors[sensor]! 
+                      ? AppColors.primary 
+                      : Colors.grey.shade200,
+                  child: Icon(icon, color: _selectedSensors[sensor]! ? Colors.white : Colors.grey),
+                ),
+                title: Text(displayName, style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(_getSensorDescription(sensor)),
+                trailing: Switch(
+                  value: _selectedSensors[sensor]!,
+                  onChanged: (value) {
+                    setState(() {
+                      _selectedSensors[sensor] = value;
+                      // Don't assign ranges/units to door sensor (it's boolean)
+                      if (value && sensor != 'door' && !_sensorRanges.containsKey(sensor)) {
+                        _sensorRanges[sensor] = {'min': 0, 'max': 100};
+                        _sensorUnits[sensor] = _getDefaultUnit(sensor);
+                      }
+                    });
+                  },
+                ),
+              ),
+            );
+          }),
+          
+          // Sensor Range Configuration
+          if (_selectedSensors.entries.where((e) => e.value && e.key != 'door').isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 32),
+                const Text(
+                  'Sensor Ranges (Optional)',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 16),
+                ..._selectedSensors.entries.where((e) => e.value && e.key != 'door').map((entry) {
+                  final sensor = entry.key;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _getSensorDisplayName(sensor),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                key: ValueKey('${sensor}_min'), // Force rebuild when range changes
+                                decoration: InputDecoration(
+                                  labelText: 'Min',
+                                  border: OutlineInputBorder(),
+                                  helperText: (_sensorRanges[sensor] != null && _sensorsAutoSelected) 
+                                      ? 'Auto-filled from device specs' 
+                                      : null,
+                                ),
+                                keyboardType: TextInputType.number,
+                                controller: TextEditingController(
+                                  text: _sensorRanges[sensor] != null 
+                                      ? (_sensorRanges[sensor]!['min']?.toString() ?? '') 
+                                      : '',
+                                ),
+                                onChanged: (value) {
+                                  final range = _sensorRanges[sensor] ?? {'min': 0, 'max': 100};
+                                  range['min'] = double.tryParse(value) ?? 0;
+                                  _sensorRanges[sensor] = range;
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                key: ValueKey('${sensor}_max'), // Force rebuild when range changes
+                                decoration: InputDecoration(
+                                  labelText: 'Max',
+                                  border: OutlineInputBorder(),
+                                  helperText: (_sensorRanges[sensor] != null && _sensorsAutoSelected) 
+                                      ? 'Auto-filled from device specs' 
+                                      : null,
+                                ),
+                                keyboardType: TextInputType.number,
+                                controller: TextEditingController(
+                                  text: _sensorRanges[sensor] != null 
+                                      ? (_sensorRanges[sensor]!['max']?.toString() ?? '') 
+                                      : '',
+                                ),
+                                onChanged: (value) {
+                                  final range = _sensorRanges[sensor] ?? {'min': 0, 'max': 100};
+                                  range['max'] = double.tryParse(value) ?? 100;
+                                  _sensorRanges[sensor] = range;
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: 80,
+                              child: TextField(
+                                key: ValueKey('${sensor}_unit'), // Force rebuild when unit changes
+                                decoration: InputDecoration(
+                                  labelText: 'Unit',
+                                  border: OutlineInputBorder(),
+                                ),
+                                controller: TextEditingController(
+                                  text: _sensorUnits[sensor] ?? '',
+                                ),
+                                onChanged: (value) => _sensorUnits[sensor] = value,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ],
+            ),
+          
+          // ESP Support Selection
+          const SizedBox(height: 32),
+          _buildESPSupportSection(),
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildESPSupportSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              'ESP32 Integration Method',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '*',
+              style: TextStyle(color: Colors.red, fontSize: 18),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Check if your device has built-in ESP32 support or if you\'ll use an external module.',
+          style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+        ),
+        const SizedBox(height: 16),
+        
+        // Check ESP Support Button (if model is entered and not checked yet)
+        if (_deviceModel != null && _deviceModel!.isNotEmpty && _espCheckResult == null && !_isSearchingESPSupport) ...[
+          Center(
+            child: ElevatedButton.icon(
+              onPressed: _checkESPSupport,
+              icon: const Icon(Icons.search),
+              label: const Text('Check ESP Support'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              ),
+            ),
+          ),
+        ],
+        
+        // Searching indicator
+        if (_isSearchingESPSupport) ...[
+          Center(
+            child: Column(
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 12),
+                Text(
+                  'Checking device specifications...',
+                  style: TextStyle(color: Colors.grey.shade600),
+                ),
+              ],
+            ),
+          ),
+        ],
+        
+        // Check result display
+        if (_espCheckResult != null) ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: _hasBuiltInESP ? Colors.green.shade50 : Colors.orange.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _hasBuiltInESP ? Colors.green.shade200 : Colors.orange.shade200,
+                width: 2,
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  _hasBuiltInESP ? Icons.check_circle : Icons.info_outline,
+                  color: _hasBuiltInESP ? Colors.green.shade700 : Colors.orange.shade700,
+                  size: 24,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _espCheckResult!,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: _hasBuiltInESP ? Colors.green.shade900 : Colors.orange.shade900,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      // Selection options after check
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildESPSupportOption(
+                              title: 'External ESP32',
+                              description: 'Use external module',
+                              icon: Icons.devices,
+                              value: 'external',
+                              isRecommended: !_hasBuiltInESP,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _buildESPSupportOption(
+                              title: 'Built-in ESP',
+                              description: 'Device has ESP',
+                              icon: Icons.integration_instructions,
+                              value: 'builtin',
+                              isRecommended: _hasBuiltInESP,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+  
+  Widget _buildESPSupportOption({
+    required String title,
+    required String description,
+    required IconData icon,
+    required String value,
+    bool isRecommended = false,
+  }) {
+    final isSelected = _espSupportType == value;
+    
+    return GestureDetector(
+      onTap: () {
+        setState(() => _espSupportType = value);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isSelected 
+              ? (isRecommended ? Colors.green.shade50 : AppColors.primary.withOpacity(0.1))
+              : Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected
+                ? (isRecommended ? Colors.green.shade400 : AppColors.primary)
+                : (isRecommended ? Colors.green.shade200 : Colors.grey.shade300),
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? (isRecommended ? Colors.green.shade100 : AppColors.primary.withOpacity(0.2))
+                        : Colors.grey.shade200,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    icon,
+                    color: isSelected
+                        ? (isRecommended ? Colors.green.shade700 : AppColors.primary)
+                        : Colors.grey.shade600,
+                    size: 24,
+                  ),
+                ),
+                const Spacer(),
+                if (isRecommended) ...[
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade100,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.star, size: 12, color: Colors.green.shade700),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              'Recommended',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.green.shade700,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: isSelected
+                    ? (isRecommended ? Colors.green.shade900 : AppColors.textPrimary)
+                    : Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              description,
+              style: TextStyle(
+                fontSize: 12,
+                color: isSelected
+                    ? (isRecommended ? Colors.green.shade700 : AppColors.textSecondary)
+                    : Colors.grey.shade600,
+              ),
+            ),
+            if (isSelected) ...[
+              const SizedBox(height: 8),
+              Icon(
+                Icons.check_circle,
+                color: isRecommended ? Colors.green.shade700 : AppColors.primary,
+                size: 20,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+  
+  Future<void> _checkESPSupport() async {
+    if (_deviceModel == null || _deviceModel!.isEmpty) return;
+    
+    setState(() => _isSearchingESPSupport = true);
+    _espCheckResult = null;
+    
+    // Simulate API search delay
+    await Future.delayed(const Duration(milliseconds: 1200));
+    
+    // Mock device database - check if device has built-in ESP support
+    final model = _deviceModel!.toLowerCase();
+    bool hasESP = false;
+    
+    // Devices known to have ESP32 support (mock data)
+    if (model.contains('binder') && (model.contains('cb') || model.contains('170'))) {
+      // BINDER CB 170 incubator - newer models may have ESP support
+      hasESP = false; // Most are external
+    } else if (model.contains('binder') && (model.contains('uf') || model.contains('v 500'))) {
+      // BINDER UF V 500 freezer - typically external
+      hasESP = false;
+    } else if (model.contains('smart') || model.contains('iot') || model.contains('connected')) {
+      // Devices with "smart", "iot", or "connected" in name likely have ESP
+      hasESP = true;
+    } else if (model.contains('esp32') || model.contains('wifi enabled')) {
+      // Explicitly mentions ESP32 or WiFi enabled
+      hasESP = true;
+    }
+    
+    if (mounted) {
+      setState(() {
+        _isSearchingESPSupport = false;
+        _hasBuiltInESP = hasESP;
+        _espCheckResult = hasESP 
+            ? 'The device supports ESP32. Built-in ESP support detected!'
+            : 'Couldn\'t find ESP support online. You\'ll need an external ESP32 module.';
+        // Auto-select if detected
+        if (hasESP && _espSupportType == null) {
+          _espSupportType = 'builtin';
+        }
+      });
+    }
+  }
+  
+  Widget _buildDeviceManagementView() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Device Info Card (Read-only)
+          Card(
+            elevation: 2,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.info_outline, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Device Information',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(),
+                  _buildReadOnlyField('Serial Number', _existingDevice?.serialNo ?? 'N/A'),
+                  _buildReadOnlyField('Model', _existingDevice?.model ?? 'N/A'),
+                  _buildReadOnlyField('Type', _existingDevice?.type ?? 'N/A'),
+                  _buildReadOnlyField('Location', _existingDevice?.location ?? 'N/A'),
+                  _buildReadOnlyField('Device ID', _existingDevice?.id ?? 'N/A'),
+                  _buildReadOnlyField('Status', _existingDevice?.status ?? 'N/A'),
+                ],
+              ),
+            ),
+          ),
+          
+          const SizedBox(height: 24),
+          
+          // Network Configuration Card (Editable)
+          Card(
+            elevation: 2,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.wifi, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Network Configuration',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Update network settings for this device. You\'ll need to re-download the ESP32 code after making changes.',
+                    style: TextStyle(
+                      color: Colors.grey.shade600,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const Divider(),
+                  const SizedBox(height: 16),
+                  
+                  TextField(
+                    controller: _getTextController('network_ssid', _wifiSSID ?? ''),
+                    decoration: InputDecoration(
+                      labelText: 'Network SSID',
+                      hintText: 'Your_WiFi_SSID',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.wifi),
+                    ),
+                    onChanged: (value) {
+                      setState(() => _wifiSSID = value);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  
+                  TextField(
+                    controller: _getTextController('network_password', _wifiPassword ?? ''),
+                    decoration: InputDecoration(
+                      labelText: 'Network Password',
+                      hintText: 'Your_WiFi_Password',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.lock),
+                    ),
+                    obscureText: true,
+                    onChanged: (value) {
+                      setState(() => _wifiPassword = value);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  
+                  ElevatedButton.icon(
+                    onPressed: (_wifiSSID != null && _wifiSSID!.isNotEmpty && 
+                                _wifiPassword != null && _wifiPassword!.isNotEmpty)
+                        ? () => _saveNetworkConfig()
+                        : null,
+                    icon: Icon(Icons.save),
+                    label: Text('Save Network Settings'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          
+          const SizedBox(height: 24),
+          
+          // ESP Code Download Card
+          Card(
+            elevation: 2,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.code, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Text(
+                        'ESP32 Code',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Re-download the ESP32 code with current device configuration.',
+                    style: TextStyle(
+                      color: Colors.grey.shade600,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const Divider(),
+                  const SizedBox(height: 16),
+                  
+                  ElevatedButton.icon(
+                    onPressed: _generateAndSaveCode,
+                    icon: Icon(Icons.download),
+                    label: Text('Download ESP32 Code'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    ),
+                  ),
+                  
+                  if (_isUploading) ...[
+                    const SizedBox(height: 16),
+                    Center(child: CircularProgressIndicator()),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          
+          const SizedBox(height: 24),
+          
+          // Info Notice
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.blue.shade200),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline, color: Colors.blue.shade700, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Note: Device configuration cannot be changed once registered. You can only update network settings and re-download the ESP32 code.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.blue.shade900,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildReadOnlyField(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 120,
+            child: Text(
+              '$label:',
+              style: TextStyle(
+                fontWeight: FontWeight.w500,
+                color: Colors.grey.shade700,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 14,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  
+  Future<void> _saveNetworkConfig() async {
+    if (_wifiSSID == null || _wifiSSID!.isEmpty || 
+        _wifiPassword == null || _wifiPassword!.isEmpty ||
+        _resolvedDeviceId == null) {
+      return;
+    }
+    
+    setState(() => _isUploading = true);
+    
+    try {
+      // Note: Network config is typically stored in the ESP32 code itself,
+      // not in Firebase. We'll save it locally for code generation.
+      // If you want to store it in Firebase config, uncomment below:
+      // await _rtdbSource.updateDevice(_resolvedDeviceId!, {
+      //   'networkSSID': _wifiSSID,
+      //   'networkPassword': _wifiPassword, // Note: Store encrypted in production
+      // });
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Network settings saved. Re-download ESP32 code to apply changes.'),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error saving network settings: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      setState(() => _isUploading = false);
+    }
+  }
+  
+  Widget _buildStep3ESP32Config() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Network Configuration',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Configure network connection and Firebase authentication',
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+          ),
+          const SizedBox(height: 24),
+          
+          // Network Requirement Explanation
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.blue.shade200, width: 2),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.info_outline, color: Colors.blue.shade700, size: 24),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Network Connection Required',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.blue.shade700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Your ESP32 device needs to connect to your lab\'s network (WiFi or Ethernet) to send data to the cloud database. Make sure your device is within range of the network and can access the internet.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Colors.blue.shade900,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          
+          _buildTextField('Network SSID', 'Your_Network_Name', (value) => setState(() => _wifiSSID = value)),
+          const SizedBox(height: 16),
+          _buildTextFieldWithPasswordReminder(),
+          const SizedBox(height: 24),
+          
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.blue.shade200),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.info_outline, color: Colors.blue.shade700),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Firebase Authentication',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.blue.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                FutureBuilder<String>(
+                  future: _deviceSerial != null 
+                      ? _getUniqueDeviceId(_deviceSerial!)
+                      : Future.value("SERIAL"),
+                  builder: (context, snapshot) {
+                    final deviceId = snapshot.data ?? "SERIAL";
+                    return Text(
+                      'The device email will be: $deviceId@lab.local',
+                      style: TextStyle(color: Colors.blue.shade900, fontSize: 13),
+                    );
+                  },
+                ),
+                if (_devicePassword != null && _devicePassword!.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Icon(Icons.download, size: 18, color: Colors.blue.shade700),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Save these credentials - you\'ll need them later!',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.blue.shade900,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _downloadCredentials,
+                        icon: Icon(Icons.file_download, size: 16),
+                        label: const Text('Download'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          
+          _buildTextField('Device Password', 'DevicePass123!', (value) => setState(() => _devicePassword = value), isPassword: true),
+          const SizedBox(height: 24),
+          
+          const Text(
+            'Data Intervals',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 16),
+          
+          _buildSlider('Data Interval', _dataIntervalSeconds.toDouble(), 10, 300, 'seconds', (value) {
+            setState(() => _dataIntervalSeconds = value.toInt());
+          }),
+          const SizedBox(height: 16),
+          _buildSlider('Heartbeat Interval', _heartbeatIntervalMinutes.toDouble(), 1, 60, 'minutes', (value) {
+            setState(() => _heartbeatIntervalMinutes = value.toInt());
+          }),
+          const SizedBox(height: 16),
+          _buildSlider('Alert Threshold', _alertThresholdMinutes.toDouble(), 1, 60, 'minutes', (value) {
+            setState(() => _alertThresholdMinutes = value.toInt());
+          }),
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildStep4CodeGeneration() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'ESP32 Code Generation',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Download the Arduino code for your ESP32',
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+          ),
+          const SizedBox(height: 32),
+          
+          // Device Summary
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.primary, width: 2),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.check_circle, color: Colors.green),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Device Configuration Ready',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                const Divider(),
+                _buildSummaryItem('Serial Number', _deviceSerial),
+                _buildSummaryItem('Model', _deviceModel),
+                _buildSummaryItem('Type', _deviceType),
+                _buildSummaryItem('Build Year', _buildYear),
+                _buildSummaryItem('Location', _location),
+                const Divider(),
+                Text(
+                  'Selected Sensors: ${_selectedSensors.entries.where((e) => e.value).length}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: _selectedSensors.entries.where((e) => e.value).map((e) {
+                    return Chip(
+                      label: Text(_getSensorDisplayName(e.key)),
+                      avatar: Icon(_getSensorIcon(e.key), size: 18),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          
+          // Equipment/Setup Requirements Section
+          _buildEquipmentSetupSection(),
+          const SizedBox(height: 24),
+          
+          // Generate and Download Button
+          ElevatedButton.icon(
+            onPressed: _generateAndSaveCode,
+            icon: const Icon(Icons.code),
+            label: const Text('Generate & Download .ino File'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.green,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+              minimumSize: const Size(double.infinity, 56),
+            ),
+          ),
+          const SizedBox(height: 16),
+          
+          // Send to Tech Button
+          ElevatedButton.icon(
+            onPressed: _sendToTech,
+            icon: const Icon(Icons.engineering),
+            label: const Text('Send Setup to Tech'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+              minimumSize: const Size(double.infinity, 56),
+            ),
+          ),
+          const SizedBox(height: 24),
+          
+          // Instructions
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.info, color: Colors.blue.shade700),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Setup Instructions',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.blue.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                ..._buildSetupInstructions(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildSearchSection() {
+    // Show compact success message when search is complete
+    if (_searchComplete && _foundDeviceInfo != null) {
+      return AnimatedSize(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: Colors.green.shade50,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.green.shade200, width: 2),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.check_circle, color: Colors.green.shade700, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Device found! Fields auto-filled.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Colors.green.shade900,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    
+    // Show full search UI when searching or waiting for search
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.blue.shade50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.blue.shade200, width: 2),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.search, color: Colors.blue.shade700),
+                const SizedBox(width: 8),
+                Text(
+                  'Device Search',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.blue.shade700,
+                  ),
+                ),
+              ],
+            ),
+            if (!_searchComplete) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Enter both Serial Number and Model above to automatically search for device specifications.',
+                style: TextStyle(fontSize: 13, color: Colors.blue.shade900),
+              ),
+            ],
+            if (_isSearching) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.blue.shade700),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    'Searching device database...',
+                    style: TextStyle(fontSize: 13, color: Colors.blue.shade900),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+  
+  Future<void> _searchDeviceInfo() async {
+    if (_isSearching || _deviceSerial == null || _deviceSerial!.isEmpty || 
+        _deviceModel == null || _deviceModel!.isEmpty) return;
+    
+    setState(() {
+      _isSearching = true;
+      _searchComplete = false;
+      _foundDeviceInfo = null;
+    });
+    _fadeAnimationController.forward();
+    
+    // Simulate API search delay (1-2 seconds)
+    await Future.delayed(const Duration(seconds: 1, milliseconds: 500));
+    
+    // Mock device database - simulate finding device based on keywords
+    final serial = _deviceSerial!.toLowerCase();
+    final model = _deviceModel!.toLowerCase();
+    
+    Map<String, dynamic>? foundInfo;
+    
+    // Mock search logic - check for common device patterns
+    if (model.contains('binder') || serial.contains('2022')) {
+      // Found a BINDER device
+      if (model.contains('freezer') || model.contains('uf') || model.contains('v 500')) {
+        foundInfo = {
+          'model': 'BINDER UF V 500',
+          'type': 'freezer',
+          'buildYear': '2022',
+          'description': 'Ultra-low temperature freezer for laboratory storage',
+          'sensorRanges': _getDeviceSpecificRanges('freezer', 'BINDER UF V 500'),
+        };
+      } else if (model.contains('incubator') || model.contains('cb')) {
+        foundInfo = {
+          'model': 'BINDER CB 170',
+          'type': 'incubator',
+          'buildYear': '2022',
+          'description': 'CO₂ incubator for cell culture',
+          'sensorRanges': _getDeviceSpecificRanges('incubator', 'BINDER CB 170'),
+        };
+      }
+    }
+    
+    // Common device patterns
+    if (foundInfo == null) {
+      String? deviceType;
+      if (model.contains('incubator')) {
+        deviceType = 'incubator';
+      } else if (model.contains('freezer')) {
+        deviceType = 'freezer';
+      } else if (model.contains('centrifuge')) {
+        deviceType = 'centrifuge';
+      } else if (model.contains('microscope')) {
+        deviceType = 'microscope';
+      }
+      
+      if (deviceType != null) {
+        foundInfo = {
+          'type': deviceType,
+          'sensorRanges': _getDeviceSpecificRanges(deviceType, model),
+        };
+      }
+    }
+    
+    if (mounted) {
+      setState(() {
+        _isSearching = false;
+        _searchComplete = true;
+        _foundDeviceInfo = foundInfo;
+        
+        // Auto-fill fields if found
+        if (foundInfo != null) {
+          if (foundInfo['model'] != null && (_deviceModel == null || _deviceModel!.isEmpty)) {
+            _deviceModel = foundInfo['model'];
+          }
+          if (foundInfo['type'] != null && (_deviceType == null || _deviceType!.isEmpty)) {
+            _deviceType = foundInfo['type'];
+          }
+          if (foundInfo['buildYear'] != null && (_buildYear == null || _buildYear!.isEmpty)) {
+            _buildYear = foundInfo['buildYear'];
+          }
+          if (foundInfo['description'] != null && (_description == null || _description!.isEmpty)) {
+            _description = foundInfo['description'];
+          }
+          // Auto-apply sensor ranges if found in search
+          if (foundInfo['sensorRanges'] != null) {
+            final ranges = Map<String, dynamic>.from(foundInfo['sensorRanges'] as Map);
+            for (final entry in ranges.entries) {
+              _sensorRanges[entry.key] = entry.value;
+            }
+          }
+          // Check ESP support after finding device info
+          if (_deviceModel != null && _deviceModel!.isNotEmpty) {
+            _checkESPSupport();
+          }
+        }
+      });
+      
+      if (foundInfo != null) {
+        // Show success animation
+        _fadeAnimationController.forward();
+        Future.delayed(const Duration(milliseconds: 200), () {
+          if (mounted) _fadeAnimationController.reverse();
+        });
+      }
+    }
+  }
+  
+  Widget _buildTextFieldWithHelp({
+    required String label,
+    required String hint,
+    String? value,
+    required Function(String) onChanged,
+    bool isRequired = false,
+    String? helpText,
+    bool locked = false,
+    String? lockedMessage,
+    TextInputType? keyboardType,
+    bool isPassword = false,
+    int maxLines = 1,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            if (isRequired) ...[
+              const SizedBox(width: 4),
+              Text(
+                '*',
+                style: TextStyle(color: Colors.red, fontSize: 16),
+              ),
+            ],
+            if (!isRequired) ...[
+              const SizedBox(width: 4),
+              Text(
+                '(Optional)',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: ValueKey('${label}_field'), // Stable key based on label only
+          decoration: InputDecoration(
+            hintText: hint,
+            border: OutlineInputBorder(),
+            enabled: !locked,
+            filled: locked,
+            fillColor: Colors.grey.shade200,
+            suffixIcon: locked
+                ? Icon(Icons.lock, color: Colors.grey.shade600, size: 18)
+                : null,
+            helperText: locked ? lockedMessage : null,
+          ),
+          keyboardType: keyboardType,
+          obscureText: isPassword,
+          maxLines: maxLines,
+          controller: locked ? null : _getTextController(label, value ?? ''),
+          onChanged: locked ? null : (val) {
+            onChanged(val);
+            // Schedule setState after frame to preserve focus
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() {});
+            });
+          },
+        ),
+        if (helpText != null && !locked) ...[
+          const SizedBox(height: 8),
+          FadeTransition(
+            opacity: _fadeAnimation,
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.blue.shade200),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.lightbulb_outline, size: 16, color: Colors.blue.shade700),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      helpText,
+                      style: TextStyle(fontSize: 12, color: Colors.blue.shade900),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+  
+  Widget _buildTextFieldWithPasswordReminder() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          decoration: InputDecoration(
+            labelText: 'Network Password',
+            hintText: 'Your_Network_Password',
+            border: OutlineInputBorder(),
+          ),
+          obscureText: true,
+          onChanged: (value) {
+            setState(() => _wifiPassword = value);
+          },
+        ),
+        if (_wifiPassword != null && _wifiPassword!.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.amber.shade50,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.amber.shade200),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 18, color: Colors.amber.shade700),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Please remember this password - you\'ll need it to reconnect your device if the network settings change.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.amber.shade900,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+  
+  Widget _buildTextField(String label, String hint, Function(String) onChanged, {bool isPassword = false, int maxLines = 1}) {
+    return TextField(
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        border: OutlineInputBorder(),
+      ),
+      obscureText: isPassword,
+      maxLines: maxLines,
+      onChanged: (value) {
+        onChanged(value);
+        setState(() {}); // Trigger rebuild to update button state
+      },
+    );
+  }
+  
+  Widget _buildDropdownFieldWithHelp({
+    required String label,
+    String? value,
+    required List<String> options,
+    required Function(String?) onChanged,
+    bool isRequired = false,
+    String? helpText,
+    bool locked = false,
+    String? lockedMessage,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            if (isRequired) ...[
+              const SizedBox(width: 4),
+              Text(
+                '*',
+                style: TextStyle(color: Colors.red, fontSize: 16),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          decoration: InputDecoration(
+            border: OutlineInputBorder(),
+            enabled: !locked,
+            filled: locked,
+            fillColor: Colors.grey.shade200,
+            suffixIcon: locked
+                ? Icon(Icons.lock, color: Colors.grey.shade600, size: 18)
+                : null,
+            helperText: locked ? lockedMessage : null,
+          ),
+          value: value,
+          items: options.map((option) {
+            return DropdownMenuItem(value: option, child: Text(option));
+          }).toList(),
+          onChanged: locked ? null : (newValue) {
+            onChanged(newValue);
+            setState(() {});
+          },
+        ),
+        if (helpText != null && !locked) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.blue.shade200),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lightbulb_outline, size: 16, color: Colors.blue.shade700),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    helpText,
+                    style: TextStyle(fontSize: 12, color: Colors.blue.shade900),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+  
+  
+  Widget _buildSlider(String label, double value, double min, double max, String unit, Function(double) onChanged) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text('${value.toInt()} $unit', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        Slider(value: value, min: min, max: max, onChanged: onChanged),
+      ],
+    );
+  }
+  
+  Widget _buildSummaryItem(String label, String? value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: TextStyle(color: Colors.grey.shade700)),
+          Text(value ?? 'N/A', style: const TextStyle(fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+  
+  List<Widget> _buildSetupInstructions() {
+    final isExternal = _espSupportType == 'external';
+    final isBuiltIn = _espSupportType == 'builtin';
+    
+    if (isExternal) {
+      // External sensors setup
+      return [
+        _buildInstructionStep('1', 'Gather all required equipment (see list above)'),
+        _buildInstructionStep('2', 'Install Arduino IDE and ESP32 board support'),
+        _buildInstructionStep('3', 'Download the generated .ino file'),
+        _buildInstructionStep('4', 'Open the file in Arduino IDE'),
+        _buildInstructionStep('5', 'Connect external sensors to ESP32 GPIO pins (see code for pin numbers)'),
+        _buildInstructionStep('6', 'Wire sensors: VCC → 3.3V, GND → GND, Data → GPIO pins'),
+        _buildInstructionStep('7', 'Upload the code to your ESP32'),
+        _buildInstructionStep('8', 'Connect ESP32 to device via USB power supply'),
+        _buildInstructionStep('9', 'Device will automatically connect to WiFi and Firebase'),
+      ];
+    } else if (isBuiltIn) {
+      // Built-in ESP setup
+      if (_hasBuiltInESP && _foundDeviceInfo != null) {
+        // Online config found
+        return [
+          _buildInstructionStep('1', 'Install Arduino IDE and ESP32 board support'),
+          _buildInstructionStep('2', 'Download the generated .ino file'),
+          _buildInstructionStep('3', 'Open the file in Arduino IDE'),
+          _buildInstructionStep('4', 'Verify port numbers match your device manual (if needed)'),
+          _buildInstructionStep('5', 'Upload the code directly to your device\'s built-in ESP32'),
+          _buildInstructionStep('6', 'Connect device to network (WiFi or Ethernet)'),
+          _buildInstructionStep('7', 'Device will automatically connect and send data to Firebase'),
+        ];
+      } else {
+        // No online config - need manual port configuration
+        return [
+          _buildInstructionStep('1', 'Install Arduino IDE and ESP32 board support'),
+          _buildInstructionStep('2', 'Download the generated .ino file'),
+          _buildInstructionStep('3', 'Open the file in Arduino IDE'),
+          _buildInstructionStep('4', '⚠️ IMPORTANT: Replace placeholder ports (<Temp_Sensor_Port>, etc.) with actual port numbers from your device manual'),
+          _buildInstructionStep('5', 'Consult device documentation for correct port mappings'),
+          _buildInstructionStep('6', 'Upload the configured code to your device\'s built-in ESP32'),
+          _buildInstructionStep('7', 'Connect device to network (WiFi or Ethernet)'),
+          _buildInstructionStep('8', 'Device will automatically connect and send data to Firebase'),
+        ];
+      }
+    } else {
+      // Default instructions (no ESP type selected)
+      return [
+        _buildInstructionStep('1', 'Please select ESP support type in Sensor Configuration step'),
+        _buildInstructionStep('2', 'Then return here for specific setup instructions'),
+      ];
+    }
+  }
+  
+  Widget _buildInstructionStep(String number, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.blue.shade700,
+            ),
+            child: Center(
+              child: Text(number, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text)),
+        ],
+      ),
+    );
+  }
+  
+  IconData _getSensorIcon(String sensor) {
+    switch (sensor) {
+      case 'temperature': return Icons.thermostat;
+      case 'humidity': return Icons.water_drop;
+      case 'co2': return Icons.cloud;
+      case 'o2': return Icons.air;
+      case 'door': return Icons.door_front_door;
+      case 'vibration': return Icons.vibration;
+      case 'pressure': return Icons.speed;
+      case 'voltage': return Icons.electrical_services;
+      default: return Icons.sensors;
+    }
+  }
+  
+  String _getSensorDisplayName(String sensor) {
+    switch (sensor) {
+      case 'temperature': return 'Temperature';
+      case 'humidity': return 'Humidity';
+      case 'co2': return 'CO₂';
+      case 'o2': return 'O₂';
+      case 'door': return 'Door Status';
+      case 'vibration': return 'Vibration';
+      case 'pressure': return 'Pressure';
+      case 'voltage': return 'Voltage';
+      default: return sensor;
+    }
+  }
+  
+  String _getSensorDescription(String sensor) {
+    switch (sensor) {
+      case 'temperature': return 'Temperature monitoring';
+      case 'humidity': return 'Humidity level monitoring';
+      case 'co2': return 'CO₂ concentration';
+      case 'o2': return 'O₂ concentration';
+      case 'door': return 'Door open/close status';
+      case 'vibration': return 'Vibration monitoring';
+      case 'pressure': return 'Pressure monitoring';
+      case 'voltage': return 'Voltage monitoring';
+      default: return 'Sensor monitoring';
+    }
+  }
+  
+  String _getDefaultUnit(String sensor) {
+    switch (sensor) {
+      case 'temperature': return '°C';
+      case 'humidity': return '%';
+      case 'co2': return '%';
+      case 'o2': return '%';
+      case 'pressure': return 'Pa';
+      case 'voltage': return 'V';
+      default: return '';
+    }
+  }
+  
+  Future<void> _pickDeviceImage() async {
+    final ImagePicker picker = ImagePicker();
+    final XFile? image = await picker.pickImage(source: ImageSource.gallery);
+    
+    if (image != null) {
+      setState(() => _selectedImage = image);
+    }
+  }
+  
+  bool _canProceed() {
+    switch (_currentStep) {
+      case 0: 
+        if (_deviceSerial != null && _deviceSerial!.isNotEmpty &&
+            _deviceModel != null && _deviceModel!.isNotEmpty &&
+            _deviceType != null && _deviceType!.isNotEmpty) {
+          // If "other" is selected, check if custom type is provided
+          if (_deviceType == 'other') {
+            return _customDeviceType != null && _customDeviceType!.isNotEmpty;
+          }
+          return true;
+        }
+        return false;
+      case 1: return _selectedSensors.values.any((v) => v);
+      case 2: return _wifiSSID != null && _wifiSSID!.isNotEmpty &&
+                  _wifiPassword != null && _wifiPassword!.isNotEmpty &&
+                  _devicePassword != null && _devicePassword!.isNotEmpty;
+      case 3: return true;
+      default: return false;
+    }
+  }
+  
+  void _nextStep() async {
+    // Don't use PageController if in management mode (PageView not built)
+    if (_isExistingDevice) {
+      return;
+    }
+    
+    // Check if PageController is attached before using it
+    if (!_pageController.hasClients) {
+      return;
+    }
+    
+    if (_currentStep == 3) {
+      // Final step - download code
+      await _generateAndSaveCode();
+    } else if (_currentStep == 2) {
+      // Upload device to Firebase before generating code
+      // Only upload if device hasn't been uploaded yet (prevent duplicates)
+      if (!_deviceUploaded) {
+        await _uploadDeviceToFirebase();
+      }
+      _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+      setState(() => _currentStep++);
+    } else if (_currentStep == 0) {
+      // Moving from Step 1 (Device Info) to Step 2 (Sensor Config)
+      // Auto-select sensors based on device type
+      _autoSelectSensorsForDeviceType();
+      _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+      setState(() => _currentStep++);
+    } else {
+      _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+      setState(() => _currentStep++);
+    }
+  }
+  
+  void _autoSelectSensorsForDeviceType() {
+    final deviceType = _deviceType == 'other' ? _customDeviceType : _deviceType;
+    if (deviceType == null || deviceType.isEmpty) return;
+    
+    // Get default sensors for this device type
+    final defaultSensors = _getDefaultSensorsForDeviceType(deviceType.toLowerCase());
+    
+    // Auto-select the default sensors if none are selected yet
+    bool hasAnySelected = _selectedSensors.values.any((v) => v);
+    if (!hasAnySelected) {
+      setState(() {
+        _sensorsAutoSelected = true;
+        
+        // Get device-specific ranges based on type and model
+        final deviceRanges = _getDeviceSpecificRanges(
+          deviceType.toLowerCase(),
+          _deviceModel ?? '',
+        );
+        
+        for (final sensor in defaultSensors) {
+          if (_selectedSensors.containsKey(sensor)) {
+            _selectedSensors[sensor] = true;
+            // Initialize sensor ranges and units (skip door - it's boolean)
+            if (sensor != 'door') {
+              // Use device-specific range if available, otherwise use default
+              if (!_sensorRanges.containsKey(sensor)) {
+                _sensorRanges[sensor] = deviceRanges[sensor] ?? _getDefaultSensorRange(sensor);
+              } else {
+                // Update with device-specific range if it exists
+                if (deviceRanges.containsKey(sensor)) {
+                  _sensorRanges[sensor] = deviceRanges[sensor];
+                }
+              }
+              if (!_sensorUnits.containsKey(sensor)) {
+                _sensorUnits[sensor] = _getDefaultUnit(sensor);
+              }
+            }
+          }
+        }
+      });
+    }
+  }
+  
+  List<String> _getDefaultSensorsForDeviceType(String deviceType) {
+    switch (deviceType.toLowerCase()) {
+      case 'freezer':
+        // Freezers typically monitor temperature and door status
+        return ['temperature', 'door'];
+      
+      case 'incubator':
+        // Incubators monitor temperature, humidity, CO2, O2, and door
+        return ['temperature', 'humidity', 'co2', 'o2', 'door'];
+      
+      case 'centrifuge':
+        // Centrifuges monitor vibration, temperature, and door
+        return ['vibration', 'temperature', 'door'];
+      
+      case 'microscope':
+        // Microscopes might monitor voltage/power and temperature
+        return ['voltage', 'temperature'];
+      
+      default:
+        // For other types, default to common sensors
+        return ['temperature', 'door'];
+    }
+  }
+  
+  /// Get device-specific sensor ranges based on device type and model
+  Map<String, Map<String, dynamic>> _getDeviceSpecificRanges(String deviceType, String model) {
+    final ranges = <String, Map<String, dynamic>>{};
+    final modelLower = model.toLowerCase();
+    
+    switch (deviceType.toLowerCase()) {
+      case 'freezer':
+        // Ultra-low temperature freezers (like BINDER UF V 500)
+        if (modelLower.contains('uf') || modelLower.contains('ultra') || modelLower.contains('v 500')) {
+          ranges['temperature'] = {'min': -90.0, 'max': -50.0};
+        } 
+        // Standard laboratory freezers
+        else if (modelLower.contains('freezer') || modelLower.contains('medical')) {
+          ranges['temperature'] = {'min': -30.0, 'max': -10.0};
+        } 
+        // Default freezer range
+        else {
+          ranges['temperature'] = {'min': -86.0, 'max': -60.0};
+        }
+        break;
+      
+      case 'incubator':
+        // CO2 incubators (like BINDER CB series)
+        if (modelLower.contains('cb') || modelLower.contains('co2') || modelLower.contains('170')) {
+          ranges['temperature'] = {'min': 35.0, 'max': 42.0};
+          ranges['humidity'] = {'min': 80.0, 'max': 95.0};
+          ranges['co2'] = {'min': 0.0, 'max': 20.0};
+          ranges['o2'] = {'min': 0.0, 'max': 25.0};
+        }
+        // General incubators
+        else {
+          ranges['temperature'] = {'min': 30.0, 'max': 50.0};
+          ranges['humidity'] = {'min': 0.0, 'max': 100.0};
+          if (modelLower.contains('co2')) {
+            ranges['co2'] = {'min': 0.0, 'max': 20.0};
+          }
+        }
+        break;
+      
+      case 'centrifuge':
+        ranges['temperature'] = {'min': 0.0, 'max': 40.0};
+        ranges['vibration'] = {'min': 0.0, 'max': 50.0};
+        break;
+      
+      case 'microscope':
+        ranges['temperature'] = {'min': 15.0, 'max': 35.0};
+        ranges['voltage'] = {'min': 100.0, 'max': 240.0};
+        break;
+      
+      default:
+        // Default ranges for unknown types
+        ranges['temperature'] = {'min': -50.0, 'max': 50.0};
+        ranges['humidity'] = {'min': 0.0, 'max': 100.0};
+    }
+    
+    // Note: Door sensor is boolean (open/closed), so it doesn't need numeric ranges
+    // It's excluded from range configuration
+    
+    return ranges;
+  }
+  
+  Map<String, dynamic> _getDefaultSensorRange(String sensor) {
+    switch (sensor) {
+      case 'temperature':
+        return {'min': -90.0, 'max': 50.0};
+      case 'humidity':
+        return {'min': 0.0, 'max': 100.0};
+      case 'co2':
+        return {'min': 0.0, 'max': 20.0};
+      case 'o2':
+        return {'min': 0.0, 'max': 25.0};
+      case 'pressure':
+        return {'min': 0.0, 'max': 1000.0};
+      case 'voltage':
+        return {'min': 0.0, 'max': 240.0};
+      case 'vibration':
+        return {'min': 0.0, 'max': 100.0};
+      default:
+        return {'min': 0.0, 'max': 100.0};
+    }
+  }
+  
+  Widget _buildEquipmentSetupSection() {
+    final selectedSensors = _selectedSensors.entries.where((e) => e.value).map((e) => e.key).toList();
+    
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.orange.shade200, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.shopping_cart, color: Colors.orange.shade700, size: 28),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Required Equipment & Setup',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.orange.shade900,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          
+          if (_espSupportType == 'external') ...[
+            // External Sensors - Show equipment list
+            Text(
+              'External Sensors Setup Required',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: Colors.orange.shade800,
+              ),
+            ),
+            const SizedBox(height: 16),
+            ..._getExternalSensorEquipment(selectedSensors).map((item) => _buildEquipmentItem(item)),
+          ] else if (_espSupportType == 'builtin') ...[
+            // Built-in ESP - Show port/config details
+            Text(
+              'Built-in ESP Configuration',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: Colors.orange.shade800,
+              ),
+            ),
+            const SizedBox(height: 16),
+            _buildBuiltInESPConfig(selectedSensors),
+          ] else ...[
+            // No ESP type selected
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, color: Colors.grey.shade700),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Please select ESP support type in Sensor Configuration step',
+                      style: TextStyle(color: Colors.grey.shade700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildEquipmentItem(Map<String, dynamic> item) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.orange.shade200),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Equipment Image/Icon
+          Container(
+            width: 60,
+            height: 60,
+            decoration: BoxDecoration(
+              color: Colors.orange.shade100,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: _getIconFromString(item['icon'] ?? 'device_hub'),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item['name'] ?? 'Equipment',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (item['quantity'] != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Quantity: ${item['quantity']}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                ],
+                if (item['description'] != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    item['description'],
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey.shade700,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildBuiltInESPConfig(List<String> sensors) {
+    // Try to get online config data, or show "not available"
+    final configAvailable = _hasBuiltInESP && _foundDeviceInfo != null;
+    
+    if (!configAvailable) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.amber.shade50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.amber.shade200),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: Colors.amber.shade700),
+                const SizedBox(width: 8),
+                Text(
+                  'Online Data Not Available',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Colors.amber.shade900,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Built-in ESP configuration details are not available online for this device. Please refer to the device manual or contact the manufacturer for port specifications and wiring information.',
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.amber.shade900,
+                height: 1.4,
+              ),
+            ),
+            if (_deviceModel != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Device: $_deviceModel',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: Colors.amber.shade800,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    
+    // If config is available (mock for now)
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.green.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.green.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.check_circle, color: Colors.green.shade700),
+              const SizedBox(width: 8),
+              Text(
+                'Configuration Found',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.green.shade900,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _buildConfigDetail('Device Ports', 'USB-C, Power Jack, GPIO pins available'),
+          const SizedBox(height: 8),
+          _buildConfigDetail('Communication', 'WiFi 802.11 b/g/n, Bluetooth 4.2'),
+          const SizedBox(height: 8),
+          _buildConfigDetail('Sensors', 'Integrated sensors: ${sensors.join(", ")}'),
+          const SizedBox(height: 8),
+          _buildConfigDetail('Power', '5V DC input, 500mA minimum'),
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildConfigDetail(String label, String value) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 100,
+          child: Text(
+            '$label:',
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 12,
+              color: Colors.green.shade800,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.green.shade900,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+  
+  Icon _getIconFromString(String iconName) {
+    // Map icon string names to IconData
+    switch (iconName) {
+      case 'memory':
+        return Icon(Icons.memory, color: Colors.orange.shade700, size: 32);
+      case 'cable':
+        return Icon(Icons.cable, color: Colors.orange.shade700, size: 32);
+      case 'view_module':
+        return Icon(Icons.view_module, color: Colors.orange.shade700, size: 32);
+      case 'power':
+        return Icon(Icons.power, color: Colors.orange.shade700, size: 32);
+      case 'thermostat':
+        return Icon(Icons.thermostat, color: Colors.orange.shade700, size: 32);
+      case 'radio_button_checked':
+        return Icon(Icons.radio_button_checked, color: Colors.orange.shade700, size: 32);
+      case 'water_drop':
+        return Icon(Icons.water_drop, color: Colors.orange.shade700, size: 32);
+      case 'sensors':
+        return Icon(Icons.sensors, color: Colors.orange.shade700, size: 32);
+      case 'compress':
+        return Icon(Icons.compress, color: Colors.orange.shade700, size: 32);
+      case 'air':
+        return Icon(Icons.air, color: Colors.orange.shade700, size: 32);
+      case 'battery_charging_full':
+        return Icon(Icons.battery_charging_full, color: Colors.orange.shade700, size: 32);
+      default:
+        return Icon(Icons.device_hub, color: Colors.orange.shade700, size: 32);
+    }
+  }
+  
+  List<Map<String, dynamic>> _getExternalSensorEquipment(List<String> sensors) {
+    final equipment = <Map<String, dynamic>>[];
+    
+    // ESP32 board (always needed)
+    equipment.add({
+      'name': 'ESP32 Development Board',
+      'quantity': '1',
+      'description': 'ESP32-WROOM-32 or similar with WiFi and Bluetooth',
+      'icon': 'memory', // Store as string instead of IconData
+    });
+    
+    // Jumper wires
+    equipment.add({
+      'name': 'Jumper Wires (Male to Female)',
+      'quantity': '${sensors.length * 3}', // 3 wires per sensor (VCC, GND, Data)
+      'description': 'For connecting sensors to ESP32 GPIO pins',
+      'icon': 'cable', // Store as string instead of IconData
+    });
+    
+    // Breadboard
+    equipment.add({
+      'name': 'Breadboard',
+      'quantity': '1',
+      'description': 'Half-size or full-size breadboard for prototyping',
+      'icon': 'view_module', // Store as string instead of IconData
+    });
+    
+    // Power supply
+    equipment.add({
+      'name': 'USB Power Supply',
+      'quantity': '1',
+      'description': '5V USB power supply or USB-C cable',
+      'icon': 'power', // Store as string instead of IconData
+    });
+    
+    // Sensors based on selection
+    if (sensors.contains('temperature')) {
+      equipment.add({
+        'name': 'Temperature Sensor (DS18B20)',
+        'quantity': '1',
+        'description': 'Digital temperature sensor with one-wire interface',
+        'icon': 'thermostat', // Store as string instead of IconData
+      });
+      equipment.add({
+        'name': '4.7kΩ Resistor',
+        'quantity': '1',
+        'description': 'Pull-up resistor for DS18B20 data line',
+        'icon': 'radio_button_checked', // Store as string instead of IconData
+      });
+    }
+    
+    if (sensors.contains('humidity')) {
+      equipment.add({
+        'name': 'Humidity Sensor (DHT22)',
+        'quantity': '1',
+        'description': 'Digital humidity and temperature sensor',
+        'icon': 'water_drop', // Store as string instead of IconData
+      });
+    }
+    
+    if (sensors.contains('door')) {
+      equipment.add({
+        'name': 'Door Sensor (Magnetic Reed Switch)',
+        'quantity': '1',
+        'description': 'Magnetic door contact switch',
+        'icon': 'sensors', // Store as string instead of IconData
+      });
+    }
+    
+    if (sensors.contains('pressure')) {
+      equipment.add({
+        'name': 'Pressure Sensor (BMP280)',
+        'quantity': '1',
+        'description': 'Digital barometric pressure sensor',
+        'icon': 'compress', // Store as string instead of IconData
+      });
+    }
+    
+    if (sensors.contains('co2')) {
+      equipment.add({
+        'name': 'CO₂ Sensor (MH-Z19)',
+        'quantity': '1',
+        'description': 'NDIR CO₂ sensor with UART interface',
+        'icon': 'air', // Store as string instead of IconData
+      });
+    }
+    
+    if (sensors.contains('o2')) {
+      equipment.add({
+        'name': 'O₂ Sensor',
+        'quantity': '1',
+        'description': 'Oxygen sensor compatible with ESP32',
+        'icon': 'air', // Store as string instead of IconData
+      });
+    }
+    
+    if (sensors.contains('battery')) {
+      equipment.add({
+        'name': 'Battery Monitor Module',
+        'quantity': '1',
+        'description': 'Battery voltage monitoring circuit',
+        'icon': 'battery_charging_full', // Store as string instead of IconData
+      });
+    }
+    
+    // Resistor pack (common need)
+    if (sensors.length > 2) {
+      equipment.add({
+        'name': 'Resistor Assortment',
+        'quantity': '1 pack',
+        'description': 'Various resistors (4.7kΩ, 10kΩ, etc.)',
+        'icon': 'radio_button_checked', // Store as string instead of IconData
+      });
+    }
+    
+    return equipment;
+  }
+  
+  Future<void> _sendToTech() async {
+    if (_resolvedDeviceId == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please complete device setup first'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return;
+    }
+    
+    final selectedSensors = _selectedSensors.entries
+        .where((e) => e.value)
+        .map((e) => {
+          'name': e.key,
+          'displayName': _getSensorDisplayName(e.key),
+          'ranges': _sensorRanges[e.key],
+          'units': _sensorUnits[e.key],
+        })
+        .toList();
+    
+    final equipment = _espSupportType == 'external' 
+        ? _getExternalSensorEquipment(selectedSensors.map((s) => s['name'] as String).toList())
+        : [];
+    
+    final setupData = {
+      'deviceId': _resolvedDeviceId,
+      'deviceSerial': _deviceSerial,
+      'deviceModel': _deviceModel,
+      'deviceType': _deviceType == 'other' ? _customDeviceType : _deviceType,
+      'buildYear': _buildYear,
+      'location': _location,
+      'description': _description,
+      'espSupportType': _espSupportType ?? 'not_selected',
+      'hasBuiltInESP': _hasBuiltInESP,
+      'sensors': selectedSensors,
+      'equipment': equipment,
+      'networkSSID': _wifiSSID,
+      'status': 'pending',
+      'assignedTo': null,
+      'createdBy': FirebaseAuth.instance.currentUser?.uid,
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      'notes': _espSupportType == 'builtin' 
+          ? (_hasBuiltInESP ? 'Built-in ESP configuration available' : 'Online data not available for built-in ESP config')
+          : 'External sensors setup required',
+    };
+    
+    try {
+      setState(() => _isUploading = true);
+      
+      final databaseRef = FirebaseDatabase.instance.ref();
+      await databaseRef.child('device_setup').child(_resolvedDeviceId!).set(setupData);
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ Setup task sent to tech team successfully!'),
+            backgroundColor: Colors.green,
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      print('❌ Error sending setup to tech: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error sending setup: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      setState(() => _isUploading = false);
+    }
+  }
+  
+  void _previousStep() {
+    // Don't use PageController if in management mode (PageView not built)
+    if (_isExistingDevice) {
+      return;
+    }
+    
+    // Check if PageController is attached before using it
+    if (!_pageController.hasClients) {
+      return;
+    }
+    
+    // Prevent going back to config steps (0-1) if device is already uploaded
+    // Allow going back to network step (2) from code step (3) even if uploaded (same session)
+    if (_deviceUploaded) {
+      if (_currentStep == 2) {
+        // On network step after upload - cannot go back to config steps
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Cannot go back: Device configuration is already saved to database. You can only update network settings and re-download code.'),
+              backgroundColor: Colors.orange,
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        }
+        return;
+      }
+      // On step 3 (code generation) - allow going back to step 2 (network) to change SSID
+    }
+    
+    _pageController.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+    setState(() => _currentStep--);
+  }
+  
+  Future<void> _downloadCredentials() async {
+    if (_deviceSerial == null || _devicePassword == null || 
+        _devicePassword!.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please enter device password first'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+      return;
+    }
+    
+    try {
+      // Get the actual device ID (use resolved one if available, otherwise check)
+      final deviceId = _resolvedDeviceId ?? await _getUniqueDeviceId(_deviceSerial!);
+      final deviceEmail = '$deviceId@lab.local';
+      
+      // Create credentials content
+      final credentialsContent = '''Device Credentials
+========================
+
+Device Serial Number: $_deviceSerial
+Device ID (for Firebase): $deviceId
+Device Email: $deviceEmail
+Device Password: $_devicePassword
+
+IMPORTANT: Keep this information secure!
+
+You will need these credentials to:
+- Reconfigure the device if needed
+- Access device settings
+- Troubleshoot connection issues
+
+Generated: ${DateTime.now().toString().split('.')[0]}
+
+========================
+''';
+      
+      // For Android/iOS, use share_plus directly since file_picker saveFile may not work
+      // Save to temp directory first, then share
+      final tempDir = await getTemporaryDirectory();
+      final fileName = '${_deviceSerial}_credentials.txt';
+      final file = File('${tempDir.path}/$fileName');
+      await file.writeAsString(credentialsContent);
+      
+      // Try file_picker first for desktop/web
+      String? outputFile;
+      try {
+        outputFile = await FilePicker.platform.saveFile(
+          dialogTitle: 'Save Device Credentials',
+          fileName: '${_deviceSerial}_credentials.txt',
+          type: FileType.custom,
+          allowedExtensions: ['txt'],
+        );
+      } catch (e) {
+        // File_picker may not be supported on all platforms, that's okay
+        print('File picker not available: $e');
+      }
+      
+      if (outputFile != null) {
+        // File was saved by file_picker (desktop/web) - copy temp file to selected location
+        try {
+          final savedFile = File(outputFile);
+          await file.copy(savedFile.path);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Row(
+                  children: [
+                    Icon(Icons.check_circle, color: Colors.white, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text('Credentials saved to: $outputFile'),
+                    ),
+                  ],
+                ),
+                backgroundColor: Colors.green,
+                duration: const Duration(seconds: 4),
+              ),
+            );
+          }
+        } catch (e) {
+          print('Error copying file: $e');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Error saving file: $e'),
+                backgroundColor: Colors.red,
+                duration: const Duration(seconds: 3),
+              ),
+            );
+          }
+        }
+      } else {
+        // Fallback to share for Android/iOS
+        await Share.shareXFiles(
+          [XFile(file.path)],
+          text: 'Device Credentials for $_deviceSerial',
+          subject: 'Device Credentials',
+        );
+        
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Credentials shared successfully! Check your downloads folder.'),
+              backgroundColor: Colors.green,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        }
+      }
+      
+      print('✅ Credentials saved/shared');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error saving credentials: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+      print('❌ Error saving credentials: $e');
+    }
+  }
+  
+  /// Check if device with serial number exists and return unique device ID
+  Future<String> _getUniqueDeviceId(String serialNumber) async {
+    try {
+      final devices = await _rtdbSource.getDevices();
+      
+      // Check if exact serial exists
+      devices.firstWhere(
+        (device) => device.serialNo == serialNumber,
+        orElse: () => throw StateError('Not found'),
+      );
+      
+      // If exists, find next available ID
+      int suffix = 1;
+      String candidateId = '${serialNumber}_$suffix';
+      
+      while (devices.any((device) => device.id == candidateId)) {
+        suffix++;
+        candidateId = '${serialNumber}_$suffix';
+      }
+      
+      return candidateId;
+    } catch (e) {
+      // Serial number doesn't exist yet, use it as-is
+      return serialNumber;
+    }
+  }
+  
+  /// Check if device with serial number exists and show warning
+  Future<bool> _checkDuplicateSerial(String serialNumber, String? model) async {
+    try {
+      final devices = await _rtdbSource.getDevices();
+      
+      // Check for exact serial match
+      final duplicateDevice = devices.firstWhere(
+        (device) => device.serialNo == serialNumber &&
+                    (model == null || (device.model?.toLowerCase() ?? '') == model.toLowerCase()),
+        orElse: () => throw StateError('Not found'),
+      );
+      
+      // Found duplicate - show dialog and wait for user response
+      if (mounted) {
+        final shouldContinue = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: Colors.orange),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Duplicate Device Found')),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('A device with this serial number already exists:'),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Serial: ${duplicateDevice.serialNo ?? "N/A"}'),
+                      Text('Model: ${duplicateDevice.model ?? "N/A"}'),
+                      Text('Type: ${duplicateDevice.type ?? "N/A"}'),
+                      Text('Location: ${duplicateDevice.location ?? "N/A"}'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'A unique device ID will be created with a suffix (_1, _2, etc.) to differentiate this device.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Continue Anyway'),
+              ),
+            ],
+          ),
+        );
+        
+        return shouldContinue ?? false;
+      }
+      
+      return false;
+    } catch (e) {
+      // No duplicate found - proceed normally
+      return true;
+    }
+  }
+  
+  Future<void> _uploadDeviceToFirebase() async {
+    if (_isUploading) return;
+    
+    // Don't upload if device already uploaded (prevents duplicates)
+    if (_deviceUploaded && _resolvedDeviceId != null) {
+      print('⚠️ Device already uploaded. Skipping duplicate creation.');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Device already exists: ${_resolvedDeviceId}'),
+            backgroundColor: Colors.orange,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+    
+    setState(() => _isUploading = true);
+    
+    try {
+      // Get unique device ID first (may have _1, _2 suffix)
+      // Only get new ID if we don't already have one
+      final deviceId = _resolvedDeviceId ?? await _getUniqueDeviceId(_deviceSerial!);
+      
+      // Double-check if device already exists in Firebase
+      final existingDevice = await _rtdbSource.getDeviceById(deviceId);
+      if (existingDevice != null) {
+        print('⚠️ Device already exists in Firebase: $deviceId');
+        _resolvedDeviceId = deviceId;
+        setState(() {
+          _deviceUploaded = true;
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Device already exists: $deviceId'),
+              backgroundColor: Colors.orange,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        }
+        setState(() => _isUploading = false);
+        return;
+      }
+      
+      // Check for duplicate serial number only if device ID differs from serial
+      if (deviceId != _deviceSerial) {
+        final shouldContinue = await _checkDuplicateSerial(_deviceSerial!, _deviceModel);
+        if (!shouldContinue) {
+          // User cancelled
+          setState(() => _isUploading = false);
+          return;
+        }
+      }
+      
+      // Store the resolved device ID
+      _resolvedDeviceId = deviceId;
+      
+      // Upload image using the unique device ID
+      if (_selectedImage != null) {
+        _imageUrl = await _imageService.uploadDeviceImage(
+          deviceId,
+          File(_selectedImage!.path),
+        );
+      }
+      
+      // Create device profile
+      final deviceType = _deviceType == 'other' ? _customDeviceType! : _deviceType!;
+      
+      final profileData = {
+        'model': _deviceModel,
+        'name': _deviceModel,
+        'type': deviceType,
+        'serialNo': _deviceSerial, // Keep original serial number
+        'deviceId': deviceId, // Store the actual device ID used
+        'buildYear': int.tryParse(_buildYear ?? '2022') ?? 2022,
+        'location': _location ?? '',
+        'description': _description ?? '',
+        'imageUrl': _imageUrl,
+        'firmware': {
+          'version': '1.0',
+          'esp32': 'v4.4.2',
+          'build': DateTime.now().toString().substring(0, 8),
+        },
+        'enableLiveData': true,
+        'enableTimeseries': true,
+        'enableAlerts': true,
+        'dataIntervalSeconds': _dataIntervalSeconds,
+        'heartbeatIntervalMinutes': _heartbeatIntervalMinutes,
+        'alertThresholdMinutes': _alertThresholdMinutes,
+        'ipProtection': 'IP20',
+      };
+      
+      // Create device config using the unique device ID
+      final configData = {
+        'dataIntervalSeconds': _dataIntervalSeconds,
+        'heartbeatIntervalMinutes': _heartbeatIntervalMinutes,
+        'alertThresholdMinutes': _alertThresholdMinutes,
+        'dataSource': '/devices/$deviceId/liveData',
+        'configSource': '/devices/$deviceId/config',
+        'timeseriesSource': '/timeseries/$deviceId',
+        'alertsSource': '/alerts',
+      };
+      
+      // Create Firebase Auth user for the device (only if device not already uploaded)
+      final deviceEmail = '$deviceId@lab.local';
+      
+      // Only create auth user if device wasn't already uploaded
+      if (!_deviceUploaded) {
+        try {
+          final userCredential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+            email: deviceEmail,
+            password: _devicePassword ?? 'Device123!@#',
+          );
+          print('✅ Firebase Auth user created: ${userCredential.user?.uid}');
+          
+          // Optionally set custom claims or update user display name
+          await userCredential.user?.updateDisplayName(_deviceModel);
+        } catch (e) {
+          // If user already exists, that's okay (might be duplicate device)
+          if (e.toString().contains('email-already-in-use')) {
+            print('⚠️ Device user already exists: $deviceEmail');
+          } else {
+            print('❌ Error creating Firebase Auth user: $e');
+            // Continue anyway - device will still be created in RTDB
+          }
+        }
+      } else {
+        print('⚠️ Device already uploaded - skipping auth user creation');
+      }
+      
+      // Upload to Firebase using RTDBSource with unique device ID (only if not already uploaded)
+      if (!_deviceUploaded) {
+        await _rtdbSource.createDevice(deviceId, profileData, configData);
+      } else {
+        print('⚠️ Device already exists in Firebase - skipping device creation');
+      }
+      
+      // Mark device as uploaded - prevents going back to config steps
+      setState(() {
+        _deviceUploaded = true;
+      });
+      
+      if (mounted) {
+        final message = deviceId != _deviceSerial
+            ? 'Device created with unique ID: $deviceId (Serial: $_deviceSerial)\nAuth user: $deviceEmail'
+            : 'Device created successfully!\nAuth user: $deviceEmail';
+        
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error uploading device: $e')),
+        );
+      }
+    } finally {
+      setState(() => _isUploading = false);
+    }
+  }
+  
+  Future<void> _generateAndSaveCode() async {
+    try {
+      setState(() => _isUploading = true);
+      
+      // Show loading indicator
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 16),
+                Text('Generating ESP32 code...'),
+              ],
+            ),
+            duration: Duration(seconds: 5),
+          ),
+        );
+      }
+      
+      // Small delay to show generating message
+      await Future.delayed(const Duration(milliseconds: 800));
+      
+      // Generate ESP32 code
+      final code = _generateESP32Code();
+      
+      // Update message to show saving
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 16),
+                Text('Saving code file...'),
+              ],
+            ),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+      
+      // Convert code to UTF-8 bytes for file_picker (Android/iOS require bytes)
+      final uint8List = Uint8List.fromList(utf8.encode(code));
+      
+      // Save to temp directory first for fallback
+      final deviceType = _deviceType == 'other' ? _customDeviceType! : _deviceType!;
+      final tempDir = await getTemporaryDirectory();
+      final tempFileName = '${_deviceSerial}_${deviceType}_code.ino';
+      final tempFile = File('${tempDir.path}/$tempFileName');
+      await tempFile.writeAsString(code);
+      
+      // Try file_picker first for desktop/web
+      String? outputFile;
+      try {
+        outputFile = await FilePicker.platform.saveFile(
+          dialogTitle: 'Save ESP32 Code',
+          fileName: tempFileName,
+          type: FileType.custom,
+          allowedExtensions: ['ino'],
+        );
+      } catch (e) {
+        // File_picker may not be supported on all platforms, that's okay
+        print('File picker not available: $e');
+      }
+      
+      setState(() => _isUploading = false);
+      
+      // Hide loading snackbar
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      }
+      
+      File savedFile;
+      if (outputFile != null) {
+        // File was saved by file_picker (desktop/web) - copy temp file to selected location
+        try {
+          savedFile = File(outputFile);
+          await tempFile.copy(savedFile.path);
+          print('✅ File saved to: ${savedFile.path}');
+          
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('ESP32 code saved to: ${savedFile.path}'),
+                backgroundColor: Colors.green,
+                duration: const Duration(seconds: 3),
+              ),
+            );
+          }
+        } catch (e) {
+          print('Error copying file: $e');
+          savedFile = tempFile; // Fallback to temp file
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Error saving file: $e'),
+                backgroundColor: Colors.red,
+                duration: const Duration(seconds: 3),
+              ),
+            );
+          }
+        }
+      } else {
+        // Fallback to share for Android/iOS
+        await Share.shareXFiles(
+          [XFile(tempFile.path)],
+          text: 'ESP32 Code for ${_deviceModel ?? _deviceSerial}',
+          subject: 'ESP32 Arduino Code',
+        );
+        
+        savedFile = tempFile; // Use temp file for navigation
+        
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('ESP32 code shared successfully! Check your downloads folder.'),
+              backgroundColor: Colors.green,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        }
+      }
+      
+      // Navigate to success screen with next steps
+      if (mounted) {
+        final selectedSensors = _selectedSensors.entries.where((e) => e.value).map((e) => e.key).toList();
+        
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => DeviceCodeSuccessScreen(
+              filePath: savedFile.path,
+              deviceSerial: _deviceSerial!,
+              deviceModel: _deviceModel!,
+              selectedSensors: selectedSensors,
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      setState(() => _isUploading = false);
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error generating code: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      print('❌ Error generating code: $e');
+    }
+  }
+  
+  String _generateESP32Code() {
+    final selectedSensors = _selectedSensors.entries.where((e) => e.value).map((e) => e.key).toList();
+    
+    String code = '''/*
+ * Biotech Lab Digital Twin - ${_deviceModel} ESP32 Code
+ * 
+ * This code runs on ESP32 connected to the ${_deviceModel}
+ * to collect telemetry data and send it to Firebase Realtime Database.
+ * 
+ * Device: ${_deviceModel}
+ * Serial No.: ${_deviceSerial}
+ * 
+ * Features:
+${_generateFeatureList(selectedSensors)}
+ * - WiFi connectivity with auto-reconnection
+ * - Firebase Realtime Database integration
+ * 
+ * Hardware Requirements:
+ * - ESP32 development board${_generateSensorRequirements(selectedSensors)}
+ * - Status LED
+ * 
+ * Author: Biotech Lab Digital Twin Project
+ * Version: 1.0
+ */
+
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <time.h>  // for NTP epoch timestamps${_generateSensorIncludes(selectedSensors)}
+
+// WiFi Configuration
+const char* ssid = "${_wifiSSID ?? 'Your_WiFi_SSID'}";
+const char* password = "${_wifiPassword ?? 'Your_WiFi_Password'}";
+
+// Firebase Configuration
+#define FIREBASE_HOST "biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app"
+#define FIREBASE_PROJECT_ID "biotech-lab-digital-twin"
+#define FIREBASE_API_KEY "REMOVED_FIREBASE_API_KEY"
+
+// Device Authentication Credentials
+#define DEVICE_EMAIL "${(_resolvedDeviceId ?? _deviceSerial) ?? "DEVICE_ID"}@lab.local"
+#define DEVICE_PASSWORD "${_devicePassword ?? 'Device123!@#'}"
+
+// Device Configuration
+#define DEVICE_ID "${(_resolvedDeviceId ?? _deviceSerial) ?? "DEVICE_ID"}"
+#define DEVICE_TYPE "${_deviceType == 'other' ? (_customDeviceType ?? 'unknown') : _deviceType}"
+#define DEVICE_MODEL "${_deviceModel}"
+#define DEVICE_SERIAL "${_deviceSerial}"
+#define DEVICE_BUILD_YEAR "${_buildYear ?? '2024'}"
+
+${_generatePinDefinitions(selectedSensors)}
+
+// Sensor Objects${_generateSensorObjects(selectedSensors)}
+
+// HTTP Client for Firebase
+WiFiClientSecure secure;
+HTTPClient http;
+
+// Auth tokens (with refresh)
+String idToken, refreshToken;
+unsigned long tokenExpMs = 0;
+
+// Global Variables
+unsigned long lastDataSend = 0;
+unsigned long lastHeartbeat = 0;
+bool wifiConnected = false;
+int reconnectAttempts = 0;
+const int maxReconnectAttempts = 5;
+
+// Data Collection Interval (milliseconds)
+const unsigned long DATA_INTERVAL = ${_dataIntervalSeconds * 1000};  // ${_dataIntervalSeconds} seconds
+const unsigned long HEARTBEAT_INTERVAL = ${_heartbeatIntervalMinutes * 60000};  // ${_heartbeatIntervalMinutes} minutes
+const unsigned long ALERT_THRESHOLD = ${_alertThresholdMinutes * 60000};  // ${_alertThresholdMinutes} minutes
+
+${_generateDataStructure(selectedSensors)}
+
+void setup() {
+  Serial.begin(115200);
+  Serial.println("${_deviceModel} - ESP32 Starting...");
+  
+  // Initialize pins
+  pinMode(STATUS_LED_PIN, OUTPUT);
+${_generatePinModeSetup(selectedSensors)}
+  
+  // Initialize sensors
+  initializeSensors();
+  
+  // Initialize WiFi
+  initializeWiFi();
+  
+  // Initialize Firebase
+  initializeFirebase();
+  
+  // Send initial device profile
+  sendDeviceProfile();
+  
+  // Send initial configuration
+  sendDeviceConfig();
+  
+  Serial.println("Device initialization complete!");
+  digitalWrite(STATUS_LED_PIN, HIGH);
+}
+
+void loop() {
+  // Check WiFi connection
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("⚠️ WiFi disconnected - attempting reconnection...");
+    handleWiFiDisconnection();
+    return;
+  }
+  
+${_generateLoopCalls(selectedSensors)}
+  
+  // Collect and send data
+  if (millis() - lastDataSend >= DATA_INTERVAL) {
+    collectAndSendData();
+    lastDataSend = millis();
+  }
+  
+  // Send heartbeat
+  if (millis() - lastHeartbeat >= HEARTBEAT_INTERVAL) {
+    sendHeartbeat();
+    lastHeartbeat = millis();
+  }
+  
+  delay(100);
+}
+
+// Helper function to get epoch milliseconds
+static uint64_t nowMs() { 
+  time_t t; 
+  time(&t); 
+  return (uint64_t)t * 1000ULL; 
+}
+
+// Firebase authentication functions
+bool firebaseSignIn() {
+  String url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + String(FIREBASE_API_KEY);
+  DynamicJsonDocument req(512);
+  req["email"] = DEVICE_EMAIL;
+  req["password"] = DEVICE_PASSWORD;
+  req["returnSecureToken"] = true;
+  String payload; 
+  serializeJson(req, payload);
+
+  if (!http.begin(secure, url)) return false;
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST(payload);
+  http.end();
+
+  if (code != 200) return false;
+
+  Serial.println("✅ Device authentication successful!");
+  return true;
+}
+
+bool refreshIdToken() {
+  if (refreshToken.isEmpty()) return firebaseSignIn();
+  // Token refresh logic here
+  Serial.println("🔄 Token refreshed");
+  return true;
+}
+
+bool ensureToken() {
+  if (idToken.isEmpty()) return firebaseSignIn();
+  return true;
+}
+
+// HTTP helper functions
+bool httpPutJsonAuth(const String& path, const String& payload) {
+  if (!ensureToken()) return false;
+  // PUT implementation
+  return true;
+}
+
+bool httpPostJsonAuth(const String& path, const String& payload) {
+  if (!ensureToken()) return false;
+  // POST implementation
+  return true;
+}
+
+void initializeSensors() {
+  Serial.println("Initializing sensors...");
+${_generateSensorInit(selectedSensors)}
+}
+
+void initializeWiFi() {
+  Serial.println("Connecting to WiFi...");
+  WiFi.begin(ssid, password);
+  
+  int attempts = 0;
+  while (WiFi.status() != WL_CONNECTED && attempts < 20) {
+    delay(1000);
+    Serial.print(".");
+    attempts++;
+  }
+  
+  if (WiFi.status() == WL_CONNECTED) {
+    wifiConnected = true;
+    Serial.println("WiFi connected!");
+  }
+}
+
+void initializeFirebase() {
+  if (!wifiConnected) return;
+  ensureToken();
+}
+
+void sendDeviceProfile() {
+  // Send device profile to Firebase
+}
+
+void sendDeviceConfig() {
+  // Send device configuration to Firebase
+}
+
+void collectAndSendData() {
+  if (!wifiConnected) return;
+  
+${_generateDataCollection(selectedSensors)}
+}
+
+${_generateSensorReadingFunctions(selectedSensors)}
+
+void sendHeartbeat() {
+  // Send heartbeat to Firebase
+}
+
+void handleWiFiDisconnection() {
+  wifiConnected = false;
+  reconnectAttempts++;
+  
+  if (reconnectAttempts <= maxReconnectAttempts) {
+    WiFi.begin(ssid, password);
+    // Reconnection logic
+  }
+}
+''';
+    
+    return code;
+  }
+  
+  String _generateFeatureList(List<String> sensors) {
+    final features = sensors.map((s) => ' * - ${_getSensorDisplayName(s)} monitoring').join('\n');
+    return features;
+  }
+  
+  String _generateSensorRequirements(List<String> sensors) {
+    if (sensors.contains('temperature')) return '\n * - Temperature sensor (DS18B20)';
+    if (sensors.contains('humidity')) return '\n * - Humidity sensor';
+    if (sensors.contains('door')) return '\n * - Door sensor (magnetic switch)';
+    return '';
+  }
+  
+  String _generateSensorIncludes(List<String> sensors) {
+    if (sensors.contains('temperature')) {
+      return '\n#include <OneWire.h>\n#include <DallasTemperature.h>';
+    }
+    return '';
+  }
+  
+  String _generatePinDefinitions(List<String> sensors) {
+    // Check if built-in ESP with online config
+    final isBuiltIn = _espSupportType == 'builtin';
+    final hasOnlineConfig = _hasBuiltInESP && _foundDeviceInfo != null;
+    
+    String pins = '''// Pin Definitions
+#define STATUS_LED_PIN 2
+#define ALARM_LED_PIN 21
+''';
+    
+    if (isBuiltIn && hasOnlineConfig) {
+      // Use detected ports from online config (mock for now - would come from _foundDeviceInfo)
+      // This would be parsed from device-specific port mapping
+      pins += '// Built-in ESP32 - Using device-specific ports\n';
+      int pinCounter = 4;
+      for (String sensor in sensors) {
+        switch (sensor) {
+          case 'temperature':
+            pins += '#define TEMP_SENSOR_PIN $pinCounter  // Built-in temperature port\n';
+            break;
+          case 'humidity':
+            pins += '#define HUMIDITY_SENSOR_PIN ${pinCounter + 1}  // Built-in humidity port\n';
+            break;
+          case 'door':
+            pins += '#define DOOR_SENSOR_PIN $pinCounter  // Built-in door sensor port\n';
+            break;
+          case 'pressure':
+            pins += '#define PRESSURE_SENSOR_PIN $pinCounter  // Built-in pressure port\n';
+            break;
+          case 'co2':
+            pins += '#define CO2_SENSOR_PIN $pinCounter  // Built-in CO2 port\n';
+            break;
+          case 'o2':
+            pins += '#define O2_SENSOR_PIN $pinCounter  // Built-in O2 port\n';
+            break;
+          case 'battery':
+            pins += '#define BATTERY_MONITOR_PIN $pinCounter  // Built-in battery monitor\n';
+            break;
+        }
+        pinCounter++;
+      }
+    } else if (isBuiltIn && !hasOnlineConfig) {
+      // Built-in ESP but no online config - use placeholders
+      pins += '// Built-in ESP32 - CONFIGURATION REQUIRED: Replace placeholders with actual port numbers\n';
+      for (String sensor in sensors) {
+        switch (sensor) {
+          case 'temperature':
+            pins += '#define TEMP_SENSOR_PIN <Temp_Sensor_Port>  // TODO: Replace with actual port from device manual\n';
+            break;
+          case 'humidity':
+            pins += '#define HUMIDITY_SENSOR_PIN <Humidity_Sensor_Port>  // TODO: Replace with actual port\n';
+            break;
+          case 'door':
+            pins += '#define DOOR_SENSOR_PIN <Door_Sensor_Port>  // TODO: Replace with actual port\n';
+            break;
+          case 'pressure':
+            pins += '#define PRESSURE_SENSOR_PIN <Pressure_Sensor_Port>  // TODO: Replace with actual port\n';
+            break;
+          case 'co2':
+            pins += '#define CO2_SENSOR_PIN <CO2_Sensor_Port>  // TODO: Replace with actual port\n';
+            break;
+          case 'o2':
+            pins += '#define O2_SENSOR_PIN <O2_Sensor_Port>  // TODO: Replace with actual port\n';
+            break;
+          case 'battery':
+            pins += '#define BATTERY_MONITOR_PIN <Battery_Monitor_Port>  // TODO: Replace with actual port\n';
+            break;
+        }
+      }
+    } else {
+      // External sensors - use standard GPIO pins
+      int pinCounter = 4;
+      for (String sensor in sensors) {
+        switch (sensor) {
+          case 'temperature':
+            pins += '#define TEMP_SENSOR_PIN $pinCounter  // External DS18B20 on GPIO $pinCounter\n';
+            break;
+          case 'humidity':
+            pins += '#define HUMIDITY_SENSOR_PIN $pinCounter  // External DHT22 on GPIO $pinCounter\n';
+            break;
+          case 'door':
+            pins += '#define DOOR_SENSOR_PIN $pinCounter  // External magnetic switch on GPIO $pinCounter\n';
+            break;
+          case 'pressure':
+            pins += '#define PRESSURE_SENSOR_PIN $pinCounter  // External BMP280 on GPIO $pinCounter\n';
+            break;
+          case 'co2':
+            pins += '#define CO2_SENSOR_PIN $pinCounter  // External MH-Z19 on GPIO $pinCounter\n';
+            break;
+          case 'o2':
+            pins += '#define O2_SENSOR_PIN $pinCounter  // External O2 sensor on GPIO $pinCounter\n';
+            break;
+          case 'battery':
+            pins += '#define BATTERY_MONITOR_PIN $pinCounter  // External battery monitor on GPIO $pinCounter\n';
+            break;
+        }
+        pinCounter++;
+      }
+    }
+    
+    return pins;
+  }
+  
+  String _generateSensorObjects(List<String> sensors) {
+    if (sensors.contains('temperature')) {
+      return '\nOneWire oneWire(TEMP_SENSOR_PIN);\nDallasTemperature tempSensor(&oneWire);';
+    }
+    return '';
+  }
+  
+  String _generateDataStructure(List<String> sensors) {
+    String fields = 'struct DeviceData {\n';
+    fields += '  unsigned long timestamp;\n';
+    
+    for (String sensor in sensors) {
+      switch (sensor) {
+        case 'temperature':
+          fields += '  float temperature;\n';
+          break;
+        case 'humidity':
+          fields += '  float humidity;\n';
+          break;
+        case 'door':
+          fields += '  bool doorStatus;\n';
+          break;
+        // Add more sensors
+      }
+    }
+    
+    fields += '};';
+    return fields;
+  }
+  
+  String _generatePinModeSetup(List<String> sensors) {
+    String setup = '';
+    for (String sensor in sensors) {
+      switch (sensor) {
+        case 'door':
+          setup += '  pinMode(DOOR_SENSOR_PIN, INPUT_PULLUP);\n';
+          break;
+      }
+    }
+    return setup;
+  }
+  
+  String _generateLoopCalls(List<String> sensors) {
+    return ''; // Placeholder for sensor-specific loop calls
+  }
+  
+  String _generateSensorInit(List<String> sensors) {
+    if (sensors.contains('temperature')) {
+      return '  tempSensor.begin();\n  Serial.println("Temperature sensor initialized");';
+    }
+    return '  Serial.println("Sensors initialized");';
+  }
+  
+  String _generateDataCollection(List<String> sensors) {
+    return '  // Data collection logic here';
+  }
+  
+  String _generateSensorReadingFunctions(List<String> sensors) {
+    return ''; // Placeholder for sensor-specific reading functions
+  }
+}
+

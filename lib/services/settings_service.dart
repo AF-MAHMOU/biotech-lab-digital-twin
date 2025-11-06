@@ -1,5 +1,4 @@
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter/material.dart';
 
 class SettingsService {
   static final SettingsService _instance = SettingsService._internal();
@@ -10,6 +9,7 @@ class SettingsService {
   static const String _autoRefreshKey = 'auto_refresh_enabled';
   static const String _refreshIntervalKey = 'refresh_interval';
   static const String _backgroundMonitoringKey = 'background_monitoring_enabled';
+  static const String _customNotificationIntervalKey = 'custom_notification_interval';
 
   // Default values
   static const bool _defaultNotifications = true;
@@ -39,6 +39,13 @@ class SettingsService {
     return prefs.getBool(_backgroundMonitoringKey) ?? _defaultBackgroundMonitoring;
   }
 
+  /// Get custom notification interval (null means use device default)
+  Future<int?> getCustomNotificationInterval() async {
+    final prefs = await SharedPreferences.getInstance();
+    final interval = prefs.getInt(_customNotificationIntervalKey);
+    return interval; // null means use device default
+  }
+
   // Setters
   Future<void> setNotificationsEnabled(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
@@ -59,6 +66,16 @@ class SettingsService {
   Future<void> setBackgroundMonitoringEnabled(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_backgroundMonitoringKey, enabled);
+  }
+
+  /// Set custom notification interval (null means use device default)
+  Future<void> setCustomNotificationInterval(int? interval) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (interval != null) {
+      await prefs.setInt(_customNotificationIntervalKey, interval);
+    } else {
+      await prefs.remove(_customNotificationIntervalKey); // Remove to use device default
+    }
   }
 
   // Export data functionality

@@ -8,43 +8,24 @@ class RTDBSource {
   // Device operations
   Stream<List<DeviceModel>> getDevicesStream() {
     return _database.child('devices').onValue.map((event) {
-      print('RTDBSource: Device stream event received');
       if (event.snapshot.exists) {
         final rawData = event.snapshot.value;
-        print('RTDBSource: Raw data type: ${rawData.runtimeType}');
         if (rawData is Map) {
           final data = Map<String, dynamic>.from(rawData);
-          print('RTDBSource: Found ${data.length} devices in Firebase');
-          print('RTDBSource: Device keys: ${data.keys.toList()}');
           
           final devices = data.entries.map((entry) {
             try {
-              print('RTDBSource: Parsing device ${entry.key}');
-              print('RTDBSource: Raw device data: ${entry.value}');
               // Fix type casting issue with Firebase data
               final deviceData = entry.value as Map<Object?, Object?>;
-              print('RTDBSource: Casted device data: $deviceData');
-              print('RTDBSource: Device data keys: ${deviceData.keys.toList()}');
-              
-              final device = DeviceModel.fromMap(entry.key, Map<String, dynamic>.from(deviceData));
-              print('RTDBSource: Successfully parsed device ${device.id}');
-              print('RTDBSource: Device model: ${device.model}');
-              print('RTDBSource: Device type: ${device.type}');
-              print('RTDBSource: Device liveData exists: ${device.liveData != null}');
-              return device;
+              return DeviceModel.fromMap(entry.key, Map<String, dynamic>.from(deviceData));
             } catch (e, stackTrace) {
               print('RTDBSource: Error parsing device ${entry.key}: $e');
-              print('RTDBSource: Stack trace: $stackTrace');
-              print('RTDBSource: Device data that caused error: ${entry.value}');
               return null;
             }
           }).where((device) => device != null).cast<DeviceModel>().toList();
           
-          print('RTDBSource: Successfully parsed ${devices.length} devices');
           return devices;
         }
-      } else {
-        print('RTDBSource: No devices found in Firebase');
       }
       return <DeviceModel>[];
     });
@@ -106,12 +87,10 @@ class RTDBSource {
   // Alert operations
   Stream<List<AlertModel>> getAlertsStream() {
     return _database.child('alerts').onValue.map((event) {
-      print('RTDBSource: Alerts stream event received');
       if (event.snapshot.exists) {
         final rawData = event.snapshot.value;
         if (rawData is Map) {
           final data = Map<String, dynamic>.from(rawData);
-          print('RTDBSource: Found ${data.length} alerts in Firebase');
           final alerts = data.entries.map((entry) {
             try {
               // Fix type casting issue with Firebase data
@@ -122,11 +101,9 @@ class RTDBSource {
               return null;
             }
           }).where((alert) => alert != null).cast<AlertModel>().toList();
-          print('RTDBSource: Parsed ${alerts.length} alerts');
           return alerts;
         }
       }
-      print('RTDBSource: No alerts found in Firebase');
       return <AlertModel>[];
     });
   }
@@ -199,7 +176,7 @@ class RTDBSource {
       await _database.child('alerts/$alertId').update({
         'status': 'acknowledged',
         'acknowledgedBy': userId,
-        'acknowledgedAt': DateTime.now().millisecondsSinceEpoch,
+        'acknowledgedAt': DateTime.now().millisecondsSinceEpoch ~/ 1000, // Convert to seconds
       });
     } catch (e) {
       throw Exception('Failed to acknowledge alert: $e');
@@ -211,7 +188,7 @@ class RTDBSource {
       await _database.child('alerts/$alertId').update({
         'status': 'resolved',
         'resolvedBy': userId,
-        'resolvedAt': DateTime.now().millisecondsSinceEpoch,
+        'resolvedAt': DateTime.now().millisecondsSinceEpoch ~/ 1000, // Convert to seconds
       });
     } catch (e) {
       throw Exception('Failed to resolve alert: $e');
@@ -224,6 +201,22 @@ class RTDBSource {
       await alertRef.set(alertData);
     } catch (e) {
       throw Exception('Failed to create alert: $e');
+    }
+  }
+
+  /// Create an abnormal behavior record in analytics
+  Future<void> createAbnormalBehaviorRecord(String deviceId, Map<String, dynamic> abnormalData) async {
+    try {
+      final abnormalRef = _database.child('analytics').child(deviceId).child('abnormal').push();
+      await abnormalRef.set({
+        ...abnormalData,
+        'id': abnormalRef.key,
+        'status': 'active',
+      });
+      print('✅ RTDBSource: Abnormal behavior record created for device $deviceId');
+    } catch (e) {
+      print('❌ RTDBSource: Failed to create abnormal behavior record: $e');
+      // Don't throw - this is a monitoring feature, shouldn't break the app
     }
   }
 
@@ -339,11 +332,6 @@ class RTDBSource {
                         msTimestamp = timestamp;
                       }
                       
-                      // Debug first few entries to verify conversion
-                      if (data.isEmpty) {
-                        print('🔍 Raw timestamp: $timestamp, Is seconds: $isInSeconds, msTimestamp: $msTimestamp');
-                        print('🔍 Converted date: ${DateTime.fromMillisecondsSinceEpoch(msTimestamp)}');
-                      }
                       
                       final entryDate = DateTime.fromMillisecondsSinceEpoch(msTimestamp);
                       
@@ -491,6 +479,295 @@ class RTDBSource {
     } catch (e) {
       print('❌ Error getting unregistered devices: $e');
       throw Exception('Failed to get unregistered devices: $e');
+    }
+  }
+
+  /// Update a specific field of a device
+  Future<void> updateDeviceField(String deviceId, String field, dynamic value) async {
+    try {
+      print('🔄 RTDBSource: Updating device $deviceId field $field to $value');
+      
+      final deviceRef = _database.child('devices').child(deviceId);
+      
+      // Update the field in the profile section
+      await deviceRef.child('profile').child(field).set(value);
+      
+      print('✅ RTDBSource: Device field updated successfully');
+    } catch (e) {
+      print('❌ RTDBSource: Failed to update device field: $e');
+      throw Exception('Failed to update device field: $e');
+    }
+  }
+
+  /// Update multiple fields of a device
+  Future<void> updateDevice(String deviceId, Map<String, dynamic> updateData) async {
+    try {
+      print('🔄 RTDBSource: Updating device $deviceId with data: $updateData');
+      
+      final deviceRef = _database.child('devices').child(deviceId);
+      
+      // Prepare profile update data
+      final profileUpdateData = <String, dynamic>{};
+      
+      // Map update data to profile fields
+      final profileFields = {
+        'name', 'model', 'location', 'description', 'type', 'status',
+        'isOnline', 'enableAlerts', 'enableTimeseries', 'enableLiveData',
+        'dataIntervalSeconds', 'heartbeatIntervalMinutes', 'alertThresholdMinutes',
+        'dataSource', 'timeseriesSource', 'alertsSource', 'configSource', 'imageUrl'
+      };
+      
+      for (final field in profileFields) {
+        if (updateData.containsKey(field)) {
+          profileUpdateData[field] = updateData[field];
+        }
+      }
+      
+      // Update profile data
+      if (profileUpdateData.isNotEmpty) {
+        await deviceRef.child('profile').update(profileUpdateData);
+      }
+      
+      // Check if we need to create/update config section
+      final configFields = {
+        'dataIntervalSeconds', 'heartbeatIntervalMinutes', 'alertThresholdMinutes',
+        't_max', 't_min', 'co2_max', 'co2_min', 'humidity_max', 'humidity_min',
+        'doorAlertDelay', 'recoveryTimeout'
+      };
+      
+      final configUpdateData = <String, dynamic>{};
+      for (final field in configFields) {
+        if (updateData.containsKey(field)) {
+          configUpdateData[field] = updateData[field];
+        }
+      }
+      
+      // Update config section if there are config fields
+      if (configUpdateData.isNotEmpty) {
+        configUpdateData['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
+        await deviceRef.child('config').update(configUpdateData);
+        print('✅ RTDBSource: Device config updated successfully');
+      }
+      
+      print('✅ RTDBSource: Device updated successfully');
+    } catch (e) {
+      print('❌ RTDBSource: Failed to update device: $e');
+      throw Exception('Failed to update device: $e');
+    }
+  }
+
+  /// Backup and soft-delete a device
+  Future<void> deleteDevice(String deviceId, {bool deleteTimeseries = false}) async {
+    try {
+      print('🔄 RTDBSource: Soft-deleting device $deviceId');
+      
+      final deviceRef = _database.child('devices').child(deviceId);
+      final snapshot = await deviceRef.get();
+      
+      if (!snapshot.exists) {
+        throw Exception('Device not found');
+      }
+      
+      // Get the device data
+      final deviceData = snapshot.value as Map;
+      
+      // Create backup with timestamp
+      final backupData = {
+        'deviceId': deviceId,
+        'deviceData': deviceData,
+        'deletedAt': DateTime.now().toIso8601String(),
+        'deleteTimeseries': deleteTimeseries,
+        'restored': false,
+      };
+      
+      // Store backup
+      await _database.child('device_backup').child(deviceId).set(backupData);
+      
+      // Soft delete from devices (remove from main collection)
+      await deviceRef.remove();
+      
+      // Optionally delete timeseries data
+      if (deleteTimeseries) {
+        await _database.child('timeseries').child(deviceId).remove();
+        print('⚠️ RTDBSource: Timeseries data deleted (cannot be restored)');
+      }
+      
+      print('✅ RTDBSource: Device soft-deleted successfully (backed up)');
+    } catch (e) {
+      print('❌ RTDBSource: Failed to delete device: $e');
+      throw Exception('Failed to delete device: $e');
+    }
+  }
+  
+  /// Restore a deleted device from backup
+  Future<void> restoreDevice(String deviceId) async {
+    try {
+      print('🔄 RTDBSource: Restoring device $deviceId');
+      
+      final backupRef = _database.child('device_backup').child(deviceId);
+      final snapshot = await backupRef.get();
+      
+      if (!snapshot.exists) {
+        throw Exception('Backup not found');
+      }
+      
+      final backupData = snapshot.value as Map;
+      final deviceData = backupData['deviceData'] as Map;
+      
+      // Restore device to main devices collection
+      await _database.child('devices').child(deviceId).set(deviceData);
+      
+      // Mark backup as restored
+      await backupRef.update({'restored': true});
+      
+      print('✅ RTDBSource: Device restored successfully');
+    } catch (e) {
+      print('❌ RTDBSource: Failed to restore device: $e');
+      throw Exception('Failed to restore device: $e');
+    }
+  }
+  
+  /// Permanently delete a device backup
+  Future<void> permanentlyDeleteDevice(String deviceId) async {
+    try {
+      print('🔄 RTDBSource: Permanently deleting device backup $deviceId');
+      
+      // Delete backup
+      await _database.child('device_backup').child(deviceId).remove();
+      
+      // Delete timeseries data if it exists
+      await _database.child('timeseries').child(deviceId).remove();
+      
+      print('✅ RTDBSource: Device permanently deleted');
+    } catch (e) {
+      print('❌ RTDBSource: Failed to permanently delete device: $e');
+      throw Exception('Failed to permanently delete device: $e');
+    }
+  }
+  
+  /// Get list of deleted devices (backups)
+  Stream<List<Map<String, dynamic>>> getDeletedDevicesStream() {
+    return _database.child('device_backup').onValue.map((event) {
+      if (event.snapshot.exists) {
+        final rawData = event.snapshot.value;
+        if (rawData is Map) {
+          return rawData.entries.map((entry) {
+            final backupData = entry.value as Map<Object?, Object?>;
+            return {
+              'deviceId': entry.key,
+              ...Map<String, dynamic>.from(backupData),
+            };
+          }).toList();
+        }
+      }
+      return <Map<String, dynamic>>[];
+    });
+  }
+  
+  /// Create a new device in Firebase
+  Future<void> createDevice(String deviceId, Map<String, dynamic> profileData, Map<String, dynamic> configData) async {
+    try {
+      print('🔄 RTDBSource: Creating device $deviceId');
+      
+      // Create device profile
+      await _database.child('devices').child(deviceId).child('profile').set({
+        ...profileData,
+        'createdAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
+        'status': 'active',
+        'isOnline': false,
+      });
+      
+      // Create device config
+      await _database.child('devices').child(deviceId).child('config').set({
+        ...configData,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      });
+      
+      // Initialize live data
+      await _database.child('devices').child(deviceId).child('liveData').set({
+        'status': 'offline',
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      });
+      
+      print('✅ RTDBSource: Device created successfully');
+    } catch (e) {
+      print('❌ RTDBSource: Failed to create device: $e');
+      throw Exception('Failed to create device: $e');
+    }
+  }
+
+  // Device Setup Requests (Tech)
+  
+  /// Get all device setup requests
+  Future<List<Map<String, dynamic>>> getDeviceSetupRequests() async {
+    try {
+      final snapshot = await _database.child('device_setup').get();
+      
+      if (!snapshot.exists) {
+        return [];
+      }
+      
+      final data = Map<String, dynamic>.from(snapshot.value as Map);
+      final requests = <Map<String, dynamic>>[];
+      
+      data.forEach((deviceId, requestData) {
+        final request = Map<String, dynamic>.from(requestData as Map);
+        request['deviceId'] = deviceId;
+        request['id'] = deviceId;
+        requests.add(request);
+      });
+      
+      // Sort by creation date (newest first)
+      requests.sort((a, b) {
+        final aTime = a['createdAt'] ?? 0;
+        final bTime = b['createdAt'] ?? 0;
+        return bTime.compareTo(aTime);
+      });
+      
+      return requests;
+    } catch (e) {
+      print('❌ Error getting device setup requests: $e');
+      return [];
+    }
+  }
+
+  /// Get stream of device setup requests
+  Stream<List<Map<String, dynamic>>> getDeviceSetupRequestsStream() {
+    return _database.child('device_setup').onValue.map((event) {
+      if (!event.snapshot.exists) {
+        return <Map<String, dynamic>>[];
+      }
+      
+      final data = Map<String, dynamic>.from(event.snapshot.value as Map);
+      final requests = <Map<String, dynamic>>[];
+      
+      data.forEach((deviceId, requestData) {
+        final request = Map<String, dynamic>.from(requestData as Map);
+        request['deviceId'] = deviceId;
+        request['id'] = deviceId;
+        requests.add(request);
+      });
+      
+      // Sort by creation date (newest first)
+      requests.sort((a, b) {
+        final aTime = a['createdAt'] ?? 0;
+        final bTime = b['createdAt'] ?? 0;
+        return bTime.compareTo(aTime);
+      });
+      
+      return requests;
+    });
+  }
+
+  /// Delete a device setup request (mark as complete)
+  Future<void> deleteDeviceSetupRequest(String deviceId) async {
+    try {
+      await _database.child('device_setup').child(deviceId).remove();
+      print('✅ Device setup request deleted: $deviceId');
+    } catch (e) {
+      print('❌ Error deleting device setup request: $e');
+      throw Exception('Failed to delete device setup request: $e');
     }
   }
 }

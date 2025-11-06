@@ -3,9 +3,10 @@ import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../state/auth/auth_provider.dart';
+import '../auth/login_screen.dart';
 import '../dashboard/enhanced_dashboard_screen.dart';
 import '../devices/devices_screen.dart';
-import '../maintenance/maintenance_screen.dart';
+import '../maintenance/maintenance_homepage.dart';
 import '../logs/logs_screen.dart';
 import '../settings/settings_screen.dart';
 
@@ -22,7 +23,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   final List<Widget> _screens = [
     const EnhancedDashboardScreen(), // Index 0: Dashboard
     const DevicesScreen(),           // Index 1: Devices  
-    const MaintenanceScreen(),       // Index 2: Maintenance
+    const MaintenanceHomepage(),       // Index 2: Maintenance
     const LogsScreen(),              // Index 3: Logs
     const SettingsScreen(),         // Index 4: Settings
   ];
@@ -33,6 +34,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       builder: (context, authProvider, child) {
         final user = authProvider.user;
         if (user == null) {
+          // Redirect to login screen when user is null
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            Navigator.of(context).pushAndRemoveUntil(
+              MaterialPageRoute(builder: (context) => const LoginScreen()),
+              (route) => false,
+            );
+          });
+          
           return Scaffold(
             backgroundColor: AppColors.surface,
             body: Center(
@@ -45,7 +54,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'Loading...',
+                    'Redirecting to login...',
                     style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 16,
@@ -235,14 +244,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
-                        color: _currentIndex == 3 
+                        color: _currentIndex == 4 
                             ? AppColors.primary.withOpacity(0.1)
                             : Colors.transparent,
                       ),
                       child: Icon(
                         Icons.settings_rounded,
                         size: 24,
-                        color: _currentIndex == 3 
+                        color: _currentIndex == 4 
                             ? AppColors.primary
                             : AppColors.textSecondary.withOpacity(0.6),
                       ),

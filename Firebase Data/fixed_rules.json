@@ -4,16 +4,24 @@
     // USER MANAGEMENT RULES
     // ========================================
     "users": {
+      // Only admin/owner can read the full users list (for user management screens)
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+      
       "$userId": {
-        // Users can read their own profile OR owner/admin can read any profile
-        ".read": "auth != null && (auth.uid === $userId || (root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')))",
+        // Users can read their own profile (even if it doesn't exist yet for initial creation)
+        // OR admin/owner can read any profile
+        ".read": "auth != null && (auth.uid === $userId || (root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')))",
         
-        // Users can write their own profile OR owner can write any profile
-        ".write": "auth != null && (auth.uid === $userId || (root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && root.child('users').child(auth.uid).child('role').val() === 'owner'))",
+        // Users can write their own profile (especially for first-time creation)
+        // OR owner can write any profile (must have valid role)
+        ".write": "auth != null && (auth.uid === $userId || (root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner'))",
         
-        // Role field protection: New users can only set role = "viewer", only owner/admin can change roles
+        // Role field protection: New users can ONLY set 'viewer' on first creation, 
+        // OR the specific owner UID can set itself to 'owner' on first creation,
+        // OR existing owner/admin can change roles later
         "role": {
-          ".write": "auth != null && ((auth.uid === $userId && !data.exists() && newData.val() === 'viewer') || (root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')))"
+          ".write": "auth != null && ((auth.uid === $userId && !data.exists() && (newData.val() === 'viewer' || (auth.uid === 'MI9BTPUws8W6opDLnbo2SA0PcO73' && newData.val() === 'owner'))) || (root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')))",
+          ".validate": "newData.val() === 'viewer' || newData.val() === 'tech' || newData.val() === 'admin' || newData.val() === 'owner'"
         },
         
         // Profile validation - enforce valid roles and required fields
@@ -25,20 +33,20 @@
     // DEVICE MANAGEMENT RULES
     // ========================================
     "devices": {
-      // Authenticated users with valid profile can read all devices
-      ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+      // Authenticated users with valid roles can read devices
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
       
       // Only admin/owner can create new devices
-      ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+      ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
       
       "$deviceId": {
-        // Authenticated users with valid profile can read device data
-        ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+        // Authenticated users with valid roles can read device data
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
         
         // Device profile management - only admin/owner
         "profile": {
-          ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
-          ".validate": "newData.hasChildren(['model', 'type', 'serialNo', 'name']) && newData.child('model').isString() && newData.child('type').isString() && newData.child('serialNo').isString() && newData.child('name').isString()"
+          ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+          ".validate": "newData.hasChildren(['model', 'type', 'serialNo', 'name', 'deviceEmail']) && newData.child('model').isString() && newData.child('type').isString() && newData.child('serialNo').isString() && newData.child('name').isString() && newData.child('deviceEmail').isString() && newData.child('deviceEmail').val().endsWith('@lab.local')"
         },
         
         // Device debug paths - devices with @lab.local email can write
@@ -69,7 +77,7 @@
         
         // Device configuration - tech/admin/owner can write (viewers read-only)
         "config": {
-          ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')",
+          ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')",
           ".validate": "newData.hasChildren(['dataIntervalSeconds', 'heartbeatIntervalMinutes', 'alertThresholdMinutes', 'updatedAt']) && newData.child('dataIntervalSeconds').isNumber() && newData.child('heartbeatIntervalMinutes').isNumber() && newData.child('alertThresholdMinutes').isNumber() && newData.child('updatedAt').isNumber()"
         }
       }
@@ -80,11 +88,11 @@
     // ========================================
     "timeseries": {
       "$deviceId": {
-        // Authenticated users with valid profile can read timeseries data
-        ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+        // Authenticated users with valid roles can read timeseries data
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
         
         // Admin/owner can delete timeseries data (for permanent device deletion)
-        ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
         
         "$date": {
           "$minuteKey": {
@@ -100,22 +108,23 @@
     // ALERT MANAGEMENT RULES
     // ========================================
     "alerts": {
-      // Authenticated users with valid profile can read alerts
-      ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+      // Authenticated users with valid roles can read alerts
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
       ".indexOn": ["deviceId", "timestamp", "ackBy", "severity"],
       
       "$alertId": {
-        // Admin/owner or devices can create/modify alerts
-        ".write": "auth != null && ((root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')) || (auth.token.email !== null && auth.token.email.endsWith('@lab.local')))",
+        // Admin/owner/tech (for logical alerts) or devices can create/modify alerts
+        // Note: Cloud Functions use Admin SDK and bypass rules, so this mainly applies to Flutter service
+        ".write": "auth != null && ((root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')) || (auth.token.email !== null && auth.token.email.endsWith('@lab.local')))",
         
-        // Alert acknowledgment - any authenticated user with valid profile can acknowledge
+        // Alert acknowledgment - any authenticated user with valid role can acknowledge
         "ackBy": {
-          ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && !data.exists() && newData.val() === auth.uid"
+          ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && !data.exists() && newData.val() === auth.uid"
         },
         
         // Alert closure - only admin/owner can close alerts
         "closedBy": {
-          ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')"
+          ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')"
         },
         
         // Alert validation
@@ -128,11 +137,11 @@
     // ========================================
     "device_setup": {
       "$deviceId": {
-        // Authenticated users with valid profile can read setup requests
-        ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+        // Authenticated users with valid roles can read setup requests
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
         
         // Admin/owner can create, tech/admin/owner can delete
-        ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (!data.exists() ? (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin') : (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech'))"
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (!data.exists() ? (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin') : (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech'))"
       }
     },
     
@@ -140,24 +149,24 @@
     // MAINTENANCE MANAGEMENT RULES
     // ========================================
     "maintenance": {
-      // Authenticated users with valid profile can read all maintenance records
-      ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+      // Authenticated users with valid roles can read all maintenance records
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
       
       "$maintenanceId": {
-        // Authenticated users with valid profile can read maintenance records
-        ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+        // Authenticated users with valid roles can read maintenance records
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
         
         // Tech/admin/owner can create/modify maintenance (viewers read-only)
-        ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')",
         
         // Status changes - tech/admin/owner can change status
         "status": {
-          ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')"
+          ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')"
         },
         
         // Completion - tech/admin/owner can mark as completed
         "completedAt": {
-          ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')"
+          ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'tech')"
         },
         
         // Validation for maintenance data
@@ -169,15 +178,15 @@
     // DEVICE BACKUP (DELETED DEVICES) RULES
     // ========================================
     "device_backup": {
-      // Authenticated users with valid profile can read all device backups
-      ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+      // Authenticated users with valid roles can read all device backups
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
       
       "$deviceId": {
-        // Authenticated users with valid profile can read backup information
-        ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+        // Authenticated users with valid roles can read backup information
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
         
         // Only admin/owner can create/restore/delete backups
-        ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
         
         // Validation
         ".validate": "newData.hasChildren(['deviceId', 'deviceData', 'deletedAt']) && newData.child('deviceId').isString() && newData.child('deletedAt').isString()"
@@ -189,11 +198,11 @@
     // ========================================
     "backups": {
       "$backupId": {
-        // Authenticated users with valid profile can read backup information
-        ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+        // Authenticated users with valid roles can read backup information
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
         
         // Only admin/owner can create/delete backups
-        ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
         
         // Validation
         ".validate": "newData.hasChildren(['id', 'createdAt', 'status', 'size', 'createdBy']) && (newData.child('status').val() === 'creating' || newData.child('status').val() === 'completed' || newData.child('status').val() === 'failed')"
@@ -204,21 +213,21 @@
     // ANALYTICS DATA RULES
     // ========================================
     "analytics": {
-      // Authenticated users with valid profile can read all analytics data
-      ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+      // Authenticated users with valid roles can read all analytics data
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
       
       "$deviceId": {
-        // Authenticated users with valid profile can read analytics
-        ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt'])",
+        // Authenticated users with valid roles can read analytics
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
         
         // Abnormal events - only owner can write (system-generated)
         "abnormal": {
-          ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && root.child('users').child(auth.uid).child('role').val() === 'owner'"
+          ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner'"
         },
         
         // Probable failures - only owner can write (system-generated)
         "probable": {
-          ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && root.child('users').child(auth.uid).child('role').val() === 'owner'"
+          ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner'"
         }
       }
     },
@@ -227,23 +236,23 @@
     // SYSTEM CONFIGURATION RULES
     // ========================================
     "system": {
-      // Only owner can read system configuration
-      ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && root.child('users').child(auth.uid).child('role').val() === 'owner'",
+      // Only owner can read system configuration (must have valid role)
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner'",
       
-      // Only owner can write system configuration
-      ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && root.child('users').child(auth.uid).child('role').val() === 'owner'",
+      // Only owner can write system configuration (must have valid role)
+      ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner'",
       
       "settings": {
-        // System settings - owner only
-        ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && root.child('users').child(auth.uid).child('role').val() === 'owner'"
+        // System settings - owner only (must have valid role)
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner'"
       },
       
       "logs": {
-        // System logs - owner/admin can read
-        ".read": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        // System logs - owner/admin can read (must have valid role)
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
         
-        // Only owner can write system logs
-        ".write": "auth != null && root.child('users').child(auth.uid).hasChildren(['email', 'displayName', 'role', 'createdAt']) && root.child('users').child(auth.uid).child('role').val() === 'owner'"
+        // Only owner can write system logs (must have valid role)
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner'"
       }
     }
   }

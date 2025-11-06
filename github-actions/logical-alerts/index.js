@@ -1,18 +1,39 @@
 const admin = require('firebase-admin');
 
 // Initialize Firebase Admin SDK from GitHub secrets
-const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-const databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+try {
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT environment variable is not set');
+  }
 
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-    databaseURL: databaseURL,
-  });
-  console.log('✅ Firebase Admin initialized with service account: logical-alerts-bot');
+  const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+  const databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+
+  if (!admin.apps.length) {
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      databaseURL: databaseURL,
+    });
+    console.log('✅ Firebase Admin initialized with service account: logical-alerts-bot');
+  }
+} catch (error) {
+  console.error('❌ Failed to initialize Firebase Admin:', error.message);
+  if (error.message.includes('JSON')) {
+    console.error('   Make sure FIREBASE_SERVICE_ACCOUNT is valid JSON');
+  }
+  if (error.message.includes('not set')) {
+    console.error('   Make sure LOGICAL_ALERTS_BOT secret is configured in GitHub');
+  }
+  process.exit(1);
 }
 
-const db = admin.database();
+let db;
+try {
+  db = admin.database();
+} catch (error) {
+  console.error('❌ Failed to get database reference:', error.message);
+  process.exit(1);
+}
 
 /**
  * Main function - runs logical alert checks
@@ -26,7 +47,7 @@ async function main() {
     const devices = devicesSnapshot.val();
     
     if (!devices) {
-      console.log('ℹ️ No devices found');
+      console.log('ℹ️ No devices found - this is normal if no devices are registered yet');
       return;
     }
     
@@ -321,6 +342,7 @@ main()
   })
   .catch((error) => {
     console.error('❌ Script failed:', error);
+    console.error('Error stack:', error.stack);
     process.exit(1);
   });
 

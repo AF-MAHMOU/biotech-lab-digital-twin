@@ -8,6 +8,8 @@ import '../../../data/models/device_model.dart';
 import '../../../data/sources/rtdb_source.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../../../state/devices/device_provider.dart';
+import '../device_config/device_configuration_screen.dart';
+import '../../widgets/device_image_widget.dart';
 
 class DeviceDetailScreen extends StatefulWidget {
   final DeviceModel device;
@@ -197,17 +199,26 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   Widget _buildAppBarAction() {
-    return Container(
-      margin: const EdgeInsets.only(right: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.2),
-        shape: BoxShape.circle,
-      ),
-      child: IconButton(
-        icon: const Icon(Icons.settings_rounded, color: Colors.white),
-        onPressed: () => _showConfigDialog(context),
-        tooltip: 'Device Configuration',
-      ),
+    return Consumer<AuthProvider>(
+      builder: (context, authProvider, child) {
+        final userRole = authProvider.user?.role;
+        final canConfigure = userRole == AppConstants.roleOwner || userRole == AppConstants.roleAdmin;
+        
+        if (!canConfigure) return const SizedBox.shrink();
+        
+        return Container(
+          margin: const EdgeInsets.only(right: 8),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.2),
+            shape: BoxShape.circle,
+          ),
+          child: IconButton(
+            icon: const Icon(Icons.settings_rounded, color: Colors.white),
+            onPressed: () => _navigateToDeviceConfig(),
+            tooltip: 'Device Configuration',
+          ),
+        );
+      },
     );
   }
 
@@ -215,12 +226,45 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     return _InfoCard(
       icon: Icons.info_rounded,
       title: AppText.deviceInfo,
+      trailing: Consumer<AuthProvider>(
+        builder: (context, authProvider, child) {
+          final userRole = authProvider.user?.role;
+          final canConfigure = userRole == AppConstants.roleOwner || userRole == AppConstants.roleAdmin;
+          
+          if (!canConfigure) return const SizedBox.shrink();
+          
+          return IconButton(
+            icon: Icon(Icons.edit_rounded, color: AppColors.primary),
+            onPressed: () => _navigateToDeviceConfig(),
+            tooltip: 'Edit Device Info',
+          );
+        },
+      ),
       children: [
+        // Device Image
+        Center(
+          child: DeviceDetailImage(
+            imageUrl: widget.device.imageUrl,
+            deviceType: widget.device.type ?? 'device',
+          ),
+        ),
+        const SizedBox(height: 16),
         _InfoRow(label: AppText.model, value: widget.device.model ?? 'Unknown'),
         _InfoRow(label: AppText.serialNumber, value: widget.device.serialNo ?? 'N/A'),
         _InfoRow(label: AppText.location, value: widget.device.location ?? 'Unknown'),
         _InfoRow(label: AppText.firmwareVersion, value: widget.device.firmwareVersion ?? 'Unknown'),
         _InfoRow(label: AppText.lastSeen, value: _formatTime(widget.device.lastSeen ?? DateTime.now())),
+        const SizedBox(height: 16),
+        Consumer<AuthProvider>(
+          builder: (context, authProvider, child) {
+            final userRole = authProvider.user?.role;
+            final canConfigure = userRole == AppConstants.roleOwner || userRole == AppConstants.roleAdmin;
+            
+            if (!canConfigure) return const SizedBox.shrink();
+            
+            return _buildQuickConfigOptions();
+          },
+        ),
       ],
     );
   }
@@ -254,8 +298,13 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   Widget _buildTimeRangeSelection() {
+    // Check if current selection is a custom range
+    final isCustomRange = _selectedTimeRange.startsWith('Custom');
+    final displayValue = isCustomRange ? _selectedTimeRange : 
+                       (_availableTimeRanges.contains(_selectedTimeRange) ? _selectedTimeRange : null);
+    
     return _DropdownCard(
-      value: _availableTimeRanges.contains(_selectedTimeRange) ? _selectedTimeRange : null,
+      value: displayValue,
       items: [
         ..._availableTimeRanges.map((range) => _DropdownItem(
           value: range,
@@ -263,6 +312,13 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
           label: range,
           showCheck: true,
         )),
+        // Add current custom range if it exists
+        if (isCustomRange) _DropdownItem(
+          value: _selectedTimeRange,
+          label: _selectedTimeRange,
+          enabled: true,
+          showCheck: true,
+        ),
         const _DropdownItem(
           value: 'Custom',
           label: 'Custom',
@@ -310,7 +366,11 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
           child: Column(
             children: [
               _buildDataQualityIndicator(),
-              Expanded(child: _buildDeviceChart()),
+              Expanded(
+              child: _selectedChartHeight == 'Large' && dataPoints > 50
+                  ? _buildInteractiveChart() // Use interactive for large charts
+                  : _buildDeviceChart(),     // Use standard for small/medium
+            ),
             ],
           ),
         ),
@@ -466,12 +526,6 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         const SizedBox(height: 20),
         _buildTelemetryGrid(liveData),
         const SizedBox(height: 20),
-        Consumer<AuthProvider>(
-          builder: (context, authProvider, child) {
-            final isViewer = authProvider.user?.role == AppConstants.roleViewer;
-            return isViewer ? _buildReadOnlyTemperatureInfo() : _buildTemperatureControls();
-          },
-        ),
       ],
     );
   }
@@ -577,6 +631,9 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   void _calculateTimeRangeAvailability() {
+    // Store current custom range to preserve it
+    final currentCustomRange = _selectedTimeRange.startsWith('Custom') ? _selectedTimeRange : null;
+    
     _timeRangeAvailability.clear();
     _availableTimeRanges.clear();
     
@@ -623,8 +680,8 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       print('🛡️ Added Last 24h as fallback option (no data available)');
     }
     
-    // Always keep at least the first available option selected
-    if (_availableTimeRanges.isNotEmpty && !_availableTimeRanges.contains(_selectedTimeRange)) {
+    // Only change selection if it's not a custom range
+    if (currentCustomRange == null && _availableTimeRanges.isNotEmpty && !_availableTimeRanges.contains(_selectedTimeRange)) {
       _selectedTimeRange = _availableTimeRanges.first;
     }
   }
@@ -656,56 +713,62 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     
     print('📊 Data covers ${totalHours.toStringAsFixed(1)} hours');
     
-    // Determine appropriate interval to ensure readable charts
-    double intervalHours;
-    
-    if (totalHours < 2) {
-      // Very short data - use minute-level intervals
-      intervalHours = totalHours / 100; // Split into ~100 points max
-      intervalHours = intervalHours.clamp(0.0167, 1.0); // Min 1 minute, max 1 hour
-      print('📊 Short data: using ${(intervalHours * 60).round()}min intervals');
-    } else if (totalHours >= 2 && totalHours < 24) {
-      // Less than a day - use hour-level intervals  
-      intervalHours = totalHours / 200; // Split into ~200 points max
-      intervalHours = intervalHours.clamp(0.25, 2.0); // Min 15min, max 2h
-      print('📊 Daily data: using ${(intervalHours * 60).round()}min intervals');
+    // Determine target number of points based on chart size and time range
+    final int targetPoints;
+    if (totalHours <= 1) {
+      targetPoints = 60; // 1 point per minute for very short ranges
+    } else if (totalHours <= 24) {
+      targetPoints = 120; // 120 points for daily view
+    } else if (totalHours <= 168) { // 7 days
+      targetPoints = 168; // 1 point per hour for weekly view
     } else {
-      // Multiple days - use day-level intervals
-      intervalHours = totalHours / 60; // Split into ~60 points max
-      intervalHours = intervalHours.clamp(0.5, 8.0); // Min 30min, max 8h
-      print('📊 Multi-day: using ${intervalHours.toStringAsFixed(1)}h intervals');
+      targetPoints = 90; // 90 points for monthly+ view (3 points per day)
     }
+    
+    // If we have fewer points than target, return all data
+    if (data.length <= targetPoints) {
+      print('✅ No filtering needed: ${data.length} points ≤ $targetPoints target');
+      return data;
+    }
+    
+    // Use time-based sampling for consistent results
+    final sampledData = _timeBasedSampling(data, targetPoints, totalHours);
+    
+    print('🎯 Smart filter: ${data.length} → ${sampledData.length} data points');
+    return sampledData;
+  }
 
-    List<Map<String, dynamic>> filteredData = [];
+  List<Map<String, dynamic>> _timeBasedSampling(
+    List<Map<String, dynamic>> data, 
+    int targetPoints, 
+    double totalHours
+  ) {
+    if (data.length <= targetPoints) return data;
     
-    // Always include first data point
-    filteredData.add(data.first);
+    final sampledData = <Map<String, dynamic>>[];
+    final double samplingInterval = totalHours / targetPoints; // hours between samples
     
-    int nextInterval = startTime + (intervalHours * 60 * 60 * 1000).round();
+    // Always include first point
+    sampledData.add(data.first);
+    
+    int nextSampleTime = data.first['timestamp'] ?? 0;
+    int samplingIntervalMs = (samplingInterval * 60 * 60 * 1000).round();
     
     for (int i = 1; i < data.length - 1; i++) {
       final currentTime = data[i]['timestamp'] ?? 0;
       
-      if (currentTime >= nextInterval) {
-        filteredData.add(data[i]);
-        nextInterval = currentTime + (intervalHours * 60 * 60 * 1000).round();
+      if (currentTime >= nextSampleTime) {
+        sampledData.add(data[i]);
+        nextSampleTime = currentTime + samplingIntervalMs;
       }
     }
     
-    // Always include last data point if it wasn't already included
-    if (filteredData.last['timestamp'] != endTime) {
-      filteredData.add(data.last);
+    // Always include last point if different from last sampled point
+    if (sampledData.last['timestamp'] != data.last['timestamp']) {
+      sampledData.add(data.last);
     }
     
-    String intervalDescription = intervalHours < 1 
-        ? '${(intervalHours * 60).round()}min' 
-        : intervalHours < 24 
-            ? '${intervalHours.toStringAsFixed(1)}hrs'
-            : '${(intervalHours / 24).toStringAsFixed(1)}days';
-    
-    print('🧠 Smart filter: ${data.length} → ${filteredData.length} data points ($intervalDescription intervals)');
-    
-    return filteredData;
+    return sampledData;
   }
 
   Widget _buildRawDataReadings(List<Map<String, dynamic>> readings) {
@@ -828,21 +891,48 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     final filteredData = _applySmartIntervalFilter(_timeseriesData);
     final dataPoints = filteredData.length;
     final originalPoints = _timeseriesData.length;
+    final reductionPercent = originalPoints > 0 
+        ? ((1 - dataPoints / originalPoints) * 100).round()
+        : 0;
+    
+    final densityLevel = originalPoints <= 100 ? 'Low' : 
+                        originalPoints <= 500 ? 'Medium' : 'High';
+    final densityColor = originalPoints <= 100 ? AppColors.success : 
+                        originalPoints <= 500 ? AppColors.warning : AppColors.error;
     
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        border: Border(
+          bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+        ),
+      ),
       child: Row(
         children: [
-          Icon(Icons.info_outline, color: AppColors.info, size: 16),
+          Icon(Icons.insights_rounded, color: densityColor, size: 16),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              'Showing $dataPoints of $originalPoints data points',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Data Density: $densityLevel • $dataPoints/$originalPoints points',
               style: TextStyle(
-                color: AppColors.info,
+                    color: AppColors.textSecondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
               ),
+                ),
+                if (reductionPercent > 0)
+                  Text(
+                    'Smart filtering applied: $reductionPercent% reduction for readability',
+                    style: TextStyle(
+                      color: AppColors.info,
+                      fontSize: 10,
+                    ),
+                  ),
+              ],
             ),
           ),
         ],
@@ -871,9 +961,11 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     }
 
     final metricConfig = _getMetricConfig();
+    final yAxisRange = _calculateYAxisRange(spots);
+    
     return LineChart(
       LineChartData(
-        gridData: _buildGridData(),
+        gridData: _buildEnhancedGridData(spots.length),
         titlesData: _buildTitlesData(metricConfig),
         borderData: FlBorderData(
           show: true,
@@ -884,38 +976,10 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             right: BorderSide.none,
           ),
         ),
-        minY: _calculateYAxisRange(spots).min,
-        maxY: _calculateYAxisRange(spots).max,
+        minY: yAxisRange.min,
+        maxY: yAxisRange.max,
         lineBarsData: [
-          LineChartBarData(
-            spots: spots,
-            isCurved: false,
-            color: metricConfig.color,
-            barWidth: 3,
-            isStrokeCapRound: true,
-            dotData: FlDotData(
-              show: true,
-              getDotPainter: (spot, percent, barData, index) {
-                return FlDotCirclePainter(
-                  radius: 4,
-                  color: metricConfig.color,
-                  strokeWidth: 2,
-                  strokeColor: Colors.white,
-                );
-              },
-            ),
-            belowBarData: BarAreaData(
-              show: true,
-              gradient: LinearGradient(
-                colors: [
-                  metricConfig.color.withOpacity(0.1),
-                  metricConfig.color.withOpacity(0.05),
-                ],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-              ),
-            ),
-          ),
+          _buildChartLineData(spots, metricConfig),
         ],
       ),
     );
@@ -923,13 +987,41 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
 
   List<FlSpot> _prepareChartSpots(List<Map<String, dynamic>> filteredData) {
     final metricConfig = _getMetricConfig();
+    final bool shouldSimplify = filteredData.length > 100;
     
+    if (!shouldSimplify) {
+      // For small datasets, show all points
     return filteredData.asMap().entries.map((entry) {
       final index = entry.key;
       final dataPoint = entry.value;
       final value = _extractValue(dataPoint, metricConfig.key);
       return FlSpot(index.toDouble(), value);
     }).toList();
+    }
+    
+    // For large datasets, use simplified rendering
+    return _prepareSimplifiedSpots(filteredData, metricConfig);
+  }
+
+  List<FlSpot> _prepareSimplifiedSpots(List<Map<String, dynamic>> data, MetricConfig metricConfig) {
+    final spots = <FlSpot>[];
+    final int simplificationFactor = (data.length / 150).ceil(); // Target ~150 points
+    
+    for (int i = 0; i < data.length; i += simplificationFactor) {
+      if (i < data.length) {
+        final value = _extractValue(data[i], metricConfig.key);
+        spots.add(FlSpot((i / simplificationFactor).toDouble(), value));
+      }
+    }
+    
+    // Ensure last point is always included
+    if (spots.isEmpty || spots.last.x != (data.length - 1) / simplificationFactor) {
+      final lastValue = _extractValue(data.last, metricConfig.key);
+      spots.add(FlSpot(((data.length - 1) / simplificationFactor).toDouble(), lastValue));
+    }
+    
+    print('📈 Simplified ${data.length} points → ${spots.length} spots (factor: $simplificationFactor)');
+    return spots;
   }
 
   FlGridData _buildGridData() {
@@ -952,12 +1044,38 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     );
   }
 
+  FlGridData _buildEnhancedGridData(int spotCount) {
+    final bool isHighDensity = spotCount > 100;
+    
+    return FlGridData(
+      show: true,
+      drawVerticalLine: !isHighDensity, // Hide vertical grid for high density
+      drawHorizontalLine: true,
+      getDrawingHorizontalLine: (value) {
+        return FlLine(
+          color: AppColors.border.withOpacity(isHighDensity ? 0.05 : 0.1),
+          strokeWidth: isHighDensity ? 0.5 : 1,
+          dashArray: isHighDensity ? [3, 3] : null,
+        );
+      },
+      getDrawingVerticalLine: (value) {
+        return FlLine(
+          color: AppColors.border.withOpacity(0.05),
+          strokeWidth: 0.5,
+          dashArray: [2, 2],
+        );
+      },
+    );
+  }
+
   FlTitlesData _buildTitlesData(MetricConfig metricConfig) {
+    final filteredData = _applySmartIntervalFilter(_timeseriesData);
+    
     return FlTitlesData(
       leftTitles: AxisTitles(
         sideTitles: SideTitles(
           showTitles: true,
-          interval: 1,
+          interval: _calculateYAxisInterval(metricConfig),
           reservedSize: 40,
           getTitlesWidget: (value, meta) {
             return Text(
@@ -975,21 +1093,25 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         sideTitles: SideTitles(
           showTitles: true,
           reservedSize: 30,
+          interval: _calculateXAxisInterval(filteredData.length),
           getTitlesWidget: (value, meta) {
-            final filteredData = _applySmartIntervalFilter(_timeseriesData);
-            final index = value.toInt();
+            final index = (value * _getXAxisScalingFactor(filteredData.length)).round();
             
             if (index >= 0 && index < filteredData.length) {
               final timestamp = DateTime.fromMillisecondsSinceEpoch(
                 filteredData[index]['timestamp'] ?? 0,
               );
+              
+              // Only show label if it's at a calculated interval
+              if (_shouldShowXAxisLabel(index, filteredData.length)) {
               return Text(
-                '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}',
+                  _formatXAxisLabel(timestamp, filteredData),
                 style: TextStyle(
                   color: AppColors.textSecondary,
                   fontSize: 10,
                 ),
               );
+              }
             }
             return const SizedBox();
           },
@@ -1000,61 +1122,150 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     );
   }
 
-  ({double min, double max}) _calculateYAxisRange(List<FlSpot> spots) {
-    if (spots.isEmpty) return (min: 0, max: 10);
-    
-    final values = spots.map((s) => s.y).toList();
-    final minValue = values.reduce((a, b) => a < b ? a : b);
-    final maxValue = values.reduce((a, b) => a > b ? a : b);
-    
-    // Add padding: 10% above and below the range
-    final padding = (maxValue - minValue) * 0.1;
-    final min = minValue - padding;
-    final max = maxValue + padding;
-    
-    return (min: min, max: max);
+  double _calculateXAxisInterval(int dataPoints) {
+    if (dataPoints <= 20) return 1.0;
+    if (dataPoints <= 50) return 2.0;
+    if (dataPoints <= 100) return 5.0;
+    if (dataPoints <= 200) return 10.0;
+    return (dataPoints / 15).ceilToDouble(); // Max 15 labels
   }
 
-  Widget _buildRealStats() {
+  double _getXAxisScalingFactor(int dataPoints) {
+    if (dataPoints <= 100) return 1.0;
+    return dataPoints / 100.0;
+  }
+
+  bool _shouldShowXAxisLabel(int index, int totalPoints) {
+    if (totalPoints <= 15) return true;
+    
+    final interval = _calculateXAxisInterval(totalPoints);
+    return index % interval.toInt() == 0;
+  }
+
+  String _formatXAxisLabel(DateTime timestamp, List<Map<String, dynamic>> filteredData) {
+    final startTime = DateTime.fromMillisecondsSinceEpoch(filteredData.first['timestamp'] ?? 0);
+    final endTime = DateTime.fromMillisecondsSinceEpoch(filteredData.last['timestamp'] ?? 0);
+    final totalHours = endTime.difference(startTime).inHours;
+    
+    if (totalHours <= 24) {
+      // For daily view: show hours:minutes
+      return '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}';
+    } else if (totalHours <= 168) { // 7 days
+      // For weekly view: show day and time
+      return '${timestamp.day}/${timestamp.month} ${timestamp.hour.toString().padLeft(2, '0')}h';
+    } else {
+      // For monthly+ view: show date only
+      return '${timestamp.day}/${timestamp.month}';
+    }
+  }
+
+  LineChartBarData _buildChartLineData(List<FlSpot> spots, MetricConfig metricConfig) {
+    final bool isHighDensity = spots.length > 80;
+    final bool showArea = spots.length <= 150;
+    final bool showDots = spots.length <= 50;
+    
+    return LineChartBarData(
+      spots: spots,
+      isCurved: !isHighDensity, // Disable curves for high-density data
+      color: metricConfig.color,
+      barWidth: isHighDensity ? 2 : 3, // Thinner line for dense data
+      isStrokeCapRound: true,
+      dotData: FlDotData(
+        show: showDots,
+        getDotPainter: (spot, percent, barData, index) {
+          if (!showDots) {
+            // For high-density data, only show key points
+            final shouldShowKeyPoint = index == 0 || 
+                                      index == barData.spots.length - 1 || 
+                                      index % 20 == 0;
+            if (!shouldShowKeyPoint) {
+              return FlDotCirclePainter(radius: 0);
+            }
+          }
+          
+          return FlDotCirclePainter(
+            radius: isHighDensity ? 2 : 4,
+            color: metricConfig.color,
+            strokeWidth: isHighDensity ? 1 : 2,
+            strokeColor: Colors.white,
+          );
+        },
+      ),
+      belowBarData: BarAreaData(
+        show: showArea,
+        gradient: LinearGradient(
+          colors: [
+            metricConfig.color.withOpacity(0.1),
+            metricConfig.color.withOpacity(0.05),
+          ],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+      ),
+      // Add shadow only for lower density for better performance
+      shadow: isHighDensity ? const Shadow(color: Colors.transparent) : Shadow(
+        color: metricConfig.color.withOpacity(0.2),
+        blurRadius: 4,
+        offset: const Offset(0, 2),
+      ),
+    );
+  }
+
+  // Add this method for large chart view
+  Widget _buildInteractiveChart() {
     final filteredData = _applySmartIntervalFilter(_timeseriesData);
+    final spots = _prepareChartSpots(filteredData);
+    
+    if (spots.isEmpty) {
+      return _buildEmptyState();
+    }
+
     final metricConfig = _getMetricConfig();
+    final yAxisRange = _calculateYAxisRange(spots);
     
-    final values = filteredData.map((entry) => _extractValue(entry, metricConfig.key)).toList();
-    
-    if (values.isEmpty) return const SizedBox.shrink();
-    
-    final min = values.reduce((a, b) => a < b ? a : b);
-    final max = values.reduce((a, b) => a > b ? a : b);
-    final avg = values.reduce((a, b) => a + b) / values.length;
-    
-    return Row(
-      children: [
-        Expanded(child: _buildStat('Min', min.toStringAsFixed(1), metricConfig.unit, AppColors.success)),
-        Expanded(child: _buildStat('Max', max.toStringAsFixed(1), metricConfig.unit, AppColors.error)),
-        Expanded(child: _buildStat('avg', avg.toStringAsFixed(1), metricConfig.unit, AppColors.info)),
-      ],
+    return InteractiveViewer(
+      boundaryMargin: const EdgeInsets.all(20),
+      minScale: 0.5,
+      maxScale: 3.0,
+      child: LineChart(
+        LineChartData(
+          gridData: _buildGridData(),
+          titlesData: _buildTitlesData(metricConfig),
+          borderData: FlBorderData(show: true),
+          minY: yAxisRange.min,
+          maxY: yAxisRange.max,
+          lineBarsData: [
+            LineChartBarData(
+              spots: spots,
+              isCurved: false,
+              color: metricConfig.color,
+              barWidth: 2,
+              isStrokeCapRound: true,
+              dotData: const FlDotData(show: false), // Hide dots in interactive mode
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildStat(String label, String value, String unit, Color color) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 4),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Column(
-        children: [
-          Text(label, style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-          Text(
-            '$value$unit',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
-          ),
-        ],
-      ),
-    );
+  String _formatTime(DateTime dateTime) {
+    final difference = DateTime.now().difference(dateTime);
+    
+    // Handle invalid/negative timestamps
+    if (difference.isNegative) {
+      return 'Unknown';
+    }
+    
+    if (difference.inMinutes < 1) {
+      return 'Just now';
+    } else if (difference.inMinutes < 60) {
+      return '${difference.inMinutes}m ago';
+    } else if (difference.inHours < 24) {
+      return '${difference.inHours}h ago';
+    } else {
+      return '${difference.inDays}d ago';
+    }
   }
 
   void _showCustomTimeRangeDialog() {
@@ -1124,17 +1335,48 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     );
   }
 
-  void _showConfigDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Device Configuration', style: TextStyle(color: AppColors.primary)),
-        content: Text('Device configuration features coming soon!'),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context),
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            child: const Text('OK', style: TextStyle(color: Colors.white)),
+  double _getChartHeight() => switch (_selectedChartHeight) {
+    'Small' => 150,
+    'Large' => 300,
+    _ => 200,
+  };
+
+  Widget _buildRealStats() {
+    final filteredData = _applySmartIntervalFilter(_timeseriesData);
+    final metricConfig = _getMetricConfig();
+    
+    final values = filteredData.map((entry) => _extractValue(entry, metricConfig.key)).toList();
+    
+    if (values.isEmpty) return const SizedBox.shrink();
+    
+    final min = values.reduce((a, b) => a < b ? a : b);
+    final max = values.reduce((a, b) => a > b ? a : b);
+    final avg = values.reduce((a, b) => a + b) / values.length;
+    
+    return Row(
+      children: [
+        Expanded(child: _buildStat('Min', min.toStringAsFixed(1), metricConfig.unit, AppColors.success)),
+        Expanded(child: _buildStat('Max', max.toStringAsFixed(1), metricConfig.unit, AppColors.error)),
+        Expanded(child: _buildStat('avg', avg.toStringAsFixed(1), metricConfig.unit, AppColors.info)),
+      ],
+    );
+  }
+
+  Widget _buildStat(String label, String value, String unit, Color color) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withOpacity(0.3)),
+      ),
+      child: Column(
+        children: [
+          Text(label, style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+          Text(
+            '$value$unit',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
           ),
         ],
       ),
@@ -1229,24 +1471,36 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     );
   }
 
-  Widget _buildTemperatureControls() {
+
+
+  void _navigateToDeviceConfig() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => DeviceConfigurationScreen(device: widget.device),
+      ),
+    );
+  }
+
+  Widget _buildQuickConfigOptions() {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.info.withOpacity(0.1),
+        color: AppColors.primary.withOpacity(0.05),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.info.withOpacity(0.3)),
+        border: Border.all(color: AppColors.primary.withOpacity(0.2)),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.tune, color: AppColors.info, size: 20),
+              Icon(Icons.settings_rounded, color: AppColors.primary, size: 20),
               const SizedBox(width: 8),
               Text(
-                'Temperature Control',
+                'Quick Configuration',
                 style: TextStyle(
-                  color: AppColors.info,
+                  color: AppColors.primary,
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1254,77 +1508,239 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: () => _adjustTemperature(1.0),
-            icon: const Icon(Icons.add),
-            label: const Text('Increase +1°C'),
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.success),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _buildQuickConfigChip('Device Name', Icons.label_rounded, () => _showQuickEditDialog('name')),
+              _buildQuickConfigChip('Location', Icons.location_on_rounded, () => _showQuickEditDialog('location')),
+              _buildQuickConfigChip('Data Source', Icons.data_usage_rounded, () => _showQuickEditDialog('dataSource')),
+              _buildQuickConfigChip('Full Config', Icons.settings_rounded, () => _navigateToDeviceConfig()),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildReadOnlyTemperatureInfo() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.warning.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.warning.withOpacity(0.3)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.lock_rounded, color: AppColors.warning, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Temperature controls require Tech or Admin permissions',
-             style: TextStyle(color: AppColors.warning, fontSize: 14),
+  Widget _buildQuickConfigChip(String label, IconData icon, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppColors.primary.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.primary.withOpacity(0.3)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: AppColors.primary, size: 16),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: AppColors.primary,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showQuickEditDialog(String field) {
+    final TextEditingController controller = TextEditingController();
+    String currentValue = '';
+    String fieldLabel = '';
+    IconData fieldIcon = Icons.edit_rounded;
+    
+    switch (field) {
+      case 'name':
+        currentValue = widget.device.name ?? '';
+        fieldLabel = 'Device Name';
+        fieldIcon = Icons.label_rounded;
+        break;
+      case 'location':
+        currentValue = widget.device.location ?? '';
+        fieldLabel = 'Location';
+        fieldIcon = Icons.location_on_rounded;
+        break;
+      case 'dataSource':
+        currentValue = widget.device.dataSource ?? '/devices/${widget.device.id}/liveData';
+        fieldLabel = 'Data Source Path';
+        fieldIcon = Icons.data_usage_rounded;
+        break;
+    }
+    
+    controller.text = currentValue;
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(fieldIcon, color: AppColors.primary, size: 20),
+            const SizedBox(width: 8),
+            Text('Edit $fieldLabel'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: controller,
+              decoration: InputDecoration(
+                labelText: fieldLabel,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: AppColors.primary, width: 2),
+                ),
+              ),
+            ),
+            if (field == 'dataSource') ...[
+              const SizedBox(height: 8),
+              Text(
+                'Example: /devices/{deviceId}/liveData',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (controller.text.trim().isNotEmpty) {
+                _updateDeviceField(field, controller.text.trim());
+                Navigator.pop(context);
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+            child: const Text('Save', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
     );
   }
 
-  void _adjustTemperature(double delta) {
-    // Placeholder for temperature adjustment logic
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Temperature adjustment feature: $delta°C'),
-        backgroundColor: AppColors.success,
-      ),
-    );
-  }
-
-  String _formatTime(DateTime dateTime) {
-    final difference = DateTime.now().difference(dateTime);
-    
-    if (difference.inMinutes < 1) {
-      return 'Just now';
-    } else if (difference.inMinutes < 60) {
-      return '${difference.inMinutes}m ago';
-    } else if (difference.inHours < 24) {
-      return '${difference.inHours}h ago';
-    } else {
-      return '${difference.inDays}d ago';
+  void _updateDeviceField(String field, String value) async {
+    try {
+      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+      await deviceProvider.updateDeviceField(widget.device.id!, field, value);
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$field updated successfully'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to update $field: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 
-  // Helper methods for chart calculations (keep existing)
-  double _getChartHeight() => switch (_selectedChartHeight) {
-    'Small' => 150,
-    'Large' => 300,
-    _ => 200,
-  };
+  ({double min, double max}) _calculateYAxisRange(List<FlSpot> spots) {
+    if (spots.isEmpty) return (min: 0, max: 10);
+    
+    final values = spots.map((s) => s.y).toList();
+    final minValue = values.reduce((a, b) => a < b ? a : b);
+    final maxValue = values.reduce((a, b) => a > b ? a : b);
+    
+    // Add padding: 10% above and below the range
+    final padding = (maxValue - minValue) * 0.1;
+    final min = minValue - padding;
+    final max = maxValue + padding;
+    
+    return (min: min, max: max);
+  }
 
-  double _getMaxXForTimeRange() => switch (_selectedTimeRange) {
-    'Last 24h' => 24,
-    'Last 7 days' => 168,
-    'Last 30 days' => 720,
-    _ => 24,
-  };
+  double _calculateYAxisInterval(MetricConfig metricConfig) {
+    if (_timeseriesData.isEmpty) {
+      // Default intervals based on metric type - SUPER COMPACT
+      return switch (metricConfig.key) {
+        'temperatureC' || 'temperatureC_air' || 'temperatureC_mass' || 'temperatureF' => 20.0,  // 20° intervals
+        'humidity' => 25.0,  // 25% intervals
+        'co2Percent' || 'o2Percent' => 10.0,  // 10% intervals
+        'vibRms' => 2.0,  // 2g intervals
+        _ => 20.0,
+      };
+    }
+    
+    final values = _timeseriesData.map((data) => _extractValue(data, metricConfig.key)).where((value) => value != 0.0).toList();
+    
+    if (values.isEmpty) {
+      return switch (metricConfig.key) {
+        'temperatureC' || 'temperatureC_air' || 'temperatureC_mass' || 'temperatureF' => 20.0,
+        'humidity' => 25.0,
+        'co2Percent' || 'o2Percent' => 10.0,
+        'vibRms' => 2.0,
+        _ => 20.0,
+      };
+    }
+    
+    final minValue = values.reduce((a, b) => a < b ? a : b);
+    final maxValue = values.reduce((a, b) => a > b ? a : b);
+    final range = maxValue - minValue;
+    
+    // Calculate SUPER COMPACT logical interval based on data range
+    double interval;
+    
+    if (range <= 20) {
+      interval = 5.0;  // Small range: 5 unit intervals
+    } else if (range <= 50) {
+      interval = 10.0;  // Medium range: 10 unit intervals
+    } else if (range <= 100) {
+      interval = 20.0;  // Large range: 20 unit intervals
+    } else if (range <= 200) {
+      interval = 50.0; // Very large range: 50 unit intervals
+    } else {
+      interval = 100.0; // Huge range: 100 unit intervals
+    }
+    
+    // Ensure we don't have too many labels (max 3 labels for super clean look)
+    final maxLabels = 3;
+    final currentLabels = (range / interval).ceil();
+    
+    if (currentLabels > maxLabels) {
+      interval = range / maxLabels;
+      // Round to nice numbers
+      if (interval <= 5) interval = 5.0;
+      else if (interval <= 10) interval = 10.0;
+      else if (interval <= 20) interval = 20.0;
+      else if (interval <= 50) interval = 50.0;
+      else if (interval <= 100) interval = 100.0;
+      else interval = (interval / 100).ceil() * 100.0;
+    }
+    
+    return interval;
+  }
+}
+
+// Metric configuration class to reduce switch case redundancy
+class MetricConfig {
+  final String key;
+  final String unit;
+  final Color color;
+  
+  const MetricConfig({
+    required this.key,
+    required this.unit,
+    required this.color,
+  });
 }
 
 // Reusable Widget Classes
@@ -1335,6 +1751,7 @@ class _InfoCard extends StatelessWidget {
   final List<Widget> children;
 
   const _InfoCard({
+    super.key,
     required this.icon,
     required this.title,
     this.trailing,
@@ -1391,7 +1808,7 @@ class _InfoRow extends StatelessWidget {
   final String label;
   final String value;
 
-  const _InfoRow({required this.label, required this.value});
+  const _InfoRow({super.key, required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
@@ -1419,6 +1836,7 @@ class _DropdownCard extends StatelessWidget {
   final Function(String?)? onChanged;
 
   const _DropdownCard({
+    super.key,
     required this.value,
     required this.items,
     required this.onChanged,
@@ -1494,17 +1912,4 @@ class _DropdownItem {
             ),
     );
   }
-}
-
-// Metric configuration class to reduce switch case redundancy
-class MetricConfig {
-  final String key;
-  final String unit;
-  final Color color;
-  
-  const MetricConfig({
-    required this.key,
-    required this.unit,
-    required this.color,
-  });
 }

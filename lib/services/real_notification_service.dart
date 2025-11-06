@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'dart:typed_data';
+import 'alert_state_service.dart';
 
 class RealNotificationService {
   static final RealNotificationService _instance = RealNotificationService._internal();
@@ -100,11 +101,29 @@ class RealNotificationService {
   void _handleForegroundMessage(RemoteMessage message) {
     print('🚨 FOREGROUND ALERT: ${message.notification?.title} - ${message.notification?.body}');
     
-    // Show a system notification even when app is in foreground
-    _showSystemNotification(
-      title: message.notification?.title ?? 'Lab Alert',
-      body: message.notification?.body ?? 'Critical alert from lab equipment',
-    );
+    // Check if alert has been viewed before showing notification
+    final alertId = message.data['alertId'];
+    if (alertId != null) {
+      // Check viewed status asynchronously
+      AlertStateService().isAlertViewed(alertId).then((isViewed) {
+        if (isViewed) {
+          print('⏭️ Alert $alertId already viewed - skipping foreground notification');
+          return;
+        }
+        
+        // Show notification only if not viewed
+        _showSystemNotification(
+          title: message.notification?.title ?? 'Lab Alert',
+          body: message.notification?.body ?? 'Critical alert from lab equipment',
+        );
+      });
+    } else {
+      // No alert ID, show notification anyway
+      _showSystemNotification(
+        title: message.notification?.title ?? 'Lab Alert',
+        body: message.notification?.body ?? 'Critical alert from lab equipment',
+      );
+    }
   }
 
   void _handleNotificationTap(RemoteMessage message) {
@@ -161,6 +180,14 @@ class RealNotificationService {
     await _showSystemNotification(title: title, body: body);
   }
 
+  // Method to check if alert should be shown (not already viewed)
+  Future<bool> shouldShowAlert(String alertId) async {
+    final alertStateService = AlertStateService();
+    final isViewed = await alertStateService.isAlertViewed(alertId);
+    print('🔍 Alert $alertId: isViewed=$isViewed, shouldShow=${!isViewed}');
+    return !isViewed;
+  }
+
 
   // Simple method to show a snackbar notification
   void showSnackbarNotification(BuildContext context, String title, String body) {
@@ -199,15 +226,49 @@ class RealNotificationService {
 
   Future<void> subscribeToAlerts() async {
     await _firebaseMessaging.subscribeToTopic('lab_alerts');
+    print('✅ Subscribed to lab_alerts topic');
   }
 
   Future<void> unsubscribeFromAlerts() async {
     await _firebaseMessaging.unsubscribeFromTopic('lab_alerts');
+    print('✅ Unsubscribed from lab_alerts topic');
+  }
+
+  // Register FCM token with Firebase Functions
+  Future<void> registerFCMToken(String deviceId, String userId) async {
+    try {
+      final token = await getFCMToken();
+      if (token != null) {
+        print('📱 Registering FCM token for device $deviceId, user $userId');
+        
+        // Store token locally for now (in production, you'd call Firebase Functions)
+        // This is a placeholder - in production you'd call the Cloud Function
+        print('FCM Token: $token');
+        
+        // TODO: Call Firebase Function to store FCM token
+        // await FirebaseFunctions.instance.httpsCallable('storeFCMToken').call({
+        //   'deviceId': deviceId,
+        //   'fcmToken': token,
+        //   'userId': userId,
+        // });
+      }
+    } catch (e) {
+      print('❌ Error registering FCM token: $e');
+    }
   }
 
   // Method to trigger notification when app is in background
-  Future<void> triggerBackgroundAlert({required String title, required String body}) async {
+  Future<void> triggerBackgroundAlert({required String title, required String body, String? alertId}) async {
     print('🚨 TRIGGERING BACKGROUND ALERT: $title - $body');
+    
+    // If alertId is provided, check if alert has been viewed
+    if (alertId != null) {
+      final shouldShow = await shouldShowAlert(alertId);
+      if (!shouldShow) {
+        print('⏭️ Alert $alertId already viewed - skipping notification');
+        return;
+      }
+    }
     
     try {
       // Show notification directly using local notifications
@@ -234,6 +295,17 @@ class RealNotificationService {
 // Background message handler (must be top-level function)
 Future<void> _firebaseMessageHandler(RemoteMessage message) async {
   print('🚨 BACKGROUND ALERT: ${message.notification?.title} - ${message.notification?.body}');
+  
+  // Check if alert has been viewed before showing notification
+  final alertId = message.data['alertId'];
+  if (alertId != null) {
+    final alertStateService = AlertStateService();
+    final isViewed = await alertStateService.isAlertViewed(alertId);
+    if (isViewed) {
+      print('⏭️ Alert $alertId already viewed - skipping Firebase notification');
+      return;
+    }
+  }
   
   // Initialize Firebase if not already done
   await Firebase.initializeApp();
