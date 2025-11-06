@@ -498,20 +498,21 @@ async function checkSensorStuck(db, deviceId, deviceData) {
 async function checkDoorSensorConsistency(db, deviceId, deviceData) {
   try {
     const now = Date.now();
-    const since = now - 60 * 60 * 1000; // last 1 hour
+    const sinceSeconds = Math.floor((now - 60 * 60 * 1000) / 1000); // last 1 hour in seconds
     
     const tsRef = db.ref(`timeseries/${deviceId}`);
     const snap = await tsRef
       .orderByChild('timestamp')
-      .startAt(since)
+      .startAt(sinceSeconds)
       .once('value');
     
     const ts = snap.val();
     if (!ts) return;
     
     const points = Object.values(ts).sort((a, b) => {
-      const aTs = a.timestamp < 1000000000000 ? a.timestamp * 1000 : a.timestamp;
-      const bTs = b.timestamp < 1000000000000 ? b.timestamp * 1000 : b.timestamp;
+      // Timeseries timestamps are in seconds
+      const aTs = a.timestamp || 0;
+      const bTs = b.timestamp || 0;
       return aTs - bTs;
     });
     
@@ -567,9 +568,10 @@ async function checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData) {
     const ts = snap.val();
     if (!ts) return;
     
+    // Timeseries timestamps are stored in seconds
     const points = Object.values(ts)
       .map(p => ({
-        timestamp: p.timestamp < 1000000000000 ? p.timestamp * 1000 : p.timestamp,
+        timestamp: (p.timestamp || 0) * 1000, // Convert to milliseconds for comparison
       }))
       .sort((a, b) => a.timestamp - b.timestamp);
     
@@ -623,10 +625,12 @@ async function checkLiveDataWithoutTimeseries(db, deviceId, deviceData, liveData
     // If liveData is recent (within last hour)
     if (timeSinceLiveData < 60 * 60 * 1000) {
       // Check if timeseries has data in the same time window
+      // Timeseries timestamps are in seconds
       const tsRef = db.ref(`timeseries/${deviceId}`);
+      const liveDataTsSeconds = Math.floor(liveDataTs / 1000);
       const snap = await tsRef
         .orderByChild('timestamp')
-        .startAt(Math.floor(liveDataTs / 1000) - 60) // Last minute
+        .startAt(liveDataTsSeconds - 60) // Last minute in seconds
         .once('value');
       
       if (!snap.exists()) {
