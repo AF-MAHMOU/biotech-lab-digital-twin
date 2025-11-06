@@ -34,14 +34,16 @@
     // ========================================
     "devices": {
       // Authenticated users with valid roles can read devices
-      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
+      // Also allow service account (for GitHub Actions/Cloud Functions)
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
       
       // Only admin/owner can create new devices
       ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
       
       "$deviceId": {
         // Authenticated users with valid roles can read device data
-        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
+        // Also allow service account (for GitHub Actions/Cloud Functions)
+        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
         
         // Device profile management - only admin/owner
         "profile": {

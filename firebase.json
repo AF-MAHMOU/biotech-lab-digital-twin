@@ -1,4 +1,7 @@
 {
+  "database": {
+    "rules": "Firebase Data/fixed_rules.json"
+  },
   "functions": {
     "source": "functions",
     "predeploy": [
