@@ -7,7 +7,6 @@ import '../../data/sources/rtdb_source.dart';
 import '../../services/real_notification_service.dart';
 import '../../services/alert_state_service.dart';
 import '../../services/global_interval_service.dart';
-import '../../services/logical_alert_service.dart';
 
 class DeviceProvider with ChangeNotifier {
   final RTDBSource _rtdbSource = RTDBSource();
@@ -54,8 +53,7 @@ class DeviceProvider with ChangeNotifier {
     _listenToAlerts();
     _listenToSetupRequests();
     _startNotificationTimer();
-    // Start logical alert service
-    LogicalAlertService().start();
+    // Logical alert service now runs via GitHub Actions (removed local service)
   }
 
   /// Stop services when user logs out
@@ -67,8 +65,7 @@ class DeviceProvider with ChangeNotifier {
     _alerts.clear();
     _setupRequests.clear();
     _notifiedAlerts.clear();
-    // Stop logical alert service
-    LogicalAlertService().stop();
+    // Logical alert service now runs via GitHub Actions (removed local service)
     notifyListeners();
   }
 
