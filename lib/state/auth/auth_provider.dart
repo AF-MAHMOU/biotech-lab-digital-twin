@@ -1,3 +1,4 @@
+﻿import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../data/models/user_model.dart';
@@ -5,6 +6,7 @@ import '../../data/sources/firebase_auth_source.dart';
 import '../../data/sources/user_role_source.dart';
 import '../../core/constants/app_constants.dart';
 import '../../services/auth_storage_service.dart';
+import '../../services/real_notification_service.dart';
 
 class AuthProvider with ChangeNotifier {
   FirebaseAuthSource? _authSource;
@@ -13,19 +15,37 @@ class AuthProvider with ChangeNotifier {
   UserModel? _user;
   bool _isLoading = false;
   String? _error;
+  bool _isInitialized = false;
 
   UserModel? get user => _user;
   bool get isLoading => _isLoading;
   String? get error => _error;
   bool get isAuthenticated => _user != null;
+  bool get isInitialized => _isInitialized;
 
   AuthProvider() {
-    _init();
+    print('🚀 AuthProvider: Constructor called');
+    // Don't auto-initialize, let the app call initialize() explicitly
   }
 
-  void _init() {
-    _initializeAuthSource();
-    _checkAutoLogin();
+  /// Initialize the auth provider - should be called from app startup
+  Future<void> initialize() async {
+    if (_isInitialized) {
+      print('ℹ️ AuthProvider already initialized');
+      return;
+    }
+
+    try {
+      print('🔧 AuthProvider: Initializing...');
+      _initializeAuthSource(); // Sync initialization - no await needed
+      await _checkAutoLogin();
+      _isInitialized = true;
+      print('✅ AuthProvider: Initialization complete');
+    } catch (e) {
+      debugPrint('❌ AuthProvider initialization failed: $e');
+      // Don't block app startup on auth init failure
+      _isInitialized = true;
+    }
   }
 
   void _initializeAuthSource() {
@@ -33,7 +53,7 @@ class AuthProvider with ChangeNotifier {
       _authSource = FirebaseAuthSource();
       _authSource!.authStateChanges.listen(_onAuthStateChanged);
     } catch (e) {
-      print('❌ Failed to initialize AuthSource: $e');
+      print('âŒ Failed to initialize AuthSource: $e');
       // Retry after a delay
       Future.delayed(const Duration(seconds: 2), () {
         _initializeAuthSource();
@@ -42,31 +62,43 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<void> _checkAutoLogin() async {
-    // Run auto-login check in background
-    Future.microtask(() async {
+    // Run auto-login check in background with a delay to allow login screen to load
+    Future.delayed(const Duration(milliseconds: 500), () async {
       try {
         final shouldAutoLogin = await AuthStorageService.shouldAutoLogin();
-        if (shouldAutoLogin) {
-          final credentials = await AuthStorageService.getSavedCredentials();
-          if (credentials['email'].isNotEmpty && credentials['password'].isNotEmpty) {
-            print('🔄 Attempting auto-login for ${credentials['email']}');
+        final credentials = await AuthStorageService.getSavedCredentials();
+        
+        print('🔍 Auto-login check: shouldAutoLogin=$shouldAutoLogin, rememberMe=${credentials['rememberMe']}, email=${credentials['email']}');
+        
+        // Only auto-login if:
+        // 1. shouldAutoLogin is true
+        // 2. rememberMe was explicitly set to true in saved credentials
+        // 3. We have valid credentials
+        if (shouldAutoLogin && 
+            credentials['rememberMe'] == true && 
+            credentials['email']?.isNotEmpty == true && 
+            credentials['password']?.isNotEmpty == true) {
+            print('🔄 Attempting auto-login for ${credentials['email']} (rememberMe was true)');
             
             // Actually sign in the user automatically
             final success = await signIn(
-              credentials['email'],
-              credentials['password'],
+              credentials['email']!,
+              credentials['password']!,
               rememberMe: true,
             );
             
             if (success) {
               print('✅ Auto-login successful');
             } else {
-              print('❌ Auto-login failed: ${_error}');
+              print('âŒ Auto-login failed: ${_error}');
             }
-          }
+        } else {
+          print('ℹ️ Skipping auto-login - shouldAutoLogin: $shouldAutoLogin, rememberMe: ${credentials['rememberMe']}');
         }
       } catch (e) {
-        print('Auto-login failed: $e');
+        debugPrint('❌ Auto-login failed: $e');
+        // Clear auto-login flag on error
+        await AuthStorageService.setAutoLogin(false);
       }
     });
   }
@@ -75,8 +107,37 @@ class AuthProvider with ChangeNotifier {
     if (_authSource == null) return;
     
     if (firebaseUser != null) {
-      await _loadUserData(firebaseUser.uid);
+      print('🔍 Firebase auth state changed: User detected (${firebaseUser.email})');
+      
+      // Check if "Remember Me" was enabled - do this synchronously first
+      final credentials = await AuthStorageService.getSavedCredentials();
+      final shouldAutoLogin = await AuthStorageService.shouldAutoLogin();
+      
+      print('🔍 Firebase persistence check: shouldAutoLogin=$shouldAutoLogin, rememberMe=${credentials['rememberMe']}');
+      
+      // Only load user data if "Remember Me" was enabled
+      if (shouldAutoLogin && credentials['rememberMe'] == true) {
+        print('✅ Firebase persistence: Remember Me was enabled, loading user data');
+        // Run heavy operations in background to prevent UI blocking
+        Future.microtask(() async {
+          try {
+            await _loadUserData(firebaseUser.uid);
+          } catch (e) {
+            print('❌ Error loading user data: $e');
+            _user = null;
+            notifyListeners();
+          }
+        });
+      } else {
+        print('❌ Firebase persistence: Remember Me was disabled, signing out');
+        // Sign out the user since "Remember Me" was not enabled
+        await _authSource!.signOut();
+        // Clear the user state immediately to prevent further Firebase calls
+        _user = null;
+        notifyListeners();
+      }
     } else {
+      print('🔍 Firebase auth state changed: No user');
       _user = null;
       notifyListeners();
     }
@@ -88,38 +149,81 @@ class AuthProvider with ChangeNotifier {
       _error = null;
       notifyListeners();
 
-      // Get user role from database
-      String role = await _userRoleSource.getUserRole(uid);
-      
-      // Special case: If this is the owner account and no role exists, create it
-      if (uid == AppConstants.ownerUuid && role == 'viewer') {
-        role = 'owner';
-      }
-      
-      // Get Firebase user data
-      final firebaseUser = _authSource?.currentUser;
-      if (firebaseUser != null) {
-        final userModel = UserModel(
-          uid: firebaseUser.uid,
-          email: firebaseUser.email ?? '',
-          displayName: firebaseUser.displayName ?? '',
-          role: role,
-          createdAt: firebaseUser.metadata.creationTime ?? DateTime.now(),
-          lastLogin: firebaseUser.metadata.lastSignInTime ?? DateTime.now(),
-        );
-        
-        // Update user data in database
-        await _userRoleSource.createOrUpdateUser(userModel);
-        _user = userModel;
-      } else {
-        _user = null;
-      }
+      // Run heavy operations in background to prevent UI blocking
+      await Future.microtask(() async {
+        try {
+          // Get user role from database
+          String? role = await _userRoleSource.getUserRole(uid);
+          
+          // Default to 'viewer' if no role found (new user)
+          role ??= 'viewer';
+          
+          // Special case: If this is the owner account and no role exists, create it
+          if (uid == AppConstants.ownerUuid && role == 'viewer') {
+            role = 'owner';
+          }
+          
+          // Get Firebase user data
+          final firebaseUser = _authSource?.currentUser;
+          if (firebaseUser != null) {
+            final userModel = UserModel(
+              uid: firebaseUser.uid,
+              email: firebaseUser.email ?? '',
+              displayName: firebaseUser.displayName ?? '',
+              role: role,
+              createdAt: firebaseUser.metadata.creationTime ?? DateTime.now(),
+              lastLogin: firebaseUser.metadata.lastSignInTime ?? DateTime.now(),
+            );
+            
+            // Update user data in database (preserve existing role if it was 'viewer' by default)
+            await _userRoleSource.createOrUpdateUser(userModel, preserveExistingRole: true);
+            
+            // Reload the user to get the correct role (in case it was preserved)
+            final finalRole = await _userRoleSource.getUserRole(uid);
+            _user = UserModel(
+              uid: userModel.uid,
+              email: userModel.email,
+              displayName: userModel.displayName,
+              role: finalRole ?? role, // Use final role from DB
+              createdAt: userModel.createdAt,
+              lastLogin: userModel.lastLogin,
+            );
+            
+            // Register FCM token for background notifications
+            await _registerFCMTokenForUser(userModel);
+          } else {
+            _user = null;
+          }
+          
+          _isLoading = false;
+          notifyListeners();
+        } catch (e) {
+          _error = e.toString();
+          debugPrint('Error loading user data: $e');
+          _isLoading = false;
+          notifyListeners();
+        }
+      });
     } catch (e) {
       _error = e.toString();
-      debugPrint('Error loading user data: $e');
-    } finally {
+      debugPrint('Error in _loadUserData: $e');
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<void> _registerFCMTokenForUser(UserModel user) async {
+    try {
+      // Initialize notification service
+      final notificationService = RealNotificationService();
+      await notificationService.initialize();
+      
+      // Subscribe to lab alerts topic
+      await notificationService.subscribeToAlerts();
+      
+      print('📱 FCM token registered for user: ${user.email}');
+    } catch (e) {
+      print('❌ Error registering FCM token: $e');
     }
   }
 
@@ -151,8 +255,11 @@ class AuthProvider with ChangeNotifier {
       _error = null;
       notifyListeners();
 
+      print('ðŸ” Attempting sign in for: $email');
+
       if (_authSource == null) {
         _error = 'Authentication service not available';
+        print('âŒ Auth source not available');
         return false;
       }
       
@@ -163,13 +270,19 @@ class AuthProvider with ChangeNotifier {
 
       if (userCredential.user != null) {
         final firebaseUser = userCredential.user!;
+        print('âœ… Firebase authentication successful for: ${firebaseUser.email}');
         
         // Get user role from database
-        String role = await _userRoleSource.getUserRole(firebaseUser.uid);
+        String? role = await _userRoleSource.getUserRole(firebaseUser.uid);
+        print('👤 User role from database: $role');
+        
+        // Default to 'viewer' if no role found (new user)
+        role ??= 'viewer';
         
         // Special case: If this is the owner account and no role exists, create it
         if (firebaseUser.uid == AppConstants.ownerUuid && role == 'viewer') {
           role = 'owner';
+          print('🔑 Owner account detected, setting role to owner');
         }
         
         // Create or update user profile in database
@@ -182,8 +295,19 @@ class AuthProvider with ChangeNotifier {
           lastLogin: firebaseUser.metadata.lastSignInTime ?? DateTime.now(),
         );
         
-        await _userRoleSource.createOrUpdateUser(userModel);
-        _user = userModel;
+        await _userRoleSource.createOrUpdateUser(userModel, preserveExistingRole: true);
+        
+        // Reload the user to get the correct role (in case it was preserved)
+        final finalRole = await _userRoleSource.getUserRole(firebaseUser.uid);
+        _user = UserModel(
+          uid: userModel.uid,
+          email: userModel.email,
+          displayName: userModel.displayName,
+          role: finalRole ?? role, // Use final role from DB
+          createdAt: userModel.createdAt,
+          lastLogin: userModel.lastLogin,
+        );
+        print('✅ User profile updated in database');
         
         // Save credentials if remember me is enabled
         if (rememberMe) {
@@ -192,25 +316,35 @@ class AuthProvider with ChangeNotifier {
             password: password,
             rememberMe: true,
           );
+          print('ðŸ’¾ Credentials saved for remember me');
         }
       }
       
+      print('ðŸŽ‰ Sign in completed successfully');
       return true;
     } on FirebaseAuthException catch (e) {
-      _error = _getAuthErrorMessage(e.code);
+      print('âŒ Firebase auth error: ${e.code} - ${e.message}');
+      final userFriendlyError = _getAuthErrorMessage(e.code);
+      _error = userFriendlyError;
       
       // Handle specific auth errors that require clearing state (only critical ones)
       if (e.code == 'user-disabled' || e.code == 'invalid-credential') {
         await _handleAuthError();
+        // Restore the user-friendly error message after clearing state
+        _error = userFriendlyError;
       }
       
       return false;
     } catch (e) {
-      _error = e.toString();
+      print('âŒ General auth error: $e');
+      final userFriendlyError = 'Email or password is incorrect.';
+      _error = userFriendlyError;
       
       // Handle only critical errors that require clearing state
       if (e.toString().contains('reCAPTCHA') && e.toString().contains('empty')) {
         await _handleAuthError();
+        // Restore the user-friendly error message after clearing state
+        _error = userFriendlyError;
       }
       
       return false;
@@ -220,6 +354,8 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
+  /// Sign up a new user (internal method - accepts role parameter)
+  /// For normal self-signup, use signUpViewer() instead
   Future<bool> signUp(String email, String password, String displayName, String role) async {
     try {
       _isLoading = true;
@@ -250,6 +386,8 @@ class AuthProvider with ChangeNotifier {
         );
 
         // Store user data in database with role
+        // Note: Firebase rules will enforce that only 'viewer' can be set on first creation
+        // unless called by owner/admin
         await _userRoleSource.createOrUpdateUser(newUser);
         
         // Set the user as current user
@@ -271,6 +409,12 @@ class AuthProvider with ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  /// Sign up a new user with 'viewer' role (for public self-registration)
+  /// Use this from the public signup screen - Firebase rules enforce viewer-only on first creation
+  Future<bool> signUpViewer(String email, String password, String displayName) async {
+    return signUp(email, password, displayName, AppConstants.roleViewer);
   }
 
   Future<void> signOut() async {
@@ -303,9 +447,9 @@ class AuthProvider with ChangeNotifier {
   String _getAuthErrorMessage(String errorCode) {
     switch (errorCode) {
       case 'user-not-found':
-        return 'No user found with this email address.';
       case 'wrong-password':
-        return 'Wrong password provided.';
+      case 'invalid-credential':
+        return 'Email or password is incorrect.';
       case 'email-already-in-use':
         return 'An account already exists with this email address.';
       case 'weak-password':
@@ -319,7 +463,7 @@ class AuthProvider with ChangeNotifier {
       case 'operation-not-allowed':
         return 'Email/password accounts are not enabled.';
       default:
-        return 'An error occurred. Please try again.';
+        return 'Email or password is incorrect.';
     }
   }
 
@@ -331,7 +475,7 @@ class AuthProvider with ChangeNotifier {
   // Handle authentication errors by clearing state and resetting
   Future<void> _handleAuthError() async {
     try {
-      print('🔄 Handling auth error - clearing state and resetting...');
+      print('ðŸ”„ Handling auth error - clearing state and resetting...');
       
       // Clear current user state
       _user = null;
@@ -346,9 +490,9 @@ class AuthProvider with ChangeNotifier {
       // Clear any cached data
       await _clearCachedData();
       
-      print('✅ Auth state cleared successfully');
+      print('âœ… Auth state cleared successfully');
     } catch (e) {
-      print('❌ Error clearing auth state: $e');
+      print('âŒ Error clearing auth state: $e');
     }
   }
 
@@ -357,26 +501,26 @@ class AuthProvider with ChangeNotifier {
     try {
       // Clear any cached user data
       // Add any other cached data clearing here
-      print('🧹 Cached data cleared');
+      print('ðŸ§¹ Cached data cleared');
     } catch (e) {
-      print('❌ Error clearing cached data: $e');
+      print('âŒ Error clearing cached data: $e');
     }
   }
 
   // Handle unexpected logout or crash
   Future<void> handleUnexpectedLogout() async {
     try {
-      print('🚨 Unexpected logout detected - resetting auth state...');
+      print('ðŸš¨ Unexpected logout detected - resetting auth state...');
       await _handleAuthError();
     } catch (e) {
-      print('❌ Error handling unexpected logout: $e');
+      print('âŒ Error handling unexpected logout: $e');
     }
   }
 
   // Retry authentication with fresh state
   Future<bool> retryAuthentication(String email, String password, {bool rememberMe = false}) async {
     try {
-      print('🔄 Retrying authentication with fresh state...');
+      print('ðŸ”„ Retrying authentication with fresh state...');
       
       // Clear any existing state first
       await _handleAuthError();
@@ -387,7 +531,7 @@ class AuthProvider with ChangeNotifier {
       // Retry sign in
       return await signIn(email, password, rememberMe: rememberMe);
     } catch (e) {
-      print('❌ Retry authentication failed: $e');
+      print('âŒ Retry authentication failed: $e');
       return false;
     }
   }
