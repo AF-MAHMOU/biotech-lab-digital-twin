@@ -132,6 +132,24 @@ async function checkDeviceConditions(db, deviceId, deviceData) {
     // 4. Check device type specific conditions
     await checkDeviceTypeSpecificConditions(db, deviceId, deviceData, liveData);
     
+    // 5. Check if device has never sent telemetry
+    await checkNeverSeenDevices(db, deviceId, deviceData);
+    
+    // 6. Check clock drift
+    await checkClockDrift(db, deviceId, deviceData, liveData);
+    
+    // 7. Check for stuck sensors
+    await checkSensorStuck(db, deviceId, deviceData);
+    
+    // 8. Check door sensor consistency
+    await checkDoorSensorConsistency(db, deviceId, deviceData);
+    
+    // 9. Check telemetry rate anomalies
+    await checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData);
+    
+    // 10. Check if liveData exists but no timeseries (pipeline bug)
+    await checkLiveDataWithoutTimeseries(db, deviceId, deviceData, liveData);
+    
   } catch (error) {
     console.error(`❌ Error checking device ${deviceId}:`, error);
   }
@@ -373,6 +391,254 @@ async function createAlert(db, deviceId, deviceData, alertData) {
     console.log(`✅ Created alert for ${deviceId}: ${alertData.type}`);
   } catch (error) {
     console.error(`❌ Error creating alert for ${deviceId}:`, error);
+  }
+}
+
+/**
+ * Check if device has never sent any telemetry
+ */
+async function checkNeverSeenDevices(db, deviceId, deviceData) {
+  try {
+    const tsRef = db.ref(`timeseries/${deviceId}`).limitToFirst(1);
+    const snap = await tsRef.once('value');
+    
+    if (!snap.exists()) {
+      await createAlert(db, deviceId, deviceData, {
+        type: 'device_never_seen',
+        severity: 'warning',
+        message: 'Device is registered but has never sent any telemetry. Check ESP configuration / network.',
+      });
+    }
+  } catch (error) {
+    console.error(`❌ Error checking never seen device ${deviceId}:`, error);
+  }
+}
+
+/**
+ * Check for clock drift - device timestamp differs significantly from server time
+ */
+async function checkClockDrift(db, deviceId, deviceData, liveData) {
+  try {
+    if (!liveData.timestamp) return;
+    
+    // Normalize timestamp
+    const tsMs = liveData.timestamp < 1000000000000
+      ? liveData.timestamp * 1000
+      : liveData.timestamp;
+    
+    const now = Date.now();
+    const diffMs = tsMs - now; // positive → device ahead
+    const toleranceMs = 5 * 60 * 1000; // 5 minutes
+    
+    if (Math.abs(diffMs) > toleranceMs) {
+      const mins = Math.round(Math.abs(diffMs) / 60000);
+      await createAlert(db, deviceId, deviceData, {
+        type: 'device_clock_drift',
+        severity: 'warning',
+        message: `Device clock differs from server time by ~${mins} minutes. Device timestamping may be incorrect (check RTC / NTP).`,
+      });
+    }
+  } catch (error) {
+    console.error(`❌ Error checking clock drift for ${deviceId}:`, error);
+  }
+}
+
+/**
+ * Check for stuck sensors - readings that haven't changed for a long time
+ */
+async function checkSensorStuck(db, deviceId, deviceData) {
+  try {
+    const tsRef = db.ref(`timeseries/${deviceId}`);
+    const snap = await tsRef
+      .orderByChild('timestamp')
+      .limitToLast(200)
+      .once('value');
+    
+    const ts = snap.val();
+    if (!ts) return;
+    
+    const points = Object.values(ts);
+    
+    const sensors = [
+      { key: 'temperatureC', label: 'Temperature' },
+      { key: 'humidity', label: 'Humidity' },
+      { key: 'co2Percent', label: 'CO₂' },
+      { key: 'o2Percent', label: 'O₂' },
+      { key: 'vibRms', label: 'Vibration' },
+    ];
+    
+    for (const sensor of sensors) {
+      const values = points
+        .map(p => p[sensor.key])
+        .filter(v => typeof v === 'number');
+      
+      if (values.length < 10) continue;
+      
+      const avg = values.reduce((a, b) => a + b, 0) / values.length;
+      const variance = values.reduce((s, v) => s + Math.pow(v - avg, 2), 0) / values.length;
+      
+      // If variance is very low, sensor is likely stuck
+      if (variance < 0.01) {
+        await createAlert(db, deviceId, deviceData, {
+          type: 'sensor_stuck',
+          severity: 'warning',
+          message: `${sensor.label} readings have been basically unchanged (variance: ${variance.toFixed(4)}). Sensor or ESP firmware may be stuck.`,
+        });
+        break; // Only alert once per device
+      }
+    }
+  } catch (error) {
+    console.error(`❌ Error checking stuck sensors for ${deviceId}:`, error);
+  }
+}
+
+/**
+ * Check door sensor consistency - if door always says closed but temperature fluctuates
+ */
+async function checkDoorSensorConsistency(db, deviceId, deviceData) {
+  try {
+    const now = Date.now();
+    const since = now - 60 * 60 * 1000; // last 1 hour
+    
+    const tsRef = db.ref(`timeseries/${deviceId}`);
+    const snap = await tsRef
+      .orderByChild('timestamp')
+      .startAt(since)
+      .once('value');
+    
+    const ts = snap.val();
+    if (!ts) return;
+    
+    const points = Object.values(ts).sort((a, b) => {
+      const aTs = a.timestamp < 1000000000000 ? a.timestamp * 1000 : a.timestamp;
+      const bTs = b.timestamp < 1000000000000 ? b.timestamp * 1000 : b.timestamp;
+      return aTs - bTs;
+    });
+    
+    const doorStatuses = points
+      .map(p => (p.doorStatus || '').toLowerCase())
+      .filter(Boolean);
+    
+    if (doorStatuses.length === 0) return;
+    
+    const allClosed = doorStatuses.every(s => s === 'closed');
+    if (!allClosed) return; // Door has been open, so sensor is working
+    
+    const temps = points
+      .map(p => p.temperatureC)
+      .filter(v => typeof v === 'number');
+    
+    if (temps.length < 5) return;
+    
+    const minT = Math.min(...temps);
+    const maxT = Math.max(...temps);
+    const range = maxT - minT;
+    
+    // If temperature fluctuates significantly but door always closed, sensor may be faulty
+    if (range > 5) {
+      await createAlert(db, deviceId, deviceData, {
+        type: 'door_sensor_inconsistent',
+        severity: 'warning',
+        message: `Door sensor reports always closed, but temperature fluctuates by ${range.toFixed(1)}°C as if the door is being opened. Door sensor or wiring may be faulty.`,
+      });
+    }
+  } catch (error) {
+    console.error(`❌ Error checking door sensor consistency for ${deviceId}:`, error);
+  }
+}
+
+/**
+ * Check telemetry rate anomalies - too fast (spam) or too slow vs config
+ */
+async function checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData) {
+  try {
+    const config = deviceData?.config;
+    const expectedInterval = config?.dataIntervalSeconds || 30;
+    
+    if (!liveData.timestamp) return;
+    
+    // Get last 10-20 points to calculate average interval
+    const tsRef = db.ref(`timeseries/${deviceId}`);
+    const snap = await tsRef
+      .orderByChild('timestamp')
+      .limitToLast(20)
+      .once('value');
+    
+    const ts = snap.val();
+    if (!ts) return;
+    
+    const points = Object.values(ts)
+      .map(p => ({
+        timestamp: p.timestamp < 1000000000000 ? p.timestamp * 1000 : p.timestamp,
+      }))
+      .sort((a, b) => a.timestamp - b.timestamp);
+    
+    if (points.length < 5) return;
+    
+    // Calculate average interval between points
+    const intervals = [];
+    for (let i = 1; i < points.length; i++) {
+      intervals.push(points[i].timestamp - points[i - 1].timestamp);
+    }
+    
+    const avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length / 1000; // Convert to seconds
+    
+    // Check if too fast (spam) - less than 50% of expected interval
+    if (avgInterval < expectedInterval * 0.5) {
+      await createAlert(db, deviceId, deviceData, {
+        type: 'telemetry_spam',
+        severity: 'warning',
+        message: `Telemetry rate is too high (avg: ${avgInterval.toFixed(1)}s, expected: ${expectedInterval}s). Firmware may be stuck in a tight loop.`,
+      });
+    }
+    
+    // Check if too slow but not fully offline - more than 3x expected interval
+    if (avgInterval > expectedInterval * 3 && avgInterval < 3600) { // Less than 1 hour (otherwise it's just offline)
+      await createAlert(db, deviceId, deviceData, {
+        type: 'telemetry_rate_low',
+        severity: 'warning',
+        message: `Telemetry rate is lower than expected (avg: ${avgInterval.toFixed(1)}s, expected: ${expectedInterval}s). ESP may be skipping sends.`,
+      });
+    }
+  } catch (error) {
+    console.error(`❌ Error checking telemetry rate for ${deviceId}:`, error);
+  }
+}
+
+/**
+ * Check if device has liveData but no recent timeseries (pipeline bug)
+ */
+async function checkLiveDataWithoutTimeseries(db, deviceId, deviceData, liveData) {
+  try {
+    if (!liveData.timestamp) return;
+    
+    // Normalize timestamp
+    const liveDataTs = liveData.timestamp < 1000000000000
+      ? liveData.timestamp * 1000
+      : liveData.timestamp;
+    
+    const now = Date.now();
+    const timeSinceLiveData = now - liveDataTs;
+    
+    // If liveData is recent (within last hour)
+    if (timeSinceLiveData < 60 * 60 * 1000) {
+      // Check if timeseries has data in the same time window
+      const tsRef = db.ref(`timeseries/${deviceId}`);
+      const snap = await tsRef
+        .orderByChild('timestamp')
+        .startAt(Math.floor(liveDataTs / 1000) - 60) // Last minute
+        .once('value');
+      
+      if (!snap.exists()) {
+        await createAlert(db, deviceId, deviceData, {
+          type: 'pipeline_bug',
+          severity: 'warning',
+          message: 'Device has recent liveData but no corresponding timeseries entries. Firmware or backend pipeline may have a bug.',
+        });
+      }
+    }
+  } catch (error) {
+    console.error(`❌ Error checking liveData vs timeseries for ${deviceId}:`, error);
   }
 }
 
