@@ -38,6 +38,16 @@ class AlertStateService {
     return viewedAlerts.contains(alertId);
   }
 
+  /// Batch check if multiple alerts have been viewed (more efficient than individual calls)
+  Future<Map<String, bool>> areAlertsViewed(List<String> alertIds) async {
+    final viewedAlerts = await getViewedAlerts();
+    final result = <String, bool>{};
+    for (final alertId in alertIds) {
+      result[alertId] = viewedAlerts.contains(alertId);
+    }
+    return result;
+  }
+
   /// Get the last app launch timestamp
   Future<DateTime?> getLastAppLaunch() async {
     final prefs = await SharedPreferences.getInstance();

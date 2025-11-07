@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_database/firebase_database.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../services/maintenance_service.dart';
 
@@ -11,6 +12,7 @@ class AbnormalBehaviorScreen extends StatefulWidget {
 
 class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
   List<Map<String, dynamic>> _anomaliesData = [];
+  Map<String, String> _deviceNames = {};
   bool _isLoading = true;
 
   @override
@@ -18,20 +20,64 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
     super.initState();
     // Clear cache to ensure fresh data
     MaintenanceService.clearCache();
+    _loadDeviceNames();
     _loadAnomaliesData();
+  }
+
+  /// Load device names from devices collection
+  void _loadDeviceNames() {
+    final database = FirebaseDatabase.instance.ref();
+    database.child('devices').once().then((snapshot) {
+      if (!mounted) return;
+      
+      final devicesData = snapshot.snapshot.value;
+      
+      if (devicesData == null || devicesData is! Map) {
+        return;
+      }
+      
+      final devices = devicesData as Map<dynamic, dynamic>;
+      final newDeviceNames = <String, String>{};
+      
+      Future.microtask(() {
+        devices.forEach((deviceId, deviceData) {
+          if (deviceData is Map) {
+            final device = Map<String, dynamic>.from(deviceData);
+            final profile = device['profile'];
+            
+            String? name;
+            
+            if (profile is Map) {
+              final profileData = Map<String, dynamic>.from(profile);
+              name = profileData['name'] as String? ?? profileData['model'] as String?;
+            }
+            
+            name ??= device['name'] as String?;
+            name ??= 'Device $deviceId';
+            
+            newDeviceNames[deviceId.toString()] = name;
+          }
+        });
+        
+        if (mounted) {
+          setState(() {
+            _deviceNames = newDeviceNames;
+          });
+        }
+      });
+    }).catchError((error) {
+      print('⚠️ AbnormalBehavior: Error loading device names: $error');
+    });
   }
 
   void _loadAnomaliesData() {
     // Use MaintenanceService to get abnormal events
     MaintenanceService.getAbnormalEvents().listen((events) {
       if (mounted) {
-        print('🔍 DEBUG: Received events type: ${events.runtimeType}');
-        print('🔍 DEBUG: Events length: ${events.length}');
         setState(() {
           _anomaliesData = events;
           _isLoading = false;
         });
-        print('🔍 DEBUG: Loaded ${events.length} abnormal events');
       }
     });
   }
@@ -68,21 +114,191 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
         return 'Temperature above normal range';
       case 'temperature_low':
         return 'Temperature below normal range';
+      case 'temperature_rapid_change':
+        return 'Rapid temperature change';
+      case 'temperature_instability':
+        return 'Temperature instability';
       case 'door_open_long':
         return 'Door open for extended period';
       case 'vibration_high':
         return 'High vibration detected';
       case 'humidity_low':
         return 'Humidity below normal range';
+      case 'humidity_high':
+        return 'Humidity above normal range';
       case 'co2_high':
         return 'CO₂ concentration above normal';
       case 'co2_low':
         return 'CO₂ concentration below normal';
+      case 'o2_high':
+        return 'O₂ concentration above normal';
+      case 'o2_low':
+        return 'O₂ concentration below normal';
+      case 'sensor_stuck':
+        return 'Sensor stuck or not responding';
+      case 'sensor_aging':
+        return 'Sensor degradation detected';
+      case 'recovery_time_excessive':
+        return 'Excessive recovery time';
       case 'ml_anomaly':
         return 'Machine learning anomaly detected';
       default:
         return 'Anomaly detected';
     }
+  }
+
+  /// Build a descriptive message from type and meta data if message/reason are missing
+  String _buildMessageFromType(String type, Map<String, dynamic>? meta) {
+    final typeLower = type.toLowerCase();
+    
+    // Temperature anomalies
+    if (typeLower.contains('temperature')) {
+      if (meta != null) {
+        final value = meta['value'];
+        final threshold = meta['threshold'];
+        final average = meta['average'];
+        
+        if (typeLower.contains('high')) {
+          if (value != null && threshold != null) {
+            final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+            final thresh = threshold is num ? threshold.toDouble() : (double.tryParse(threshold.toString()) ?? 0);
+            return 'Temperature reached ${val.toStringAsFixed(1)}°C (threshold: ${thresh.toStringAsFixed(1)}°C)';
+          } else if (value != null) {
+            final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+            return 'Temperature is high: ${val.toStringAsFixed(1)}°C';
+          }
+        } else if (typeLower.contains('low')) {
+          if (value != null && threshold != null) {
+            final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+            final thresh = threshold is num ? threshold.toDouble() : (double.tryParse(threshold.toString()) ?? 0);
+            return 'Temperature dropped to ${val.toStringAsFixed(1)}°C (threshold: ${thresh.toStringAsFixed(1)}°C)';
+          } else if (value != null) {
+            final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+            return 'Temperature is low: ${val.toStringAsFixed(1)}°C';
+          }
+        } else if (typeLower.contains('rapid') || typeLower.contains('change')) {
+          final change = meta['change'];
+          final timeDiff = meta['timeDiff'];
+          if (change != null && timeDiff != null) {
+            final chg = change is num ? change.toDouble() : (double.tryParse(change.toString()) ?? 0);
+            final td = timeDiff is num ? timeDiff.toDouble() : (double.tryParse(timeDiff.toString()) ?? 0);
+            return 'Rapid temperature change: ${chg.toStringAsFixed(1)}°C in ${td.toStringAsFixed(1)} minutes';
+          }
+        } else if (typeLower.contains('instability')) {
+          final range = meta['range'];
+          if (range != null) {
+            final rng = range is num ? range.toDouble() : (double.tryParse(range.toString()) ?? 0);
+            return 'Temperature instability: range of ${rng.toStringAsFixed(1)}°C';
+          }
+        }
+        
+        if (value != null && average != null) {
+          final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+          final avg = average is num ? average.toDouble() : (double.tryParse(average.toString()) ?? 0);
+          return 'Temperature anomaly: ${val.toStringAsFixed(1)}°C (average: ${avg.toStringAsFixed(1)}°C)';
+        }
+      }
+      return 'Temperature anomaly detected';
+    }
+    
+    // Door anomalies
+    if (typeLower.contains('door')) {
+      if (meta != null) {
+        final duration = meta['duration'];
+        final minutes = meta['minutes'];
+        if (duration != null || minutes != null) {
+          final mins = minutes ?? (duration is num ? duration / 60 : null);
+          if (mins != null) {
+            return 'Door has been open for ${mins.toStringAsFixed(0)} minutes';
+          }
+        }
+      }
+      return 'Door anomaly detected';
+    }
+    
+    // Vibration anomalies
+    if (typeLower.contains('vibration')) {
+      if (meta != null) {
+        final value = meta['value'];
+        final threshold = meta['threshold'];
+        if (value != null && threshold != null) {
+          final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+          final thresh = threshold is num ? threshold.toDouble() : (double.tryParse(threshold.toString()) ?? 0);
+          return 'Vibration level: ${val.toStringAsFixed(3)} (threshold: ${thresh.toStringAsFixed(3)})';
+        } else if (value != null) {
+          final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+          return 'High vibration detected: ${val.toStringAsFixed(3)}';
+        }
+      }
+      return 'Vibration anomaly detected';
+    }
+    
+    // Humidity anomalies
+    if (typeLower.contains('humidity')) {
+      if (meta != null) {
+        final value = meta['value'];
+        final threshold = meta['threshold'];
+        if (value != null && threshold != null) {
+          final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+          final thresh = threshold is num ? threshold.toDouble() : (double.tryParse(threshold.toString()) ?? 0);
+          final direction = typeLower.contains('high') ? 'above' : 'below';
+          return 'Humidity ${direction} normal: ${val.toStringAsFixed(1)}% (threshold: ${thresh.toStringAsFixed(1)}%)';
+        } else if (value != null) {
+          final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+          return 'Humidity anomaly: ${val.toStringAsFixed(1)}%';
+        }
+      }
+      return 'Humidity anomaly detected';
+    }
+    
+    // CO2/O2 anomalies
+    if (typeLower.contains('co2') || typeLower.contains('o2')) {
+      if (meta != null) {
+        final value = meta['value'];
+        final threshold = meta['threshold'];
+        final gas = typeLower.contains('co2') ? 'CO₂' : 'O₂';
+        if (value != null && threshold != null) {
+          final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+          final thresh = threshold is num ? threshold.toDouble() : (double.tryParse(threshold.toString()) ?? 0);
+          final direction = typeLower.contains('high') ? 'above' : 'below';
+          return '$gas concentration ${direction} normal: ${val.toStringAsFixed(1)}% (threshold: ${thresh.toStringAsFixed(1)}%)';
+        } else if (value != null) {
+          final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
+          return '$gas anomaly: ${val.toStringAsFixed(1)}%';
+        }
+      }
+      return 'Gas concentration anomaly detected';
+    }
+    
+    // Sensor issues
+    if (typeLower.contains('sensor')) {
+      if (meta != null) {
+        final sensorType = meta['sensorType'] ?? meta['sensor'];
+        if (sensorType != null) {
+          return '${sensorType} sensor issue detected';
+        }
+      }
+      return 'Sensor anomaly detected';
+    }
+    
+    // Recovery time
+    if (typeLower.contains('recovery')) {
+      if (meta != null) {
+        final time = meta['time'] ?? meta['recoveryTime'];
+        final minutes = meta['minutes'];
+        if (time != null || minutes != null) {
+          final mins = minutes ?? (time is num ? time / 60 : null);
+          if (mins != null) {
+            final m = mins is num ? mins.toDouble() : (double.tryParse(mins.toString()) ?? 0);
+            return 'Excessive recovery time: ${m.toStringAsFixed(1)} minutes';
+          }
+        }
+      }
+      return 'Recovery time anomaly detected';
+    }
+    
+    // Fallback: use type description
+    return _getAnomalyTypeDescription(type);
   }
 
   @override
@@ -200,26 +416,34 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
   }
 
   Widget _buildAnomaliesList() {
-    print('🔍 DEBUG: Total anomalies to display: ${_anomaliesData.length}');
-
     return ListView.builder(
       padding: const EdgeInsets.all(16),
       itemCount: _anomaliesData.length,
       itemBuilder: (context, index) {
         final anomaly = _anomaliesData[index];
-        final deviceId = anomaly['deviceId'] as String;
+        final deviceId = anomaly['deviceId'] as String? ?? 'unknown';
+        final deviceName = _deviceNames[deviceId] ?? anomaly['deviceName'] as String? ?? 'Device $deviceId';
         final type = anomaly['type'] as String? ?? 'unknown';
-        final message = anomaly['message'] as String? ?? 'Anomaly detected';
         final severity = anomaly['severity'] as String? ?? 'info';
-        final timestamp = anomaly['timestamp'] is DateTime 
-            ? (anomaly['timestamp'] as DateTime).millisecondsSinceEpoch ~/ 1000
-            : (anomaly['timestamp'] as num?)?.toInt() ?? 0;
+        
+        // Handle timestamp - can be DateTime, int (milliseconds), or int (seconds)
+        int timestampMs = 0;
+        if (anomaly['timestamp'] is DateTime) {
+          timestampMs = (anomaly['timestamp'] as DateTime).millisecondsSinceEpoch;
+        } else if (anomaly['timestamp'] is int) {
+          final ts = anomaly['timestamp'] as int;
+          // If timestamp is too small (< year 2001 in milliseconds), assume seconds
+          timestampMs = ts < 946684800000 ? ts * 1000 : ts;
+        }
+        
         final meta = anomaly['meta'] != null 
             ? Map<String, dynamic>.from(anomaly['meta'] as Map)
             : null;
         
-        // Debug: Print severity to see what we're getting
-        print('🚨 DEBUG: Severity = "$severity", Color = ${_getSeverityColor(severity)}');
+        // Get message - check both 'message' and 'reason' fields, or build from type/meta
+        String message = anomaly['message'] as String? ?? 
+                        anomaly['reason'] as String? ?? 
+                        _buildMessageFromType(type, meta);
 
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
@@ -250,9 +474,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            deviceId == '20220000007549' 
-                                ? 'Ultra-Low Temperature Freezer' 
-                                : 'CO₂ Incubator',
+                            deviceName,
                             style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
@@ -291,50 +513,95 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // Message
+                // Message - Show prominently
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: _getSeverityColor(severity).withOpacity(0.1),
+                    color: _getSeverityColor(severity).withOpacity(0.15),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: _getSeverityColor(severity).withOpacity(0.4),
+                      color: _getSeverityColor(severity).withOpacity(0.5),
                       width: 2,
                     ),
                   ),
-                  child: Text(
-                    message,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        message,
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      // Show key values from meta prominently
+                      if (meta != null && meta.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (meta['value'] != null)
+                              _buildValueChip('Value', '${meta['value']}', _getSeverityColor(severity)),
+                            if (meta['threshold'] != null)
+                              _buildValueChip('Threshold', '${meta['threshold']}', Colors.grey),
+                            if (meta['average'] != null)
+                              _buildValueChip('Average', '${meta['average']}', Colors.blue),
+                            if (meta['change'] != null)
+                              _buildValueChip('Change', '${meta['change']}', _getSeverityColor(severity)),
+                            if (meta['range'] != null)
+                              _buildValueChip('Range', '${meta['range']}', Colors.orange),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
                 ),
 
-                // Meta information if available
-                if (meta != null && meta.isNotEmpty) ...[
+                // Additional meta information if available
+                if (meta != null && meta.isNotEmpty && meta.length > 3) ...[
                   const SizedBox(height: 12),
-                  Text(
-                    'Details:',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  ...meta.entries.map((entry) => Padding(
-                    padding: const EdgeInsets.only(left: 8, bottom: 2),
-                    child: Text(
-                      '${entry.key}: ${entry.value}',
+                  ExpansionTile(
+                    title: Text(
+                      'Additional Details',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
                         color: AppColors.textSecondary,
                       ),
                     ),
-                  )),
+                    children: [
+                      ...meta.entries.where((e) => 
+                        !['value', 'threshold', 'average', 'change', 'range'].contains(e.key)
+                      ).map((entry) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${entry.key}: ',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                '${entry.value}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )),
+                    ],
+                  ),
                 ],
 
                 const SizedBox(height: 12),
@@ -349,7 +616,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      _formatTimestamp(timestamp),
+                      _formatTimestamp(timestampMs),
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
@@ -365,9 +632,9 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
     );
   }
 
-  String _formatTimestamp(int timestamp) {
-    if (timestamp == 0) return 'Unknown time';
-    final date = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
+  String _formatTimestamp(int timestampMs) {
+    if (timestampMs == 0) return 'Unknown time';
+    final date = DateTime.fromMillisecondsSinceEpoch(timestampMs);
     final now = DateTime.now();
     final difference = now.difference(date);
 
@@ -380,5 +647,37 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
     } else {
       return 'Just now';
     }
+  }
+
+  Widget _buildValueChip(String label, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withOpacity(0.3), width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$label: ',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

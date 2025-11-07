@@ -372,47 +372,79 @@ class MaintenanceService {
           final deviceAnalytics = Map<String, dynamic>.from(deviceData);
           final probableData = deviceAnalytics['probable'];
           
+          // GitHub Actions writes probable as a single object, not a map of failures
+          // Structure: { healthIndex, rulDays, riskLevel, predictions, confidence, lastAnalysis, ... }
           if (probableData != null && probableData is Map<dynamic, dynamic>) {
-            probableData.forEach((key, value) {
-              // Only process if value is a Map (failure data structure)
-              if (value is Map<dynamic, dynamic>) {
-                try {
-                  // Safe conversion - handle nested structures
-                  final failureData = Map<String, dynamic>.from(value.map((k, v) => MapEntry(k.toString(), v)));
-                  allFailures.add({
-                    'id': key.toString(),
-                    'deviceId': deviceId.toString(),
-                    ...failureData,
-                    'predictedAt': DateTime.fromMillisecondsSinceEpoch(
-                      failureData['predictedAt'] is int 
-                        ? failureData['predictedAt'] as int
-                        : failureData['predictedAt'] is double 
-                          ? (failureData['predictedAt'] as double).toInt()
-                          : 0
-                    ),
-                    'rulDays': failureData['rulDays'] is int 
-                      ? failureData['rulDays'] as int
-                      : failureData['rulDays'] is double 
-                        ? (failureData['rulDays'] as double).toInt()
-                        : 0,
-                    'confidence': failureData['confidence'] is double 
-                      ? failureData['confidence'] as double
-                      : failureData['confidence'] is int 
-                        ? (failureData['confidence'] as int).toDouble()
-                        : 0.0,
-                  });
-                } catch (e, stackTrace) {
-                  print('⚠️ DEBUG: Failed to parse probable failure for device $deviceId, key $key: $e');
-                  print('⚠️ DEBUG: Stack trace: $stackTrace');
-                  print('⚠️ DEBUG: Value type: ${value.runtimeType}, value: $value');
-                }
-              } else {
-                print('⚠️ DEBUG: Device $deviceId probable failure $key is not a Map (type: ${value.runtimeType}), skipping');
+            // Check if this is the new format (single object with direct fields)
+            final probableMap = Map<String, dynamic>.from(probableData);
+            
+            // If it has direct fields like healthIndex, rulDays, it's the new format
+            if (probableMap.containsKey('healthIndex') || probableMap.containsKey('rulDays')) {
+              // This is the new format - treat as a single failure prediction
+              try {
+                allFailures.add({
+                  'id': 'probable_${deviceId}',
+                  'deviceId': deviceId.toString(),
+                  'healthIndex': probableMap['healthIndex'] is int 
+                    ? (probableMap['healthIndex'] as int) / 100.0
+                    : probableMap['healthIndex'] is double 
+                      ? probableMap['healthIndex'] as double
+                      : 0.0,
+                  'rulDays': probableMap['rulDays'] is int 
+                    ? probableMap['rulDays'] as int
+                    : probableMap['rulDays'] is double 
+                      ? (probableMap['rulDays'] as double).toInt()
+                      : 0,
+                  'confidence': probableMap['confidence'] is double 
+                    ? probableMap['confidence'] as double
+                    : probableMap['confidence'] is int 
+                      ? (probableMap['confidence'] as int).toDouble()
+                      : 0.0,
+                  'riskLevel': probableMap['riskLevel'] as String? ?? 'unknown',
+                  'predictions': probableMap['predictions'] as List<dynamic>? ?? [],
+                  'lastAnalysis': probableMap['lastAnalysis'] is int 
+                    ? probableMap['lastAnalysis'] as int
+                    : probableMap['lastUpdate'] is int 
+                      ? probableMap['lastUpdate'] as int
+                      : 0,
+                });
+              } catch (e) {
+                // Silently skip - this service is for old format compatibility
               }
-            });
-          } else if (probableData != null && probableData is List) {
-            // Handle List structure if needed
-            print('⚠️ DEBUG: Device $deviceId probable data is a List, not supported yet');
+            } else {
+              // Old format - map of failures (for backward compatibility)
+              probableData.forEach((key, value) {
+                if (value is Map<dynamic, dynamic>) {
+                  try {
+                    final failureData = Map<String, dynamic>.from(value.map((k, v) => MapEntry(k.toString(), v)));
+                    allFailures.add({
+                      'id': key.toString(),
+                      'deviceId': deviceId.toString(),
+                      ...failureData,
+                      'predictedAt': DateTime.fromMillisecondsSinceEpoch(
+                        failureData['predictedAt'] is int 
+                          ? failureData['predictedAt'] as int
+                          : failureData['predictedAt'] is double 
+                            ? (failureData['predictedAt'] as double).toInt()
+                            : 0
+                      ),
+                      'rulDays': failureData['rulDays'] is int 
+                        ? failureData['rulDays'] as int
+                        : failureData['rulDays'] is double 
+                          ? (failureData['rulDays'] as double).toInt()
+                          : 0,
+                      'confidence': failureData['confidence'] is double 
+                        ? failureData['confidence'] as double
+                        : failureData['confidence'] is int 
+                          ? (failureData['confidence'] as int).toDouble()
+                          : 0.0,
+                    });
+                  } catch (e) {
+                    // Silently skip parsing errors
+                  }
+                }
+              });
+            }
           }
         });
         

@@ -379,12 +379,19 @@ class DeviceProvider with ChangeNotifier {
     final alertStateService = AlertStateService();
     final notificationService = RealNotificationService();
     
+    // Batch check viewed status for all alerts at once to reduce database calls
+    final alertIds = newAlerts.map((a) => a.id).toList();
+    final viewedStatusMap = await alertStateService.areAlertsViewed(alertIds);
+    
     // Find alerts that are truly new (not viewed before)
     for (AlertModel newAlert in newAlerts) {
-      final isViewed = await alertStateService.isAlertViewed(newAlert.id);
-      final isNewInCurrentSession = !_alerts.any((existingAlert) => existingAlert.id == newAlert.id);
+      // Skip if we already notified about this alert
+      if (_notifiedAlerts.contains(newAlert.id)) {
+        continue;
+      }
       
-      print('🔍 Alert ${newAlert.id}: isViewed=$isViewed, isNewInCurrentSession=$isNewInCurrentSession, severity=${newAlert.severity}');
+      final isViewed = viewedStatusMap[newAlert.id] ?? false;
+      final isNewInCurrentSession = !_alerts.any((existingAlert) => existingAlert.id == newAlert.id);
       
       // Only notify if alert is truly new AND not viewed before
       if (!isViewed && isNewInCurrentSession) {
@@ -399,10 +406,6 @@ class DeviceProvider with ChangeNotifier {
           body: '${newAlert.deviceName}: ${newAlert.message}',
           alertId: newAlert.id,
         );
-      } else if (isViewed) {
-        print('✅ Alert ${newAlert.id} already viewed - skipping notification');
-      } else if (!isNewInCurrentSession) {
-        print('📋 Alert ${newAlert.id} already present in current session - skipping notification');
       }
     }
   }

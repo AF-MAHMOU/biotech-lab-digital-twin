@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'dart:async';
 import '../../../core/constants/app_colors.dart';
-import '../../../services/predictive_analytics_service.dart';
 
 class ProbableFailuresScreen extends StatefulWidget {
   const ProbableFailuresScreen({super.key});
@@ -11,135 +10,178 @@ class ProbableFailuresScreen extends StatefulWidget {
   State<ProbableFailuresScreen> createState() => _ProbableFailuresScreenState();
 }
 
+/// Helper model for visual issue representation
+class _IssueVisual {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String system; // e.g. 'Temperature', 'Door', 'Vibration'
+  final bool animate;
+
+  _IssueVisual({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.system,
+    this.animate = false,
+  });
+}
+
 class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
-  final DatabaseReference _database = FirebaseDatabase.instance.ref();
-  Map<String, Map<String, dynamic>> _analyticsData = {};
-  Map<String, List<Map<String, dynamic>>> _timeseriesData = {};
   Map<String, Map<String, dynamic>> _devicePredictions = {};
-  bool _isLoading = false;
-  bool _hasRunDiagnostics = false;
+  Map<String, String> _deviceNames = {}; // Cache device names
+  bool _isLoading = true;
   
   // Stream subscriptions for proper cleanup
   StreamSubscription<DatabaseEvent>? _analyticsSubscription;
-  List<StreamSubscription<DatabaseEvent>> _timeseriesSubscriptions = [];
+  StreamSubscription<DatabaseEvent>? _devicesSubscription;
+  
+  // Debounce timer to prevent excessive rebuilds
+  Timer? _debounceTimer;
+  
+  // Cache for mapped issues to avoid recalculation
+  final Map<String, List<_IssueVisual>> _cachedIssues = {};
 
   @override
   void initState() {
     super.initState();
-    // Don't load data automatically - wait for user to click "Run Diagnostics"
-    // _loadAnalyticsData();
-    // _loadTimeseriesData();
+    // Automatically load data from database (GitHub Actions handles analysis)
+    _loadDeviceNames();
+    _loadProbableFailures();
+  }
+  
+  /// Load device names from devices collection (optimized - only once)
+  void _loadDeviceNames() {
+    final database = FirebaseDatabase.instance.ref();
+    // Use once() instead of onValue to avoid continuous updates
+    database.child('devices').once().then((snapshot) {
+      if (!mounted) return;
+      
+      final devicesData = snapshot.snapshot.value;
+      
+      if (devicesData == null || devicesData is! Map) {
+        return;
+      }
+      
+      final devices = devicesData as Map<dynamic, dynamic>;
+      final newDeviceNames = <String, String>{};
+      
+      // Process in microtask to avoid blocking
+      Future.microtask(() {
+        devices.forEach((deviceId, deviceData) {
+          if (deviceData is Map) {
+            final device = Map<String, dynamic>.from(deviceData);
+            final profile = device['profile'];
+            
+            String? name;
+            
+            // Try to get name from profile first
+            if (profile is Map) {
+              final profileData = Map<String, dynamic>.from(profile);
+              name = profileData['name'] as String? ?? profileData['model'] as String?;
+            }
+            
+            // Fallback to top-level device name if no profile name/model
+            name ??= device['name'] as String?;
+            name ??= 'Device $deviceId';
+            
+            newDeviceNames[deviceId.toString()] = name;
+          }
+        });
+        
+        if (mounted) {
+          setState(() {
+            _deviceNames = newDeviceNames;
+          });
+        }
+      });
+    }).catchError((error) {
+      print('⚠️ ProbableFailures: Error loading device names: $error');
+    });
   }
 
   @override
   void dispose() {
     _analyticsSubscription?.cancel();
-    for (final subscription in _timeseriesSubscriptions) {
-      subscription.cancel();
-    }
+    _devicesSubscription?.cancel();
+    _debounceTimer?.cancel();
     super.dispose();
   }
 
-  void _loadAnalyticsData() {
-    print('🔍 ProbableFailures: Starting analytics data load...');
+  /// Load probable failures data from database
+  /// GitHub Actions handles the analysis, we just read the results
+  /// Optimized with debouncing to prevent excessive rebuilds
+  void _loadProbableFailures() {
+    print('🔍 ProbableFailures: Loading data from database...');
     
-    // Listen to analytics data for all devices
-    _analyticsSubscription = _database.child('analytics').onValue.listen((event) {
-      print('📊 ProbableFailures: Analytics data received: ${event.snapshot.value}');
+    // 🚨 Cancel previous listener if any (prevents subscription stacking on refresh)
+    _analyticsSubscription?.cancel();
+    _debounceTimer?.cancel();
+    
+    final database = FirebaseDatabase.instance.ref();
+    _analyticsSubscription = database.child('analytics').onValue.listen((event) {
+      if (!mounted) return;
       
-      if (event.snapshot.value != null && mounted) {
-        final data = event.snapshot.value as Map<dynamic, dynamic>;
-        setState(() {
-          _analyticsData.clear();
-          data.forEach((key, value) {
-            if (value is Map) {
-              _analyticsData[key.toString()] = Map<String, dynamic>.from(value);
+      // Cancel previous debounce timer
+      _debounceTimer?.cancel();
+      
+      // Debounce updates to prevent excessive rebuilds (300ms)
+      _debounceTimer = Timer(const Duration(milliseconds: 300), () {
+        if (!mounted) return;
+        
+        final analyticsData = event.snapshot.value;
+        
+        // Guard against non-Map analytics snapshot
+        if (analyticsData == null || analyticsData is! Map) {
+          if (mounted) {
+            setState(() {
+              _devicePredictions.clear();
+              _isLoading = false;
+            });
+          }
+          return;
+        }
+        
+        final data = analyticsData as Map<dynamic, dynamic>;
+        
+        // Process data in microtask to avoid blocking main thread
+        Future.microtask(() {
+          if (!mounted) return;
+          
+          final newPredictions = <String, Map<String, dynamic>>{};
+          
+          // Read probable data for each device
+          data.forEach((deviceId, deviceAnalytics) {
+            if (deviceAnalytics is Map) {
+              final deviceData = Map<String, dynamic>.from(deviceAnalytics);
+              final probableData = deviceData['probable'];
+              
+              // probable is a single object, not a map of failures
+              if (probableData != null && probableData is Map) {
+                final probable = Map<String, dynamic>.from(probableData);
+                newPredictions[deviceId.toString()] = {
+                  'deviceId': deviceId.toString(),
+                  ...probable,
+                };
+              }
             }
           });
-          print('📈 ProbableFailures: Loaded ${_analyticsData.length} analytics entries');
-          _analyzePredictions();
-        });
-      } else {
-        print('⚠️ ProbableFailures: No analytics data found');
-      }
-    });
-  }
-
-
-  void _loadTimeseriesData() {
-    print('🔍 ProbableFailures: Starting timeseries data load...');
-    
-    // Listen to timeseries data for your actual devices
-    final actualDeviceIds = ['20220000007549', '20220000001994'];
-    
-    for (final deviceId in actualDeviceIds) {
-      final subscription = _database.child('timeseries').child(deviceId).onValue.listen((event) {
-        print('📊 ProbableFailures: Timeseries data for $deviceId: ${event.snapshot.value != null ? 'Found' : 'Not found'}');
-        
-        if (event.snapshot.value != null && mounted) {
-          final data = event.snapshot.value as Map<dynamic, dynamic>;
-          setState(() {
-            _timeseriesData[deviceId] = [];
-            
-            // Flatten timeseries data - handle both structures
-            data.forEach((date, dateData) {
-              if (dateData is Map) {
-                dateData.forEach((hour, hourData) {
-                  if (hourData is Map) {
-                    hourData.forEach((minute, minuteData) {
-                      if (minuteData is Map) {
-                        // Check if it's a direct sample or has samples array
-                        if (minuteData['samples'] != null) {
-                          // Structure with samples array
-                          final samples = minuteData['samples'] as List<dynamic>?;
-                          if (samples != null) {
-                            for (final sample in samples) {
-                              if (sample is Map) {
-                                _timeseriesData[deviceId]!.add(Map<String, dynamic>.from(sample));
-                              }
-                            }
-                          }
-                        } else if (minuteData['timestamp'] != null) {
-                          // Direct sample structure (from your simulator)
-                          _timeseriesData[deviceId]!.add(Map<String, dynamic>.from(minuteData));
-                        }
-                      }
-                    });
-                  }
-                });
-              }
+          
+          if (mounted) {
+            setState(() {
+              _devicePredictions = newPredictions;
+              _isLoading = false;
             });
-            
-            print('📊 ProbableFailures: Loaded ${_timeseriesData[deviceId]?.length ?? 0} timeseries samples for $deviceId');
-            _analyzePredictions();
-          });
-        } else {
-          print('⚠️ ProbableFailures: No timeseries data for $deviceId');
-        }
+          }
+        });
       });
-      _timeseriesSubscriptions.add(subscription);
-    }
-    
-  }
-
-  void _analyzePredictions() {
-    final actualDeviceIds = ['20220000007549', '20220000001994'];
-    
-    for (final deviceId in actualDeviceIds) {
-      final timeseries = _timeseriesData[deviceId] ?? [];
-      final analytics = _analyticsData[deviceId];
-      
-      print('🔍 Analyzing $deviceId: ${timeseries.length} samples');
-      
-      if (timeseries.isNotEmpty) {
-        final prediction = PredictiveAnalyticsService.analyzeDeviceHealth(deviceId, timeseries, _analyticsData);
-        _devicePredictions[deviceId] = prediction;
-        print('📈 Prediction for $deviceId: Health=${prediction['healthIndex']}, RUL=${prediction['rulDays']}, Predictions=${prediction['predictions']}');
+    }, onError: (error) {
+      print('❌ ProbableFailures: Error loading data: $error');
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
       }
-    }
-    
-    setState(() {
-      _isLoading = false;
     });
   }
 
@@ -149,95 +191,310 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     if (healthIndex >= 0.6) return Colors.orange;
     return Colors.red;
   }
+  
+  /// Map prediction texts to visual issues
+  List<_IssueVisual> _mapPredictionsToIssues(List<String> predictions) {
+    final issues = <_IssueVisual>[];
 
-  Map<String, dynamic> _getRealDeviceData(String deviceId) {
-    // Get the latest analytics data for this device
-    final analytics = _analyticsData[deviceId];
-    final timeseries = _timeseriesData[deviceId] ?? [];
-    
-    // Get the most recent data point
-    Map<String, dynamic> latestData = {};
-    if (timeseries.isNotEmpty) {
-      latestData = timeseries.last;
-    }
-    
-    // Extract real device data
-    // Support both doorStatus (string) and legacy door (integer) formats
-    final deviceData = {
-      'liveData': {
-        'temperatureC': latestData['temperatureC'] ?? (deviceId == '20220000007549' ? -76.7 : 37.0),
-        'temperatureF': latestData['temperatureF'],
-        'humidity': latestData['humidity'],
-        'co2Percent': latestData['co2Percent'],
-        'o2Percent': latestData['o2Percent'],
-        // Use doorStatus if available (string format), otherwise fall back to door (integer)
-        if (latestData['doorStatus'] != null)
-          'doorStatus': latestData['doorStatus']
-        else if (latestData['door'] != null)
-          'door': latestData['door'],
-        'status': latestData['status'] ?? 'online',
-        'timestamp': latestData['timestamp'] ?? DateTime.now().millisecondsSinceEpoch,
-        'battery': latestData['battery'],
-        'pressure': latestData['pressure'],
-      },
-      'analytics': analytics,
-      'timeseries': timeseries,
-    };
-    
-    print('🔍 Device data for $deviceId:');
-    print('   LiveData: ${deviceData['liveData']}');
-    print('   Analytics: ${analytics != null ? 'Available' : 'None'}');
-    print('   Timeseries samples: ${timeseries.length}');
-    
-    // Debug the data types
-    final liveData = deviceData['liveData'] as Map<String, dynamic>;
-    liveData.forEach((key, value) {
-      print('   $key: ${value.runtimeType} = $value');
-    });
-    
-    return deviceData;
-  }
+    for (final p in predictions) {
+      final text = p.toLowerCase();
 
-  void _testDoorStatusToggle() async {
-    print('🚪 Testing door status toggle...');
-    
-    try {
-      // Toggle door status for testing
-      for (final deviceId in _devicePredictions.keys) {
-        final timeseries = _timeseriesData[deviceId] ?? [];
-        if (timeseries.isNotEmpty) {
-          // Get the latest data point
-          final latestData = timeseries.last;
-          // Toggle doorStatus: "open" <-> "closed"
-          final currentStatus = latestData['doorStatus']?.toString().toLowerCase() ?? 
-                               ((latestData['door'] ?? 0) == 1 ? 'closed' : 'open');
-          final newDoorStatus = currentStatus == 'open' ? 'closed' : 'open';
-          
-          // Update Firebase database with doorStatus (string format)
-          await _database.child('devices').child(deviceId).child('liveData').child('doorStatus').set(newDoorStatus);
-          
-          // Update timestamp
-          await _database.child('devices').child(deviceId).child('liveData').child('timestamp').set(DateTime.now().millisecondsSinceEpoch);
-          
-          // Update local state
-          timeseries[timeseries.length - 1] = {
-            ...latestData,
-            'door': newDoorStatus,
-            'timestamp': DateTime.now().millisecondsSinceEpoch,
-          };
-          
-          print('🚪 Toggled door status for $deviceId: ${newDoorStatus == 1 ? 'OPEN' : 'CLOSED'}');
-          print('✅ Updated Firebase database: /devices/$deviceId/liveData/door = $newDoorStatus');
-          print('✅ Updated Firebase database: /devices/$deviceId/liveData/timestamp = ${DateTime.now().millisecondsSinceEpoch}');
-        }
+      if (text.contains('temperature')) {
+        issues.add(_IssueVisual(
+          icon: Icons.device_thermostat,
+          color: Colors.red,
+          label: p,
+          system: 'Temperature',
+          animate: true,
+        ));
+      } else if (text.contains('door')) {
+        issues.add(_IssueVisual(
+          icon: Icons.door_front_door,
+          color: Colors.orange,
+          label: p,
+          system: 'Door',
+          animate: true,
+        ));
+      } else if (text.contains('vibration')) {
+        issues.add(_IssueVisual(
+          icon: Icons.vibration,
+          color: Colors.orange,
+          label: p,
+          system: 'Vibration',
+          animate: true,
+        ));
+      } else if (text.contains('humidity')) {
+        issues.add(_IssueVisual(
+          icon: Icons.water_drop,
+          color: Colors.orange,
+          label: p,
+          system: 'Humidity',
+          animate: true,
+        ));
+      } else if (text.contains('co₂') || text.contains('co2')) {
+        issues.add(_IssueVisual(
+          icon: Icons.bubble_chart,
+          color: Colors.orange,
+          label: p,
+          system: 'CO₂',
+          animate: true,
+        ));
+      } else if (text.contains('o₂') || text.contains('o2')) {
+        issues.add(_IssueVisual(
+          icon: Icons.air,
+          color: Colors.orange,
+          label: p,
+          system: 'O₂',
+          animate: true,
+        ));
+      } else if (text.contains('data') || text.contains('telemetry') || text.contains('missing')) {
+        issues.add(_IssueVisual(
+          icon: Icons.cloud_off,
+          color: Colors.red,
+          label: p,
+          system: 'Telemetry',
+          animate: true,
+        ));
+      } else if (text.contains('voltage') || text.contains('power')) {
+        issues.add(_IssueVisual(
+          icon: Icons.power,
+          color: Colors.orange,
+          label: p,
+          system: 'Power',
+          animate: true,
+        ));
+      } else if (text.contains('recovery') || text.contains('performance')) {
+        issues.add(_IssueVisual(
+          icon: Icons.speed,
+          color: Colors.orange,
+          label: p,
+          system: 'Performance',
+          animate: true,
+        ));
+      } else if (text.contains('sensor') && (text.contains('stuck') || text.contains('aging'))) {
+        issues.add(_IssueVisual(
+          icon: Icons.sensors_off,
+          color: Colors.red,
+          label: p,
+          system: 'Sensor',
+          animate: true,
+        ));
+      } else if (text.contains('all systems normal') || text.contains('normal')) {
+        issues.add(_IssueVisual(
+          icon: Icons.check_circle,
+          color: Colors.green,
+          label: p,
+          system: 'Status',
+          animate: false,
+        ));
+      } else {
+        // Fallback generic issue
+        issues.add(_IssueVisual(
+          icon: Icons.warning,
+          color: Colors.red,
+          label: p,
+          system: 'Other',
+          animate: false,
+        ));
       }
-      
-      // Trigger rebuild
-      setState(() {});
-      
-    } catch (e) {
-      print('❌ Error updating door status: $e');
     }
+
+    return issues;
+  }
+  
+  /// Build maintenance recommendation card
+  Widget _buildMaintenanceRecommendation(String riskLevel, double healthIndex, int rulDays, List<String> predictions) {
+    final isCritical = riskLevel.toLowerCase() == 'critical';
+    final isHigh = riskLevel.toLowerCase() == 'high';
+    
+    // Extract main reasons from predictions
+    final criticalIssues = predictions.where((p) => 
+      p.toLowerCase().contains('critical') || 
+      p.toLowerCase().contains('immediate') ||
+      p.toLowerCase().contains('urgent')
+    ).toList();
+    
+    final warningIssues = predictions.where((p) => 
+      p.toLowerCase().contains('warning') || 
+      p.toLowerCase().contains('degrading') ||
+      p.toLowerCase().contains('instability')
+    ).toList();
+    
+    String recommendation;
+    String urgency;
+    Color urgencyColor;
+    
+    if (isCritical || criticalIssues.isNotEmpty) {
+      recommendation = 'Immediate maintenance required';
+      urgency = 'Urgent';
+      urgencyColor = Colors.red.shade800;
+    } else if (isHigh || rulDays < 60) {
+      recommendation = 'Schedule maintenance within ${rulDays} days';
+      urgency = 'High Priority';
+      urgencyColor = Colors.orange.shade700;
+    } else {
+      recommendation = 'Maintenance recommended within ${rulDays} days';
+      urgency = 'Medium Priority';
+      urgencyColor = Colors.orange;
+    }
+    
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: urgencyColor.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: urgencyColor.withOpacity(0.4), width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.build_circle,
+                color: urgencyColor,
+                size: 24,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Maintenance Recommendation',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: urgencyColor,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      recommendation,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: urgencyColor.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  urgency,
+                  style: TextStyle(
+                    color: urgencyColor,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (criticalIssues.isNotEmpty || warningIssues.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Reasons:',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...criticalIssues.take(3).map((issue) => Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.error, color: Colors.red, size: 16),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      issue,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )),
+            ...warningIssues.take(2).map((issue) => Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.warning, color: Colors.orange, size: 16),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      issue,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )),
+          ],
+        ],
+      ),
+    );
+  }
+  
+  /// Build visual issue chips (with caching for performance)
+  Widget _buildIssueVisuals(List<String> predictions) {
+    // Create cache key from predictions
+    final cacheKey = predictions.join('|');
+    
+    // Use cached issues if available
+    List<_IssueVisual> issues;
+    if (_cachedIssues.containsKey(cacheKey)) {
+      issues = _cachedIssues[cacheKey]!;
+    } else {
+      issues = _mapPredictionsToIssues(predictions);
+      _cachedIssues[cacheKey] = issues;
+      // Limit cache size to prevent memory issues
+      if (_cachedIssues.length > 50) {
+        _cachedIssues.remove(_cachedIssues.keys.first);
+      }
+    }
+
+    if (issues.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Detected Issues',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: issues.map((issue) {
+            return _IssueChip(issue: issue);
+          }).toList(),
+        ),
+      ],
+    );
   }
 
   String _getHealthStatus(double healthIndex) {
@@ -287,325 +544,32 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
-          // Debug button to test door status changes
-          IconButton(
-            onPressed: () {
-              _testDoorStatusToggle();
-            },
-            icon: const Icon(Icons.door_front_door),
-            tooltip: 'Test Door Status',
-          ),
           IconButton(
             icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh',
             onPressed: () {
               setState(() {
                 _isLoading = true;
               });
-              _loadAnalyticsData();
+              _loadProbableFailures();
             },
           ),
         ],
       ),
-      body: !_hasRunDiagnostics
-          ? _buildRunDiagnosticsPrompt()
-          : _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : _devicePredictions.isEmpty
-                  ? _buildEmptyState()
-                  : Column(
-                      children: [
-                        Expanded(
-                          child: _buildPredictionsList(),
-                        ),
-                      ],
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _devicePredictions.isEmpty
+              ? _buildEmptyState()
+              : Column(
+                  children: [
+                    Expanded(
+                      child: _buildPredictionsList(),
                     ),
-    );
-  }
-  
-  Widget _buildRunDiagnosticsPrompt() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Icon
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  colors: [
-                    AppColors.primary.withOpacity(0.3),
-                    AppColors.primary.withOpacity(0.1),
-                    Colors.transparent,
                   ],
                 ),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: AppColors.primary.withOpacity(0.5),
-                  width: 2,
-                ),
-              ),
-              child: Icon(
-                Icons.dashboard,
-                size: 80,
-                color: AppColors.primary,
-              ),
-            ),
-            const SizedBox(height: 32),
-            
-            // Title
-            ShaderMask(
-              shaderCallback: (bounds) => LinearGradient(
-                colors: [AppColors.primary, Colors.blue.shade300],
-              ).createShader(bounds),
-              child: Text(
-                'PROBABLE FAILURES ANALYSIS',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                  letterSpacing: 2,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const SizedBox(height: 16),
-            
-            // Subtitle
-            Text(
-              'Run predictive diagnostics to detect potential device failures',
-              style: TextStyle(
-                fontSize: 16,
-                color: AppColors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 40),
-            
-            // Run Diagnostics Button
-            Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [AppColors.primary, Colors.purple.shade600],
-                ),
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withOpacity(0.4),
-                    blurRadius: 20,
-                    spreadRadius: 2,
-                  ),
-                ],
-              ),
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  _showMemoryWarningDialog();
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.transparent,
-                  shadowColor: Colors.transparent,
-                  padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                icon: const Icon(Icons.analytics, color: Colors.white, size: 28),
-                label: const Text(
-                  'Run Diagnostics',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            
-            // Info card
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: AppColors.primary.withOpacity(0.3),
-                ),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.info_outline, color: AppColors.primary, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        'What this analyzes:',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _buildInfoItem('📊 Health Index calculation'),
-                  _buildInfoItem('⏱️ Remaining Useful Life (RUL)'),
-                  _buildInfoItem('⚠️ Potential failure detection'),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
   
-  Widget _buildInfoItem(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        children: [
-          Icon(Icons.check_circle, color: AppColors.success, size: 16),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                fontSize: 14,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-  
-  void _showMemoryWarningDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Colors.orange.shade400, Colors.red.shade400],
-                ),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.warning, color: Colors.white, size: 24),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Text(
-                'Memory Warning',
-                style: TextStyle(fontSize: 18),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Running diagnostics will load and analyze large amounts of timeseries data.',
-              style: TextStyle(
-                fontSize: 14,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange.shade300),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.memory, color: Colors.orange.shade700, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Estimated memory usage: ~5-15 MB',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.orange.shade700,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Make sure you have sufficient device memory before proceeding.',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: AppColors.textSecondary),
-            ),
-          ),
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.primary, Colors.purple.shade600],
-              ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context);
-                _startDiagnostics();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                shadowColor: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'Proceed',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-  
-  void _startDiagnostics() {
-    setState(() {
-      _isLoading = true;
-      _hasRunDiagnostics = true;
-    });
-    
-    _loadAnalyticsData();
-    _loadTimeseriesData();
-  }
 
   Widget _buildEmptyState() {
     return Container(
@@ -666,7 +630,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           
           // Subtitle
           Text(
-            'ULT FREEZER & CO₂ INCUBATOR ANALYSIS',
+            'PREDICTIVE MAINTENANCE ANALYSIS',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w300,
@@ -745,7 +709,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Predictive analysis will appear here once your ULT Freezer and CO₂ Incubator start sending data.',
+                  'Predictive maintenance analysis runs automatically via GitHub Actions (weekly).',
                   style: TextStyle(
                     fontSize: 14,
                     color: AppColors.textSecondary,
@@ -754,7 +718,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Temperature, door status, and sensor readings will be analyzed for potential failures.',
+                  'Results will appear here once analysis is complete. Check back after the next scheduled run.',
                   style: TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary.withOpacity(0.7),
@@ -819,6 +783,12 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     return ListView.builder(
       padding: const EdgeInsets.all(16),
       itemCount: _devicePredictions.length,
+      // Add cacheExtent for better scrolling performance
+      cacheExtent: 500,
+      // Use addAutomaticKeepAlives to preserve state during scrolling
+      addAutomaticKeepAlives: true,
+      // Use addRepaintBoundaries to isolate expensive widgets
+      addRepaintBoundaries: true,
       itemBuilder: (context, index) {
         final deviceId = _devicePredictions.keys.elementAt(index);
         final prediction = _devicePredictions[deviceId]!;
@@ -830,29 +800,29 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
         final riskLevel = prediction['riskLevel'] as String? ?? 'unknown';
         final lastAnalysis = (prediction['lastAnalysis'] as num?)?.toInt() ?? 0;
 
-        return Card(
-          margin: const EdgeInsets.only(bottom: 16),
-          elevation: 2,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+        // Wrap in RepaintBoundary to isolate expensive rebuilds
+        return RepaintBoundary(
+          child: Card(
+            margin: const EdgeInsets.only(bottom: 16),
+            elevation: 2,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                 // Device Header
                 Row(
                   children: [
                     Icon(
-                      deviceId == '20220000007549' ? Icons.ac_unit : Icons.science,
+                      Icons.devices,
                       color: AppColors.primary,
                       size: 24,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        deviceId == '20220000007549' 
-                            ? 'Ultra-Low Temperature Freezer' 
-                            : 'CO₂ Incubator',
+                        _deviceNames[deviceId] ?? 'Device $deviceId',
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -950,55 +920,31 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                   const SizedBox(height: 16),
                 ],
 
-                // Predictions
+                // Maintenance Recommendation Section (shows why maintenance is needed)
+                if (riskLevel.toLowerCase() != 'unknown' && riskLevel.toLowerCase() != 'low') ...[
+                  _buildMaintenanceRecommendation(riskLevel, healthIndex, rulDays, predictions),
+                  const SizedBox(height: 16),
+                ],
+
+                // Predictions - Visual issue chips (shows all detected issues)
                 if (predictions.isNotEmpty) ...[
-                  Text(
-                    'Detected Issues:',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  ...predictions.map((prediction) => Container(
-                    margin: const EdgeInsets.only(bottom: 4),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.red.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: Colors.red.withOpacity(0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.warning, color: Colors.red, size: 16),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            prediction,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )),
+                  _buildIssueVisuals(predictions),
                   const SizedBox(height: 16),
                 ],
 
                 // Last Analysis
-                Text(
-                  'Analysis based on last 24h data: ${_formatTimestamp(lastAnalysis)}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
+                if (lastAnalysis > 0)
+                  Text(
+                    'Last analysis: ${_formatTimestamp(lastAnalysis)}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
+        ),
         );
       },
     );
@@ -1053,7 +999,129 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
 
   String _formatTimestamp(int timestamp) {
     if (timestamp == 0) return 'Never';
-    final date = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
-    return '${date.day}/${date.month}/${date.year} ${date.hour}:${date.minute.toString().padLeft(2, '0')}';
+    // Handle both seconds and milliseconds
+    final ts = timestamp < 1000000000000 ? timestamp * 1000 : timestamp;
+    final date = DateTime.fromMillisecondsSinceEpoch(ts);
+    final now = DateTime.now();
+    final difference = now.difference(date);
+    
+    if (difference.inDays > 0) {
+      return '${difference.inDays} day${difference.inDays == 1 ? '' : 's'} ago';
+    } else if (difference.inHours > 0) {
+      return '${difference.inHours} hour${difference.inHours == 1 ? '' : 's'} ago';
+    } else if (difference.inMinutes > 0) {
+      return '${difference.inMinutes} minute${difference.inMinutes == 1 ? '' : 's'} ago';
+    } else {
+      return 'Just now';
+    }
+  }
+}
+
+/// Visual issue chip with subtle animation
+class _IssueChip extends StatefulWidget {
+  final _IssueVisual issue;
+
+  const _IssueChip({required this.issue});
+
+  @override
+  State<_IssueChip> createState() => _IssueChipState();
+}
+
+class _IssueChipState extends State<_IssueChip>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+
+    _scale = Tween<double>(begin: 1.0, end: 1.06).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+
+    if (widget.issue.animate) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _IssueChip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.issue.animate && !_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    } else if (!widget.issue.animate && _controller.isAnimating) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final issue = widget.issue;
+
+    final bgColor = issue.color.withOpacity(0.08);
+    final borderColor = issue.color.withOpacity(0.3);
+
+    return ScaleTransition(
+      scale: _scale,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 260),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: borderColor, width: 1),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              issue.icon,
+              size: 20,
+              color: issue.color,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    issue.system,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: issue.color,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    issue.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textPrimary,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

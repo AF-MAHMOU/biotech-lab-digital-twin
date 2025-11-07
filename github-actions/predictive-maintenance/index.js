@@ -121,13 +121,15 @@ async function analyzeDevice(deviceId, deviceData) {
     if (timeseries.length === 0 && alerts.length === 0) {
       console.log(`   ⚠️ No data available for analysis`);
       // Write default analytics (no data)
+      // Note: This is a "soft unknown" - no data at all, so we default to neutral values
+      // Compare with analyzeProbableFailures which uses strict validation (HI=0.0, RUL=0, confidence=0.0)
       await writeAnalytics(deviceId, [], {
         healthIndex: 0.5,
         rulDays: 180,
         confidence: 0.2,
         riskLevel: 'unknown',
         predictions: ['Not enough data for analysis'],
-        lastUpdate: Date.now(),
+        lastAnalysis: Date.now(),
         modelVer: { anomaly: 'v2.0', rul: 'v2.0' },
         hiHistory: {},
         degradationRate: 0,
@@ -137,7 +139,18 @@ async function analyzeDevice(deviceId, deviceData) {
     
     // Run analysis
     const abnormalEvents = analyzeAbnormalBehavior(deviceId, deviceType, deviceConfig, timeseries, alerts);
-    const probableData = analyzeProbableFailures(deviceId, deviceType, deviceConfig, timeseries, alerts);
+    
+    // Get previous analytics to calculate degradation rate
+    let previousAnalytics = null;
+    try {
+      const analyticsRef = db.ref(`analytics/${deviceId}/probable`);
+      const analyticsSnapshot = await analyticsRef.once('value');
+      previousAnalytics = analyticsSnapshot.val();
+    } catch (error) {
+      // No previous data - that's fine for first run
+    }
+    
+    const probableData = analyzeProbableFailures(deviceId, deviceType, deviceConfig, timeseries, alerts, abnormalEvents, previousAnalytics);
     
     console.log(`   Abnormal events: ${abnormalEvents.length}`);
     console.log(`   Health index: ${probableData.healthIndex.toFixed(2)}`);
@@ -169,39 +182,53 @@ async function collectTimeseriesData(deviceId, days) {
     
     // Flatten timeseries structure: /timeseries/{deviceId}/{date}/{hour}/{minute}
     // Or: /timeseries/{deviceId}/{date}/{minuteKey}
+    // Helper function to process a sample or bucket
+    const processSampleOrBucket = (sampleData) => {
+      if (!sampleData || typeof sampleData !== 'object') return;
+      
+      if (sampleData.timestamp) {
+        // Direct sample
+        const ts = normalizeTimestamp(sampleData.timestamp);
+        if (ts >= cutoffTime) {
+          allSamples.push({ ...sampleData, timestamp: ts });
+        }
+      } else if (sampleData.samples && Array.isArray(sampleData.samples)) {
+        // Samples array
+        sampleData.samples.forEach(sample => {
+          if (sample && sample.timestamp) {
+            const ts = normalizeTimestamp(sample.timestamp);
+            if (ts >= cutoffTime) {
+              allSamples.push({ ...sample, timestamp: ts });
+            }
+          }
+        });
+      }
+    };
+    
     Object.keys(data).forEach(date => {
       const dateData = data[date];
       if (!dateData || typeof dateData !== 'object') return;
       
-      Object.keys(dateData).forEach(hourOrMinute => {
-        const hourData = dateData[hourOrMinute];
-        if (!hourData || typeof hourData !== 'object') return;
+      Object.keys(dateData).forEach(levelKey => {
+        const levelData = dateData[levelKey];
+        if (!levelData || typeof levelData !== 'object') return;
         
-        // Check if this is a nested structure (hour -> minute) or direct samples
-        Object.keys(hourData).forEach(minuteOrSample => {
-          const sampleData = hourData[minuteOrSample];
-          
-          if (sampleData && typeof sampleData === 'object') {
-            // Check if it's a direct sample or has a samples array
-            if (sampleData.timestamp) {
-              // Direct sample
-              const ts = normalizeTimestamp(sampleData.timestamp);
-              if (ts >= cutoffTime) {
-                allSamples.push({ ...sampleData, timestamp: ts });
-              }
-            } else if (sampleData.samples && Array.isArray(sampleData.samples)) {
-              // Samples array
-              sampleData.samples.forEach(sample => {
-                if (sample && sample.timestamp) {
-                  const ts = normalizeTimestamp(sample.timestamp);
-                  if (ts >= cutoffTime) {
-                    allSamples.push({ ...sample, timestamp: ts });
-                  }
-                }
-              });
-            }
-          }
-        });
+        // Check if this is nested (hour -> minute -> sample) or direct (minuteKey -> sample)
+        const firstChildKey = Object.keys(levelData)[0];
+        const maybeFirstChild = firstChildKey ? levelData[firstChildKey] : null;
+        const isNested = maybeFirstChild && typeof maybeFirstChild === 'object' && 
+                        (maybeFirstChild.timestamp || maybeFirstChild.samples);
+        
+        if (isNested) {
+          // Case 1: Nested structure (hour -> minute -> sample)
+          Object.keys(levelData).forEach(innerKey => {
+            const sampleOrBucket = levelData[innerKey];
+            processSampleOrBucket(sampleOrBucket);
+          });
+        } else {
+          // Case 2: levelData itself is a sample/bucket (date -> minuteKey -> sample)
+          processSampleOrBucket(levelData);
+        }
       });
     });
     
@@ -298,6 +325,16 @@ function analyzeAbnormalBehavior(deviceId, deviceType, deviceConfig, timeseries,
 }
 
 /**
+ * Extract temperature value from a sample, handling nested objects and validating numbers
+ */
+function extractTemp(sample) {
+  const raw = typeof sample.temperatureC === 'object' && sample.temperatureC
+    ? sample.temperatureC.air
+    : sample.temperatureC;
+  return typeof raw === 'number' && !Number.isNaN(raw) ? raw : null;
+}
+
+/**
  * Analyze temperature anomalies
  */
 function analyzeTemperatureAnomalies(deviceId, deviceType, deviceConfig, timeseries) {
@@ -307,15 +344,8 @@ function analyzeTemperatureAnomalies(deviceId, deviceType, deviceConfig, timeser
   if (!deviceConfig.sensors.includes('temperature')) return events;
   
   const temps = timeseries
-    .map(s => {
-      // Handle both direct temp and nested temp.air
-      const temp = s.temperatureC;
-      if (typeof temp === 'object' && temp !== null && temp.air !== undefined) {
-        return temp.air;
-      }
-      return typeof temp === 'number' ? temp : null;
-    })
-    .filter(t => t !== null);
+    .map(s => extractTemp(s))
+    .filter(t => t != null); // filters out both null and undefined
   
   if (temps.length === 0) return events;
   
@@ -372,21 +402,19 @@ function analyzeTemperatureAnomalies(deviceId, deviceType, deviceConfig, timeser
   
   // Check for rapid temperature changes
   for (let i = 1; i < timeseries.length; i++) {
-    const prev = timeseries[i - 1];
-    const curr = timeseries[i];
-    const prevTemp = typeof prev.temperatureC === 'object' ? prev.temperatureC?.air : prev.temperatureC;
-    const currTemp = typeof curr.temperatureC === 'object' ? curr.temperatureC?.air : curr.temperatureC;
+    const prevTemp = extractTemp(timeseries[i - 1]);
+    const currTemp = extractTemp(timeseries[i]);
     
-    if (prevTemp !== null && currTemp !== null) {
+    if (prevTemp != null && currTemp != null) {
       const change = Math.abs(currTemp - prevTemp);
-      const timeDiff = (curr.timestamp - prev.timestamp) / (1000 * 60); // minutes
+      const timeDiff = (timeseries[i].timestamp - timeseries[i - 1].timestamp) / (1000 * 60); // minutes
       
       if (timeDiff <= 5 && change > 2) {
         events.push({
           type: 'temperature_rapid_change',
           severity: 'warning',
           message: `Rapid temperature change: ${change.toFixed(1)}°C in ${timeDiff.toFixed(1)} minutes`,
-          timestamp: curr.timestamp,
+          timestamp: timeseries[i].timestamp,
           meta: {
             change: change,
             timeDiff: timeDiff,
@@ -499,7 +527,12 @@ function analyzeSensorAnomalies(deviceId, deviceType, deviceConfig, timeseries) 
   
   // Humidity (incubator)
   if (deviceConfig.sensors.includes('humidity')) {
-    const humidities = timeseries.map(s => s.humidity).filter(h => h !== null && h !== undefined);
+    const humidities = timeseries
+      .map(s => {
+        const raw = s.humidity;
+        return typeof raw === 'number' && !Number.isNaN(raw) ? raw : null;
+      })
+      .filter(h => h != null);
     if (humidities.length > 0) {
       const minHumidity = Math.min(...humidities);
       if (thresholds.humidityLow !== undefined && minHumidity < thresholds.humidityLow) {
@@ -520,7 +553,12 @@ function analyzeSensorAnomalies(deviceId, deviceType, deviceConfig, timeseries) 
   
   // CO2 (incubator)
   if (deviceConfig.sensors.includes('co2')) {
-    const co2s = timeseries.map(s => s.co2Percent || s.co2).filter(c => c !== null && c !== undefined);
+    const co2s = timeseries
+      .map(s => {
+        const raw = s.co2Percent ?? s.co2; // Use ?? so 0 values are treated as valid
+        return typeof raw === 'number' && !Number.isNaN(raw) ? raw : null;
+      })
+      .filter(c => c != null);
     if (co2s.length > 0) {
       const maxCO2 = Math.max(...co2s);
       const minCO2 = Math.min(...co2s);
@@ -553,9 +591,14 @@ function analyzeSensorAnomalies(deviceId, deviceType, deviceConfig, timeseries) 
     }
   }
   
-  // Vibration (centrifuge)
+  // Vibration (centrifuge) - check both vibration and vibRms field names
   if (deviceConfig.sensors.includes('vibration')) {
-    const vibrations = timeseries.map(s => s.vibration).filter(v => v !== null && v !== undefined);
+    const vibrations = timeseries
+      .map(s => {
+        const raw = (typeof s.vibration === 'number' ? s.vibration : s.vibRms);
+        return typeof raw === 'number' && !Number.isNaN(raw) ? raw : null;
+      })
+      .filter(v => v != null);
     if (vibrations.length > 0) {
       const maxVibration = Math.max(...vibrations);
       if (thresholds.vibrationHigh !== undefined && maxVibration > thresholds.vibrationHigh) {
@@ -588,7 +631,12 @@ function analyzeSensorAnomalies(deviceId, deviceType, deviceConfig, timeseries) 
   
   // Voltage (microscope)
   if (deviceConfig.sensors.includes('voltage')) {
-    const voltages = timeseries.map(s => s.voltage).filter(v => v !== null && v !== undefined);
+    const voltages = timeseries
+      .map(s => {
+        const raw = s.voltage;
+        return typeof raw === 'number' && !Number.isNaN(raw) ? raw : null;
+      })
+      .filter(v => v != null);
     if (voltages.length > 0) {
       const minVoltage = Math.min(...voltages);
       const maxVoltage = Math.max(...voltages);
@@ -637,9 +685,9 @@ function analyzeCrossFeatureAnomalies(deviceId, deviceType, deviceConfig, timese
     for (let i = 0; i < timeseries.length; i++) {
       const sample = timeseries[i];
       const doorStatus = sample.doorStatus || (sample.door === 1 ? 'closed' : sample.door === 0 ? 'open' : null);
-      const temp = typeof sample.temperatureC === 'object' ? sample.temperatureC?.air : sample.temperatureC;
+      const temp = extractTemp(sample);
       
-      if (doorStatus === 'open' && temp !== null) {
+      if (doorStatus === 'open' && temp != null) {
         const thresholds = deviceConfig.thresholds || {};
         const normalRange = deviceConfig.normalTempRange || deviceConfig.temperatureRange;
         
@@ -668,21 +716,28 @@ function analyzeCrossFeatureAnomalies(deviceId, deviceType, deviceConfig, timese
   
   // Temperature + Humidity correlation (incubator)
   if (deviceType === 'incubator' && deviceConfig.sensors.includes('temperature') && deviceConfig.sensors.includes('humidity')) {
-    const temps = timeseries.map(s => {
-      const t = typeof s.temperatureC === 'object' ? s.temperatureC?.air : s.temperatureC;
-      return t !== null ? t : null;
-    }).filter(t => t !== null);
-    const humidities = timeseries.map(s => s.humidity).filter(h => h !== null && h !== undefined);
+    const temps = timeseries
+      .map(s => extractTemp(s))
+      .filter(t => t != null);
+    const humidities = timeseries
+      .map(s => {
+        const raw = s.humidity;
+        return typeof raw === 'number' && !Number.isNaN(raw) ? raw : null;
+      })
+      .filter(h => h != null);
     
     if (temps.length > 10 && humidities.length > 10) {
       // Check if humidity drops when temp is high
       let correlationIssues = 0;
+      const thresholds = deviceConfig.thresholds || {};
+      const tempWarn = thresholds.tempWarning ?? thresholds.tempHigh ?? 38.0;
+      const humidityLow = thresholds.humidityLow ?? 80;
+      
       for (let i = 0; i < Math.min(temps.length, humidities.length); i++) {
         const temp = temps[i];
         const humidity = humidities[i];
-        const thresholds = deviceConfig.thresholds || {};
         
-        if (temp > (thresholds.tempWarningHigh || 38.0) && humidity < (thresholds.humidityLow || 80)) {
+        if (temp > tempWarn && humidity < humidityLow) {
           correlationIssues++;
         }
       }
@@ -728,27 +783,27 @@ function analyzeRecoveryTime(deviceId, deviceType, deviceConfig, timeseries) {
   for (let i = 0; i < timeseries.length; i++) {
     const sample = timeseries[i];
     const doorStatus = sample.doorStatus || (sample.door === 1 ? 'closed' : sample.door === 0 ? 'open' : null);
-    const temp = typeof sample.temperatureC === 'object' ? sample.temperatureC?.air : sample.temperatureC;
+    const temp = extractTemp(sample);
     
     if (doorStatus === 'open') {
       if (!doorOpenTime) {
         doorOpenTime = sample.timestamp;
         worstTemp = temp;
-      } else if (temp !== null) {
+      } else if (temp != null) {
         // Track worst temperature during door open
-        if (worstTemp === null || (temp > worstTemp && deviceType === 'freezer') || (temp < worstTemp && deviceType === 'incubator')) {
+        if (worstTemp == null || (temp > worstTemp && deviceType === 'freezer') || (temp < worstTemp && deviceType === 'incubator')) {
           worstTemp = temp;
         }
       }
     } else if (doorStatus === 'closed' && doorOpenTime) {
       // Door closed - measure recovery time
-      if (worstTemp !== null) {
+      if (worstTemp != null) {
         let recoveryTime = null;
         for (let j = i; j < timeseries.length; j++) {
           const laterSample = timeseries[j];
-          const laterTemp = typeof laterSample.temperatureC === 'object' ? laterSample.temperatureC?.air : laterSample.temperatureC;
+          const laterTemp = extractTemp(laterSample);
           
-          if (laterTemp !== null) {
+          if (laterTemp != null) {
             const isInRange = laterTemp >= normalRange.min && laterTemp <= normalRange.max;
             if (isInRange) {
               recoveryTime = (laterSample.timestamp - doorOpenTime) / (1000 * 60); // minutes
@@ -797,11 +852,8 @@ function analyzeVarianceTrends(deviceId, deviceType, deviceConfig, timeseries) {
   if (!deviceConfig.sensors.includes('temperature')) return events;
   
   const temps = timeseries
-    .map(s => {
-      const t = typeof s.temperatureC === 'object' ? s.temperatureC?.air : s.temperatureC;
-      return t !== null ? t : null;
-    })
-    .filter(t => t !== null);
+    .map(s => extractTemp(s))
+    .filter(t => t != null);
   
   if (temps.length < 20) return events; // Need enough data
   
@@ -844,12 +896,18 @@ function analyzeSensorAging(deviceId, deviceType, deviceConfig, timeseries) {
     
     const values = timeseries
       .map(s => {
+        let raw;
         if (sensor === 'temperature') {
-          return typeof s.temperatureC === 'object' ? s.temperatureC?.air : s.temperatureC;
+          raw = extractTemp(s);
+          if (raw == null) return null; // extractTemp returns null for invalid, so return early
+        } else if (sensor === 'vibration') {
+          raw = (typeof s.vibration === 'number' ? s.vibration : s.vibRms);
+        } else {
+          raw = s[sensor] ?? s[`${sensor}Percent`]; // Use ?? so 0 values are treated as valid
         }
-        return s[sensor] || s[`${sensor}Percent`];
+        return typeof raw === 'number' && !Number.isNaN(raw) ? raw : null;
       })
-      .filter(v => v !== null && v !== undefined);
+      .filter(v => v != null);
     
     if (values.length < 50) return; // Need enough data
     
@@ -909,74 +967,303 @@ function analyzeSensorAging(deviceId, deviceType, deviceConfig, timeseries) {
  * Analyze probable failures
  * Returns health index, RUL, risk level, predictions
  */
-function analyzeProbableFailures(deviceId, deviceType, deviceConfig, timeseries, alerts) {
-  // Start with perfect health
+function analyzeProbableFailures(deviceId, deviceType, deviceConfig, timeseries, alerts, abnormalEvents, previousAnalytics) {
+  const now = Date.now();
+  const last48h = now - (48 * 60 * 60 * 1000);
+  const last24h = now - (24 * 60 * 60 * 1000);
+  
+  // ========================================
+  // 1. DATA QUALITY CHECK (Strict "unknown" handling)
+  // ========================================
+  const minSamplesRequired = 20;
+  const maxDataAge = 48 * 60 * 60 * 1000; // 48 hours
+  
+  const recentSamples = timeseries.filter(s => s.timestamp >= (now - maxDataAge));
+  const lastSampleTime = timeseries.length > 0 ? Math.max(...timeseries.map(s => s.timestamp)) : 0;
+  const dataAge = now - lastSampleTime;
+  
+  if (timeseries.length < minSamplesRequired || dataAge > maxDataAge) {
+    // Note: This is a "strict unknown" - we actively invalidate predictions when data quality is insufficient
+    // Compare with analyzeDevice which uses "soft unknown" (HI=0.5, RUL=180) when there's no data at all
+    return {
+      healthIndex: 0.0,
+      rulDays: 0,
+      confidence: 0.0,
+      riskLevel: 'unknown',
+      predictions: ['Not enough recent data for reliable analysis'],
+      lastAnalysis: Date.now(),
+      modelVer: {
+        anomaly: 'v2.0',
+        rul: 'v2.0',
+      },
+      hiHistory: {},
+      degradationRate: 0,
+    };
+  }
+  
+  // ========================================
+  // 2. COUNT ANOMALIES (with recency weighting)
+  // ========================================
+  let nCriticalAlerts = 0;
+  let nWarningAlerts = 0;
+  let nTempOutOfRange = 0;
+  let nDoorIssues = 0;
+  let nVibrationHigh = 0;
+  let nSensorFailures = 0;
+  let nHumidityIssues = 0;
+  let nCo2Issues = 0;
+  let nVoltageIssues = 0;
+  
+  // Count alerts with recency weighting
+  alerts.forEach(alert => {
+    const isRecent = alert.timestamp >= last48h;
+    const weight = isRecent ? 2 : 1; // Double-weight recent alerts
+    
+    if (alert.severity === 'critical') {
+      nCriticalAlerts += weight;
+    } else if (alert.severity === 'warning') {
+      nWarningAlerts += weight;
+    }
+  });
+  
+  // Count abnormal events with recency weighting
+  abnormalEvents.forEach(event => {
+    const isRecent = event.timestamp >= last48h;
+    const weight = isRecent ? 2 : 1;
+    
+    if (event.type.includes('temperature') && (event.type.includes('high') || event.type.includes('low'))) {
+      nTempOutOfRange += weight;
+    } else if (event.type.includes('door')) {
+      nDoorIssues += weight;
+    } else if (event.type.includes('vibration')) {
+      nVibrationHigh += weight;
+    } else if (event.type.includes('humidity')) {
+      nHumidityIssues += weight;
+    } else if (event.type.includes('co2') || event.type.includes('o2')) {
+      nCo2Issues += weight;
+    } else if (event.type.includes('voltage')) {
+      nVoltageIssues += weight;
+    } else if (event.type.includes('sensor') && (event.type.includes('stuck') || event.type.includes('aging'))) {
+      nSensorFailures += weight;
+    }
+  });
+  
+  // ========================================
+  // 3. CALCULATE HEALTH INDEX (from counts)
+  // ========================================
   let healthIndex = 1.0;
-  const predictions = [];
   
-  // Simple health index calculation (start simple, iterate later)
-  // Each critical alert: -0.15
-  // Each warning alert: -0.05
-  const criticalAlerts = alerts.filter(a => a.severity === 'critical').length;
-  const warningAlerts = alerts.filter(a => a.severity === 'warning').length;
-  
-  healthIndex -= criticalAlerts * 0.15;
-  healthIndex -= warningAlerts * 0.05;
+  // Apply penalties with caps to avoid dropping to 0 too aggressively
+  healthIndex -= 0.15 * Math.min(nCriticalAlerts, 5);
+  healthIndex -= 0.08 * Math.min(nWarningAlerts, 10);
+  healthIndex -= 0.05 * Math.min(nTempOutOfRange, 10);
+  healthIndex -= 0.05 * Math.min(nDoorIssues, 10);
+  healthIndex -= 0.08 * Math.min(nSensorFailures, 5);
+  healthIndex -= 0.03 * Math.min(nVibrationHigh, 5);
+  healthIndex -= 0.03 * Math.min(nHumidityIssues, 5);
+  healthIndex -= 0.03 * Math.min(nCo2Issues, 5);
+  healthIndex -= 0.03 * Math.min(nVoltageIssues, 5);
   
   // Cap at [0.0, 1.0]
   healthIndex = Math.max(0.0, Math.min(1.0, healthIndex));
   
-  // Calculate RUL
-  let rulDays = Math.round(healthIndex * 180);
-  rulDays = Math.max(30, rulDays); // Minimum 30 days
+  // ========================================
+  // 4. CALCULATE DEGRADATION RATE (from hiHistory)
+  // ========================================
+  let degradationRate = 0;
   
-  // Determine risk level
+  if (previousAnalytics && previousAnalytics.hiHistory) {
+    const hiHistory = previousAnalytics.hiHistory;
+    const dates = Object.keys(hiHistory).sort();
+    
+    if (dates.length >= 2) {
+      // Calculate slope from last 2-4 weeks
+      const recentDates = dates.slice(-4); // Last 4 weeks
+      const his = recentDates.map(d => hiHistory[d]).filter(h => h !== null && h !== undefined);
+      
+      if (his.length >= 2) {
+        // Simple linear regression: slope = (y2 - y1) / (x2 - x1)
+        // x is week number, y is health index
+        const n = his.length;
+        let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
+        
+        his.forEach((hi, idx) => {
+          const x = idx + 1; // Week number (1, 2, 3, ...)
+          sumX += x;
+          sumY += hi;
+          sumXY += x * hi;
+          sumX2 += x * x;
+        });
+        
+        const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+        degradationRate = slope; // Per week (negative = degrading)
+      }
+    }
+  }
+  
+  // ========================================
+  // 5. CALCULATE RUL (combine current HI + trend)
+  // ========================================
+  const BASE_RUL = 180;
+  let rulDays = healthIndex * BASE_RUL;
+  
+  // If we have degradation rate, adjust RUL based on trend
+  if (degradationRate < 0) {
+    // Health is going down - calculate when it will hit critical (0.3)
+    const weeksToCritical = (healthIndex - 0.3) / Math.abs(degradationRate || 0.01);
+    const trendRul = Math.max(30, weeksToCritical * 7); // Convert weeks to days
+    rulDays = Math.min(rulDays, trendRul);
+  }
+  
+  // Clamp RUL to reasonable range
+  rulDays = Math.max(30, Math.min(365, Math.round(rulDays)));
+  
+  // ========================================
+  // 6. DETERMINE RISK LEVEL (HI + RUL)
+  // ========================================
+  const hasCriticalAnomalies = nCriticalAlerts > 0 || abnormalEvents.some(e => e.severity === 'critical');
+  const manyWarnings = nWarningAlerts > 5 || abnormalEvents.filter(e => e.severity === 'warning').length > 5;
+  
   let riskLevel = 'low';
-  if (healthIndex < 0.4 || criticalAlerts > 0) {
+  if (rulDays < 30 || healthIndex < 0.4 || hasCriticalAnomalies) {
     riskLevel = 'critical';
-  } else if (healthIndex < 0.6 || warningAlerts > 5) {
+  } else if (rulDays < 60 || healthIndex < 0.6 || manyWarnings) {
     riskLevel = 'high';
   } else if (healthIndex < 0.8) {
     riskLevel = 'medium';
+  } else {
+    riskLevel = 'low';
   }
   
-  // Generate predictions based on health
-  if (healthIndex < 0.6) {
-    predictions.push('Maintenance recommended within 30 days');
+  // ========================================
+  // 7. GENERATE STRUCTURED PREDICTIONS
+  // ========================================
+  const predictions = [];
+  
+  // Temperature issues
+  if (nTempOutOfRange > 0) {
+    if (deviceType === 'freezer') {
+      predictions.push('Temperature instability detected: possible compressor performance degradation');
+    } else if (deviceType === 'incubator') {
+      predictions.push('Temperature control issues: heating/cooling system may need calibration');
+    } else {
+      predictions.push('Temperature out of normal range: check environmental controls');
+    }
   }
-  if (criticalAlerts > 0) {
-    predictions.push('Critical issues detected - immediate attention required');
+  
+  // Door issues
+  if (nDoorIssues > 0) {
+    if (abnormalEvents.some(e => e.type.includes('excessive'))) {
+      predictions.push('Excessive door openings: loading/unloading behavior may affect stability');
+    } else if (abnormalEvents.some(e => e.type.includes('open_long'))) {
+      predictions.push('Door open duration exceeds normal limits: check door mechanism and seals');
+    } else {
+      predictions.push('Door sensor anomalies detected: verify door status reporting');
+    }
   }
-  if (warningAlerts > 5) {
-    predictions.push('Multiple warnings detected - device performance may be degrading');
+  
+  // Sensor failures
+  if (nSensorFailures > 0) {
+    predictions.push('Sensor degradation detected: readings may be unreliable');
   }
-  if (healthIndex >= 0.8) {
+  
+  // Vibration issues
+  if (nVibrationHigh > 0 && deviceType === 'centrifuge') {
+    predictions.push('High vibration levels: mechanical components may need inspection');
+  }
+  
+  // Humidity/CO2 issues (incubator)
+  if (deviceType === 'incubator') {
+    if (nHumidityIssues > 0) {
+      predictions.push('Humidity control issues: water reservoir or humidity sensor may need attention');
+    }
+    if (nCo2Issues > 0) {
+      predictions.push('CO₂ concentration anomalies: gas control system may need calibration');
+    }
+  }
+  
+  // Voltage issues (microscope)
+  if (nVoltageIssues > 0 && deviceType === 'microscope') {
+    predictions.push('Voltage fluctuations detected: power supply stability may be compromised');
+  }
+  
+  // Recovery time issues
+  if (abnormalEvents.some(e => e.type.includes('recovery'))) {
+    if (deviceType === 'freezer') {
+      predictions.push('Extended recovery time after door opening: cooling performance may be degrading');
+    } else if (deviceType === 'incubator') {
+      predictions.push('Extended recovery time after door opening: heating/cooling system efficiency may be reduced');
+    }
+  }
+  
+  // Temperature variance
+  if (abnormalEvents.some(e => e.type.includes('variance') || e.type.includes('instability'))) {
+    predictions.push('Temperature variance above baseline: control system stability may be declining');
+  }
+  
+  // Critical alerts
+  if (hasCriticalAnomalies) {
+    predictions.push('Critical issues detected: immediate attention required');
+  }
+  
+  // Multiple warnings
+  if (manyWarnings && !hasCriticalAnomalies) {
+    predictions.push('Multiple warnings detected: device performance may be degrading');
+  }
+  
+  // Good health
+  if (healthIndex >= 0.8 && predictions.length === 0) {
     predictions.push('All systems normal');
   }
   
-  // Calculate degradation rate (simple: compare to previous week if available)
-  // For now, set to 0 (will be calculated in future runs)
-  const degradationRate = 0;
+  // Fallback if no predictions
+  if (predictions.length === 0) {
+    predictions.push('Device operating within normal parameters');
+  }
   
-  // Health index history (will be populated over time)
+  // ========================================
+  // 8. UPDATE HEALTH INDEX HISTORY
+  // ========================================
   const today = new Date().toISOString().split('T')[0];
-  const hiHistory = {
-    [today]: healthIndex,
-  };
+  let hiHistory = {};
+  
+  // Preserve previous history (keep last 8 weeks)
+  if (previousAnalytics && previousAnalytics.hiHistory) {
+    const oldHistory = previousAnalytics.hiHistory;
+    const dates = Object.keys(oldHistory).sort();
+    const recentDates = dates.slice(-8); // Keep last 8 weeks
+    
+    recentDates.forEach(date => {
+      hiHistory[date] = oldHistory[date];
+    });
+  }
+  
+  // Add today's health index
+  hiHistory[today] = healthIndex;
+  
+  // Calculate confidence based on data quality
+  let confidence = 0.5;
+  if (timeseries.length >= 100 && recentSamples.length >= 20) {
+    confidence = 0.9;
+  } else if (timeseries.length >= 50 && recentSamples.length >= 10) {
+    confidence = 0.7;
+  } else if (timeseries.length >= 20) {
+    confidence = 0.5;
+  }
   
   return {
     healthIndex: parseFloat(healthIndex.toFixed(2)),
     rulDays: rulDays,
-    confidence: timeseries.length > 50 ? 0.8 : 0.5,
+    confidence: parseFloat(confidence.toFixed(2)),
     riskLevel: riskLevel,
-    predictions: predictions.length > 0 ? predictions : ['All systems normal'],
-    lastUpdate: Date.now(),
+    predictions: predictions,
+    lastAnalysis: Date.now(),
     modelVer: {
       anomaly: 'v2.0',
       rul: 'v2.0',
     },
     hiHistory: hiHistory,
-    degradationRate: degradationRate,
+    degradationRate: parseFloat(degradationRate.toFixed(4)),
   };
 }
 
@@ -991,13 +1278,15 @@ async function writeAnalytics(deviceId, abnormalEvents, probableData) {
     // 1. Write probable failures (overwrite - last run wins)
     await analyticsRef.child('probable').set(probableData);
     
-    // 2. Clean old abnormal events (delete all, then write new ones)
-    // Use deterministic IDs based on date + type to avoid duplicates
+    // 2. Clean old abnormal events
+    // Strategy: Keep events older than analysis period (7 days), but replace all events from the last 7 days
+    // This preserves historical context while avoiding duplicates within the current analysis window
+    // Alternative: await abnormalRef.remove() to delete all and only keep latest run's events
     const abnormalRef = analyticsRef.child('abnormal');
     const oldSnapshot = await abnormalRef.once('value');
     const oldEvents = oldSnapshot.val() || {};
     
-    // Delete old events from this analysis period
+    // Delete old events from this analysis period (last 7 days)
     const cutoffTime = Date.now() - ANALYSIS_MS;
     const eventsToDelete = [];
     Object.keys(oldEvents).forEach(eventId => {
@@ -1008,7 +1297,7 @@ async function writeAnalytics(deviceId, abnormalEvents, probableData) {
       }
     });
     
-    // Delete old events
+    // Delete old events from the analysis period
     const deletePromises = eventsToDelete.map(eventId => abnormalRef.child(eventId).remove());
     await Promise.all(deletePromises);
     
