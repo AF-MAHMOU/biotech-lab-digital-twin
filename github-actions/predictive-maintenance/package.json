@@ -1,0 +1,15 @@
+{
+  "name": "predictive-maintenance",
+  "version": "1.0.0",
+  "description": "Weekly predictive maintenance analysis for all devices",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.0.0"
+  },
+  "author": "",
+  "license": "ISC"
+}
+

@@ -3,7 +3,6 @@ import 'package:firebase_database/firebase_database.dart';
 import 'dart:async';
 import '../../../core/constants/app_colors.dart';
 import '../../../services/predictive_analytics_service.dart';
-import '../../widgets/device_architecture_map.dart';
 
 class ProbableFailuresScreen extends StatefulWidget {
   const ProbableFailuresScreen({super.key});
@@ -185,7 +184,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
       'timeseries': timeseries,
     };
     
-    print('🔍 DeviceArchitectureMap: Real data for $deviceId:');
+    print('🔍 Device data for $deviceId:');
     print('   LiveData: ${deviceData['liveData']}');
     print('   Analytics: ${analytics != null ? 'Available' : 'None'}');
     print('   Timeseries samples: ${timeseries.length}');
@@ -453,7 +452,6 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                   _buildInfoItem('📊 Health Index calculation'),
                   _buildInfoItem('⏱️ Remaining Useful Life (RUL)'),
                   _buildInfoItem('⚠️ Potential failure detection'),
-                  _buildInfoItem('📈 Device architecture mapping'),
                 ],
               ),
             ),
@@ -951,15 +949,6 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                   ),
                   const SizedBox(height: 16),
                 ],
-
-                // Device Architecture Map (Default View)
-                DeviceArchitectureMap(
-                  deviceId: deviceId,
-                  deviceType: deviceId == '20220000007549' ? 'ULT Freezer' : 'CO2 Incubator',
-                  deviceData: _getRealDeviceData(deviceId),
-                  detectedIssues: predictions,
-                ),
-                const SizedBox(height: 16),
 
                 // Predictions
                 if (predictions.isNotEmpty) ...[

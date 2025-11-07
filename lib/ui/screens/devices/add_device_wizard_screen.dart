@@ -623,6 +623,85 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
           ),
           const SizedBox(height: 24),
           
+          // Auto-detected device type suggestion banner
+          Builder(
+            builder: (context) {
+              final selectedSensors = _selectedSensors.entries
+                  .where((e) => e.value)
+                  .map((e) => e.key)
+                  .toList();
+              final selectedSensorsDisplayNames = _selectedSensors.entries
+                  .where((e) => e.value)
+                  .map((e) => _getSensorDisplayName(e.key))
+                  .toList();
+              
+              // Only show suggestion if device type is "other" or not set, and we have sensors selected
+              if ((_deviceType == null || _deviceType == 'other') && selectedSensors.isNotEmpty) {
+                final detectedType = _autoDetectDeviceType(selectedSensors, null, _deviceModel);
+                if (detectedType != null) {
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 24),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.green.shade200, width: 2),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.auto_awesome, color: Colors.green.shade700, size: 24),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Device Type Detected',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.green.shade700,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Based on your selected sensors (${selectedSensorsDisplayNames.join(', ')}), we detected this device might be a ${detectedType.toUpperCase()}.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.green.shade900,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              ElevatedButton.icon(
+                                onPressed: () {
+                                  setState(() {
+                                    _deviceType = detectedType;
+                                    _customDeviceType = null;
+                                    // Auto-select sensors for the detected type
+                                    _autoSelectSensorsForDeviceType();
+                                  });
+                                },
+                                icon: const Icon(Icons.check, size: 18),
+                                label: Text('Use ${detectedType.toUpperCase()}'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.green.shade600,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+              }
+              return const SizedBox.shrink();
+            },
+          ),
+          
           // Auto-selection info banner
           if (_sensorsAutoSelected && selectedSensorsList.isNotEmpty) ...[
             Container(
@@ -699,6 +778,23 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                       if (value && sensor != 'door' && !_sensorRanges.containsKey(sensor)) {
                         _sensorRanges[sensor] = {'min': 0, 'max': 100};
                         _sensorUnits[sensor] = _getDefaultUnit(sensor);
+                      }
+                      
+                      // Trigger auto-detection when sensors change
+                      // This will update the UI to show device type suggestions
+                      final selectedSensors = _selectedSensors.entries
+                          .where((e) => e.value)
+                          .map((e) => e.key)
+                          .toList();
+                      
+                      // Only auto-detect if device type is not set or is "other"
+                      if ((_deviceType == null || _deviceType == 'other') && selectedSensors.isNotEmpty) {
+                        final detectedType = _autoDetectDeviceType(selectedSensors, null, _deviceModel);
+                        if (detectedType != null && _deviceType != detectedType) {
+                          // Optionally auto-set the device type (or just show suggestion)
+                          // For now, we'll just show the suggestion banner
+                          print('🔍 Sensor change detected potential device type: $detectedType');
+                        }
                       }
                     });
                   },
@@ -2367,6 +2463,91 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
         }
       });
     }
+  }
+  
+  /// Get supported device types in the system
+  List<String> getSupportedDeviceTypes() {
+    return ['freezer', 'incubator', 'centrifuge', 'microscope', 'other'];
+  }
+  
+  /// Auto-detect device type based on selected sensors and device name/model
+  /// This allows devices to be classified even if their name doesn't match standard types
+  String? _autoDetectDeviceType(List<String> selectedSensors, String? deviceName, String? deviceModel) {
+    final sensors = selectedSensors.map((s) => s.toLowerCase()).toSet();
+    final nameLower = (deviceName ?? '').toLowerCase();
+    final modelLower = (deviceModel ?? '').toLowerCase();
+    final combinedText = '$nameLower $modelLower';
+    
+    // Score-based detection: each device type gets points based on sensor matches
+    final scores = <String, int>{
+      'freezer': 0,
+      'incubator': 0,
+      'centrifuge': 0,
+      'microscope': 0,
+    };
+    
+    // Freezer detection: temperature + door (key indicators)
+    if (sensors.contains('temperature') && sensors.contains('door')) {
+      scores['freezer'] = scores['freezer']! + 10;
+    }
+    if (sensors.contains('temperature') && !sensors.contains('humidity') && !sensors.contains('co2')) {
+      scores['freezer'] = scores['freezer']! + 5; // Simple temp-only devices often freezers
+    }
+    if (combinedText.contains('freezer') || combinedText.contains('freeze') || combinedText.contains('ult')) {
+      scores['freezer'] = scores['freezer']! + 15;
+    }
+    
+    // Incubator detection: temperature + humidity + CO2/O2 + door
+    if (sensors.contains('temperature') && sensors.contains('humidity')) {
+      scores['incubator'] = scores['incubator']! + 8;
+    }
+    if (sensors.contains('co2') || sensors.contains('o2')) {
+      scores['incubator'] = scores['incubator']! + 10; // Gas sensors are strong incubator indicators
+    }
+    if (sensors.contains('temperature') && sensors.contains('humidity') && 
+        (sensors.contains('co2') || sensors.contains('o2'))) {
+      scores['incubator'] = scores['incubator']! + 15; // Full incubator sensor set
+    }
+    if (combinedText.contains('incubator') || combinedText.contains('incubate') || 
+        combinedText.contains('co2') || combinedText.contains('cell culture')) {
+      scores['incubator'] = scores['incubator']! + 15;
+    }
+    
+    // Centrifuge detection: vibration + temperature + door
+    if (sensors.contains('vibration')) {
+      scores['centrifuge'] = scores['centrifuge']! + 15; // Vibration is unique to centrifuges
+    }
+    if (sensors.contains('vibration') && sensors.contains('temperature')) {
+      scores['centrifuge'] = scores['centrifuge']! + 10;
+    }
+    if (combinedText.contains('centrifuge') || combinedText.contains('spin')) {
+      scores['centrifuge'] = scores['centrifuge']! + 15;
+    }
+    
+    // Microscope detection: voltage + temperature (power monitoring)
+    if (sensors.contains('voltage') && sensors.contains('temperature')) {
+      scores['microscope'] = scores['microscope']! + 10;
+    }
+    if (sensors.contains('voltage') && !sensors.contains('door') && !sensors.contains('vibration')) {
+      scores['microscope'] = scores['microscope']! + 5; // Voltage without door/vibration suggests microscope
+    }
+    if (combinedText.contains('microscope') || combinedText.contains('imaging')) {
+      scores['microscope'] = scores['microscope']! + 15;
+    }
+    
+    // Find the highest scoring device type
+    final maxScore = scores.values.reduce((a, b) => a > b ? a : b);
+    if (maxScore >= 10) { // Minimum threshold for auto-detection
+      final detectedType = scores.entries
+          .where((e) => e.value == maxScore)
+          .map((e) => e.key)
+          .first;
+      print('🔍 Auto-detected device type: $detectedType (score: $maxScore)');
+      return detectedType;
+    }
+    
+    // If no strong match, return null (user should select manually)
+    return null;
   }
   
   List<String> _getDefaultSensorsForDeviceType(String deviceType) {

@@ -34,16 +34,16 @@
     // ========================================
     "devices": {
       // Authenticated users with valid roles can read devices
-      // Also allow service account (for GitHub Actions/Cloud Functions)
-      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
+      // Also allow service accounts (for GitHub Actions/Cloud Functions)
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
       
       // Only admin/owner can create new devices
       ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
       
       "$deviceId": {
         // Authenticated users with valid roles can read device data
-        // Also allow service account (for GitHub Actions/Cloud Functions)
-        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
+        // Also allow service accounts (for GitHub Actions/Cloud Functions)
+        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
         
         // Device profile management - only admin/owner
         "profile": {
@@ -90,8 +90,8 @@
     // ========================================
     "timeseries": {
       "$deviceId": {
-        // Authenticated users with valid roles can read timeseries data
-        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
+        // Authenticated users with valid roles or service accounts can read timeseries data
+        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
         
         // Admin/owner can delete timeseries data (for permanent device deletion)
         ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
@@ -113,8 +113,8 @@
     // ALERT MANAGEMENT RULES
     // ========================================
     "alerts": {
-      // Authenticated users with valid roles can read alerts
-      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
+      // Authenticated users with valid roles or service accounts can read alerts
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
       ".indexOn": ["deviceId", "timestamp", "ackBy", "severity"],
       
       "$alertId": {
@@ -219,21 +219,21 @@
     // ANALYTICS DATA RULES
     // ========================================
     "analytics": {
-      // Authenticated users with valid roles can read all analytics data
-      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
+      // Authenticated users with valid roles or predictive-maintenance-bot can read all analytics data
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
       
       "$deviceId": {
-        // Authenticated users with valid roles can read analytics
-        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
+        // Authenticated users with valid roles or predictive-maintenance-bot can read analytics
+        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
         
-        // Abnormal events - only owner can write (system-generated)
+        // Abnormal events - owner or predictive-maintenance-bot can write (system-generated)
         "abnormal": {
-          ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner'"
+          ".write": "auth != null && ((root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner') || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))"
         },
         
-        // Probable failures - only owner can write (system-generated)
+        // Probable failures - owner or predictive-maintenance-bot can write (system-generated)
         "probable": {
-          ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner'"
+          ".write": "auth != null && ((root.child('users').child(auth.uid).child('role').exists() && root.child('users').child(auth.uid).child('role').val() === 'owner') || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))"
         }
       }
     },
