@@ -89,6 +89,9 @@
     // TIMESERIES DATA RULES
     // ========================================
     "timeseries": {
+      // Admin/owner can delete all timeseries data (for clearing all logs)
+      ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+      
       "$deviceId": {
         // Authenticated users with valid roles or service accounts can read timeseries data
         ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
@@ -115,6 +118,10 @@
     "alerts": {
       // Authenticated users with valid roles or service accounts can read alerts
       ".read": "auth != null && (root.child('users').child(auth.uid).child('role').exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
+      
+      // Admin/owner can delete all alerts (for clearing all logs)
+      ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+      
       ".indexOn": ["deviceId", "timestamp", "ackBy", "severity"],
       
       "$alertId": {
@@ -142,6 +149,9 @@
     // DEVICE SETUP REQUESTS (TECH) RULES
     // ========================================
     "device_setup": {
+      // Authenticated users with valid roles can read all setup requests
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
+      
       "$deviceId": {
         // Authenticated users with valid roles can read setup requests
         ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
@@ -157,6 +167,9 @@
     "maintenance": {
       // Authenticated users with valid roles can read all maintenance records
       ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
+      
+      // Admin/owner can delete all maintenance logs (for clearing all logs)
+      ".write": "auth != null && root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')",
       
       "$maintenanceId": {
         // Authenticated users with valid roles can read maintenance records
@@ -177,6 +190,30 @@
         
         // Validation for maintenance data
         ".validate": "newData.hasChildren(['id', 'deviceId', 'deviceName', 'deviceType', 'type', 'status', 'dueDate', 'reason', 'scheduledBy', 'createdAt', 'updatedAt']) && newData.child('status').isString()"
+      }
+    },
+    
+    // ========================================
+    // LOGS RULES
+    // ========================================
+    "logs": {
+      // Authenticated users with valid roles can read logs
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
+      
+      // Owner/admin can delete all logs, or logs-generation-bot can write (for GitHub Actions)
+      ".write": "auth != null && ((root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')) || (auth.token.email !== null && auth.token.email === 'logs-generation-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
+      
+      ".indexOn": ["type", "timestamp", "deviceId", "userId"],
+      
+      "$logId": {
+        // Authenticated users with valid roles can read individual logs
+        ".read": "auth != null && root.child('users').child(auth.uid).child('role').exists()",
+        
+        // Owner/admin can delete/edit logs, or logs-generation-bot can create logs (for GitHub Actions)
+        ".write": "auth != null && ((root.child('users').child(auth.uid).child('role').exists() && (root.child('users').child(auth.uid).child('role').val() === 'owner' || root.child('users').child(auth.uid).child('role').val() === 'admin')) || (auth.token.email !== null && auth.token.email === 'logs-generation-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
+        
+        // Validation
+        ".validate": "newData.hasChildren(['id', 'timestamp', 'message', 'type', 'userId', 'userName', 'deviceId']) && newData.child('timestamp').isNumber() && newData.child('message').isString() && newData.child('type').isString() && newData.child('userId').isString() && newData.child('userName').isString() && newData.child('deviceId').isString()"
       }
     },
     

@@ -1,0 +1,417 @@
+const admin = require('firebase-admin');
+
+// Initialize Firebase Admin SDK from GitHub secrets
+try {
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT environment variable is not set');
+  }
+
+  const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+  
+  // Get database URL from environment or use default
+  let databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+  
+  // Clean up the URL - remove quotes, whitespace, trailing slashes, and newlines
+  databaseURL = databaseURL
+    .trim()
+    .replace(/^["']|["']$/g, '') // Remove surrounding quotes
+    .replace(/\/+$/, '') // Remove trailing slashes
+    .replace(/\s+/g, '') // Remove all whitespace/newlines
+    .replace(/[\n\r]/g, ''); // Remove newlines
+  
+  // Validate URL format
+  if (!databaseURL.startsWith('https://')) {
+    throw new Error(`Invalid database URL: must start with https://. Got: ${databaseURL}`);
+  }
+  
+  if (!databaseURL.includes('.firebasedatabase.app')) {
+    throw new Error(`Invalid database URL: must contain .firebasedatabase.app. Got: ${databaseURL}`);
+  }
+  
+  console.log(`📡 Using database URL: ${databaseURL}`);
+
+  if (!admin.apps.length) {
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      databaseURL: databaseURL,
+    });
+    console.log('✅ Firebase Admin initialized with service account: logs-generation-bot');
+  }
+} catch (error) {
+  console.error('❌ Failed to initialize Firebase Admin:', error.message);
+  if (error.message.includes('JSON')) {
+    console.error('   Make sure FIREBASE_SERVICE_ACCOUNT is valid JSON');
+  }
+  if (error.message.includes('not set')) {
+    console.error('   Make sure LOGS_GENERATION_BOT secret is configured in GitHub');
+  }
+  process.exit(1);
+}
+
+const db = admin.database();
+
+/**
+ * Get device type from timeseries data structure
+ */
+function getDeviceTypeFromTimeseries(data) {
+  if (data.humidity != null || data.co2Percent != null) {
+    return 'incubator';
+  } else if (data.temperatureC && typeof data.temperatureC === 'object' || data.vibRms != null) {
+    return 'freezer';
+  }
+  return 'unknown';
+}
+
+/**
+ * Detect temperature change between two readings
+ */
+function detectTemperatureChange(current, previous, deviceType) {
+  let currentTemp, previousTemp;
+  
+  if (deviceType === 'freezer' && current.temperatureC && typeof current.temperatureC === 'object') {
+    currentTemp = current.temperatureC.air || 0.0;
+    previousTemp = previous.temperatureC && typeof previous.temperatureC === 'object' 
+      ? (previous.temperatureC.air || 0.0)
+      : (previous.temperatureC || 0.0);
+  } else {
+    currentTemp = current.temperatureC || 0.0;
+    previousTemp = previous.temperatureC || 0.0;
+  }
+  
+  const change = currentTemp - previousTemp;
+  const absChange = Math.abs(change);
+  
+  if (absChange >= 2.0) { // Significant temperature change
+    return `Temperature ${change > 0 ? 'increased' : 'decreased'} by ${absChange.toFixed(1)}°C`;
+  }
+  
+  return null;
+}
+
+/**
+ * Detect humidity change (incubator only)
+ */
+function detectHumidityChange(current, previous) {
+  const currentHumidity = current.humidity;
+  const previousHumidity = previous.humidity;
+  
+  if (currentHumidity == null || previousHumidity == null) return null;
+  
+  const change = currentHumidity - previousHumidity;
+  const absChange = Math.abs(change);
+  
+  if (absChange >= 10.0) { // Major humidity change
+    return `Humidity ${change > 0 ? 'increased' : 'decreased'} by ${absChange.toFixed(1)}%`;
+  }
+  
+  return null;
+}
+
+/**
+ * Detect CO2 change (incubator only)
+ */
+function detectCO2Change(current, previous) {
+  const currentCO2 = current.co2Percent;
+  const previousCO2 = previous.co2Percent;
+  
+  if (currentCO2 == null || previousCO2 == null) return null;
+  
+  const change = currentCO2 - previousCO2;
+  const absChange = Math.abs(change);
+  
+  if (absChange >= 2.0) { // Major CO2 change
+    return `CO₂ ${change > 0 ? 'increased' : 'decreased'} by ${absChange.toFixed(1)}%`;
+  }
+  
+  return null;
+}
+
+/**
+ * Detect vibration change (freezer only)
+ */
+function detectVibrationChange(current, previous) {
+  const currentVib = current.vibRms;
+  const previousVib = previous.vibRms;
+  
+  if (currentVib == null || previousVib == null) return null;
+  
+  const change = currentVib - previousVib;
+  const absChange = Math.abs(change);
+  
+  if (absChange >= 0.050) { // Major vibration change (0.05g)
+    return `Vibration ${change > 0 ? 'increased' : 'decreased'} by ${(absChange * 1000).toFixed(0)}mg`;
+  }
+  
+  return null;
+}
+
+/**
+ * Generate logs from device timeseries data
+ */
+async function generateLogsFromDevice(deviceId, deviceName, timeseriesData) {
+  const logs = [];
+  
+  if (timeseriesData.length < 2) {
+    return logs; // Need at least 2 entries to detect changes
+  }
+  
+  const deviceType = getDeviceTypeFromTimeseries(timeseriesData[0]);
+  
+  // Analyze consecutive readings for major changes
+  for (let i = 1; i < timeseriesData.length; i++) {
+    const current = timeseriesData[i];
+    const previous = timeseriesData[i - 1];
+    
+    const timestamp = current.timestamp || Date.now();
+    
+    // Door state changes
+    if (current.door !== undefined && previous.door !== undefined && current.door !== previous.door) {
+      logs.push({
+        id: `door_action_${deviceId}_${timestamp}`,
+        timestamp: timestamp,
+        message: current.door === 1 ? 'Door closed' : 'Door opened',
+        type: 'device_action',
+        userId: 'system',
+        userName: 'System',
+        deviceId: deviceName,
+      });
+    }
+    
+    // Temperature changes
+    const tempChange = detectTemperatureChange(current, previous, deviceType);
+    if (tempChange) {
+      logs.push({
+        id: `temp_action_${deviceId}_${timestamp}`,
+        timestamp: timestamp,
+        message: tempChange,
+        type: 'device_action',
+        userId: 'system',
+        userName: 'System',
+        deviceId: deviceName,
+      });
+    }
+    
+    // Humidity changes (incubator only)
+    const humidityChange = detectHumidityChange(current, previous);
+    if (humidityChange) {
+      logs.push({
+        id: `humidity_action_${deviceId}_${timestamp}`,
+        timestamp: timestamp,
+        message: humidityChange,
+        type: 'device_action',
+        userId: 'system',
+        userName: 'System',
+        deviceId: deviceName,
+      });
+    }
+    
+    // CO2 changes (incubator only)
+    const co2Change = detectCO2Change(current, previous);
+    if (co2Change) {
+      logs.push({
+        id: `co2_action_${deviceId}_${timestamp}`,
+        timestamp: timestamp,
+        message: co2Change,
+        type: 'device_action',
+        userId: 'system',
+        userName: 'System',
+        deviceId: deviceName,
+      });
+    }
+    
+    // Vibration changes (freezer only)
+    const vibrationChange = detectVibrationChange(current, previous);
+    if (vibrationChange) {
+      logs.push({
+        id: `vibration_action_${deviceId}_${timestamp}`,
+        timestamp: timestamp,
+        message: vibrationChange,
+        type: 'device_action',
+        userId: 'system',
+        userName: 'System',
+        deviceId: deviceName,
+      });
+    }
+    
+    // Status changes (online/offline)
+    if (current.status && previous.status && current.status !== previous.status) {
+      const statusMessage = current.status === 'online' ? 'Device came online' : 'Device went offline';
+      logs.push({
+        id: `status_${deviceId}_${timestamp}`,
+        timestamp: timestamp,
+        message: statusMessage,
+        type: 'system_action',
+        userId: 'system',
+        userName: 'System',
+        deviceId: deviceName,
+      });
+    }
+  }
+  
+  return logs;
+}
+
+/**
+ * Get timeseries data for a device
+ */
+async function getTimeseriesData(deviceId, startTime, endTime) {
+  try {
+    const timeseriesRef = db.ref(`timeseries/${deviceId}`);
+    const snapshot = await timeseriesRef.once('value');
+    
+    if (!snapshot.exists()) {
+      return [];
+    }
+    
+    const data = snapshot.val();
+    const entries = [];
+    
+    // Flatten the nested structure (date/hour/minute)
+    for (const dateKey in data) {
+      for (const hourKey in data[dateKey]) {
+        for (const minuteKey in data[dateKey][hourKey]) {
+          const entry = data[dateKey][hourKey][minuteKey];
+          const entryTime = entry.timestamp || Date.parse(`${dateKey} ${hourKey}:${minuteKey}`);
+          
+          if (entryTime >= startTime && entryTime <= endTime) {
+            entries.push({
+              ...entry,
+              timestamp: entryTime,
+            });
+          }
+        }
+      }
+    }
+    
+    // Sort by timestamp
+    entries.sort((a, b) => a.timestamp - b.timestamp);
+    
+    return entries;
+  } catch (error) {
+    console.error(`❌ Error getting timeseries data for ${deviceId}:`, error.message);
+    return [];
+  }
+}
+
+/**
+ * Check if log already exists
+ */
+async function logExists(logId) {
+  try {
+    const logRef = db.ref(`logs/${logId}`);
+    const snapshot = await logRef.once('value');
+    return snapshot.exists();
+  } catch (error) {
+    console.error(`❌ Error checking if log exists ${logId}:`, error.message);
+    return false;
+  }
+}
+
+/**
+ * Save log to Firebase
+ */
+async function saveLog(log) {
+  try {
+    // Check if log already exists to avoid duplicates
+    const exists = await logExists(log.id);
+    if (exists) {
+      return false; // Skip duplicate
+    }
+    
+    const logRef = db.ref(`logs/${log.id}`);
+    await logRef.set(log);
+    return true;
+  } catch (error) {
+    console.error(`❌ Error saving log ${log.id}:`, error.message);
+    return false;
+  }
+}
+
+/**
+ * Main function
+ */
+async function main() {
+  console.log('🚀 Starting logs generation...');
+  
+  try {
+    // Get all devices
+    const devicesRef = db.ref('devices');
+    const devicesSnapshot = await devicesRef.once('value');
+    
+    if (!devicesSnapshot.exists()) {
+      console.log('⚠️ No devices found');
+      return;
+    }
+    
+    const devices = devicesSnapshot.val();
+    const deviceIds = Object.keys(devices);
+    
+    console.log(`📱 Found ${deviceIds.length} devices`);
+    
+    // Get timeseries data for last 5 minutes (since we run every 5 minutes)
+    const now = Date.now();
+    const fiveMinutesAgo = now - (5 * 60 * 1000);
+    
+    let totalLogsGenerated = 0;
+    let totalLogsSaved = 0;
+    
+    for (const deviceId of deviceIds) {
+      try {
+        const device = devices[deviceId];
+        const deviceName = device.profile?.name || device.profile?.model || `Device ${deviceId}`;
+        
+        console.log(`\n🔍 Processing ${deviceName} (${deviceId})...`);
+        
+        // Get recent timeseries data
+        const timeseriesData = await getTimeseriesData(deviceId, fiveMinutesAgo, now);
+        
+        if (timeseriesData.length < 2) {
+          console.log(`   ⏭️  Not enough timeseries data (${timeseriesData.length} entries)`);
+          continue;
+        }
+        
+        console.log(`   📊 Found ${timeseriesData.length} timeseries entries`);
+        
+        // Generate logs from timeseries changes
+        const logs = await generateLogsFromDevice(deviceId, deviceName, timeseriesData);
+        
+        console.log(`   📝 Generated ${logs.length} logs`);
+        totalLogsGenerated += logs.length;
+        
+        // Save logs to Firebase
+        for (const log of logs) {
+          const saved = await saveLog(log);
+          if (saved) {
+            totalLogsSaved++;
+          }
+        }
+        
+        if (logs.length > 0) {
+          console.log(`   ✅ Saved ${totalLogsSaved} new logs`);
+        }
+      } catch (error) {
+        console.error(`❌ Error processing device ${deviceId}:`, error.message);
+      }
+    }
+    
+    console.log(`\n✅ Logs generation complete!`);
+    console.log(`   Generated: ${totalLogsGenerated} logs`);
+    console.log(`   Saved: ${totalLogsSaved} new logs`);
+    
+  } catch (error) {
+    console.error('❌ Fatal error:', error.message);
+    process.exit(1);
+  }
+}
+
+// Run the script
+main()
+  .then(() => {
+    console.log('✨ Script completed successfully');
+    process.exit(0);
+  })
+  .catch((error) => {
+    console.error('💥 Script failed:', error);
+    process.exit(1);
+  });
+

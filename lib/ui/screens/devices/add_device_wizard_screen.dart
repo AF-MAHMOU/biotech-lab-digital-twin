@@ -56,6 +56,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
   String? _imageUrl;
   XFile? _selectedImage;
   String? _resolvedDeviceId; // The actual device ID used (may have _1, _2 suffix)
+  Future<String>? _deviceIdResolutionFuture; // Memoized future for device ID resolution
   
   // Field locking flags
   bool get _isModelLocked => _deviceSerial == null || _deviceSerial!.isEmpty;
@@ -76,6 +77,21 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
   
   Map<String, dynamic> _sensorRanges = {};
   Map<String, String> _sensorUnits = {};
+  
+  // User-selected pins per sensor, e.g. { 'temperature': 4, 'door': 16 }
+  final Map<String, int> _sensorPins = {};
+  
+  // Per-sensor recommended GPIOs (for external ESP32)
+  final Map<String, List<int>> _recommendedPins = {
+    'temperature': [4, 5, 18, 19],
+    'humidity': [15, 16, 17],
+    'door': [22, 23, 21],
+    'pressure': [32, 33],
+    'co2': [25, 26, 27],
+    'o2': [25, 26, 27],
+    'voltage': [34, 35, 36, 39], // ADC-only pins
+    'vibration': [32, 33],
+  };
   
   // ESP Support Configuration
   String? _espSupportType; // 'external' or 'builtin'
@@ -235,6 +251,15 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                           : null, // Disable back button if device uploaded and on network step (2)
                     )
                   : null,
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.home),
+              tooltip: 'Exit to Home',
+              onPressed: () {
+                Navigator.of(context).popUntil((route) => route.isFirst);
+              },
+            ),
+          ],
         ),
       body: Consumer<app_auth.AuthProvider>(
         builder: (context, authProvider, child) {
@@ -778,6 +803,14 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                       if (value && sensor != 'door' && !_sensorRanges.containsKey(sensor)) {
                         _sensorRanges[sensor] = {'min': 0, 'max': 100};
                         _sensorUnits[sensor] = _getDefaultUnit(sensor);
+                      }
+                      
+                      // Initialize pin with first recommended option if not set
+                      if (value && !_sensorPins.containsKey(sensor)) {
+                        final rec = _recommendedPins[sensor];
+                        if (rec != null && rec.isNotEmpty) {
+                          _sensorPins[sensor] = rec.first;
+                        }
                       }
                       
                       // Trigger auto-detection when sensors change
@@ -1561,14 +1594,46 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                 ),
                 const SizedBox(height: 8),
                 FutureBuilder<String>(
-                  future: _deviceSerial != null 
-                      ? _getUniqueDeviceId(_deviceSerial!)
-                      : Future.value("SERIAL"),
+                  future: _deviceIdResolutionFuture ??= () async {
+                    // Resolve device ID when network step is shown to get correct suffix (_1, _2, etc.)
+                    if (_deviceSerial != null && _deviceSerial!.isNotEmpty) {
+                      // If already resolved, return cached value
+                      if (_resolvedDeviceId != null) {
+                        return _resolvedDeviceId!;
+                      }
+                      // Otherwise resolve it now
+                      final resolved = await _getUniqueDeviceId(_deviceSerial!);
+                      // Cache it for future use
+                      if (mounted) {
+                        setState(() {
+                          _resolvedDeviceId = resolved;
+                        });
+                      }
+                      return resolved;
+                    }
+                    return _deviceSerial ?? "SERIAL";
+                  }(),
                   builder: (context, snapshot) {
-                    final deviceId = snapshot.data ?? "SERIAL";
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return Row(
+                        children: [
+                          SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Resolving device ID...',
+                            style: TextStyle(color: Colors.blue.shade700, fontSize: 13),
+                          ),
+                        ],
+                      );
+                    }
+                    final deviceId = snapshot.data ?? (_resolvedDeviceId ?? _deviceSerial ?? "SERIAL");
                     return Text(
                       'The device email will be: $deviceId@lab.local',
-                      style: TextStyle(color: Colors.blue.shade900, fontSize: 13),
+                      style: TextStyle(color: Colors.blue.shade900, fontSize: 13, fontWeight: FontWeight.w600),
                     );
                   },
                 ),
@@ -2403,10 +2468,32 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
       // Final step - download code
       await _generateAndSaveCode();
     } else if (_currentStep == 2) {
+      // Check permissions BEFORE attempting upload
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+      final user = authProvider.user;
+      final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
+      
+      if (!canAddDevice) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Access Denied: Only Owners and Admins can create devices. Please log in with an owner or admin account.'),
+              backgroundColor: Colors.red,
+              duration: Duration(seconds: 5),
+            ),
+          );
+        }
+        return; // Don't proceed
+      }
+      
       // Upload device to Firebase before generating code
       // Only upload if device hasn't been uploaded yet (prevent duplicates)
       if (!_deviceUploaded) {
-        await _uploadDeviceToFirebase();
+        final uploadSuccess = await _uploadDeviceToFirebase();
+        // Only navigate to next step if upload was successful
+        if (!uploadSuccess) {
+          return; // Don't proceed if upload failed
+        }
       }
       _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
       setState(() => _currentStep++);
@@ -2444,6 +2531,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
         for (final sensor in defaultSensors) {
           if (_selectedSensors.containsKey(sensor)) {
             _selectedSensors[sensor] = true;
+            
             // Initialize sensor ranges and units (skip door - it's boolean)
             if (sensor != 'door') {
               // Use device-specific range if available, otherwise use default
@@ -2457,6 +2545,14 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
               }
               if (!_sensorUnits.containsKey(sensor)) {
                 _sensorUnits[sensor] = _getDefaultUnit(sensor);
+              }
+            }
+            
+            // Initialize pin with first recommended option if not set
+            if (!_sensorPins.containsKey(sensor)) {
+              final rec = _recommendedPins[sensor];
+              if (rec != null && rec.isNotEmpty) {
+                _sensorPins[sensor] = rec.first;
               }
             }
           }
@@ -2699,6 +2795,8 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
             ),
             const SizedBox(height: 16),
             ..._getExternalSensorEquipment(selectedSensors).map((item) => _buildEquipmentItem(item)),
+            const SizedBox(height: 24),
+            _buildEspPinConfigSection(selectedSensors),
           ] else if (_espSupportType == 'builtin') ...[
             // Built-in ESP - Show port/config details
             Text(
@@ -2711,6 +2809,8 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
             ),
             const SizedBox(height: 16),
             _buildBuiltInESPConfig(selectedSensors),
+            const SizedBox(height: 24),
+            _buildEspPinConfigSection(selectedSensors),
           ] else ...[
             // No ESP type selected
             Container(
@@ -2915,6 +3015,89 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
             ),
           ),
         ),
+      ],
+    );
+  }
+  
+  Widget _buildEspPinConfigSection(List<String> sensors) {
+    if (sensors.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'ESP32 Pin Configuration',
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+        
+        // ESP32 Pin Visual Model
+        _buildEsp32PinVisual(sensors),
+        
+        const SizedBox(height: 16),
+        
+        // One dropdown per sensor
+        ...sensors.map((sensor) {
+          final displayName = _getSensorDisplayName(sensor);
+          final recPins = _recommendedPins[sensor] ?? const <int>[];
+          final current = _sensorPins[sensor];
+          
+          // Fallback options if none defined for this sensor
+          final baseOptions = recPins.isNotEmpty
+              ? recPins
+              : <int>[4, 5, 16, 17, 18, 19, 21, 22, 23];
+          
+          // Remove duplicates to prevent Flutter dropdown assertion errors
+          final options = baseOptions.toSet().toList()..sort();
+          
+          // Ensure current value is valid (exists in options list)
+          final validValue = current != null && options.contains(current)
+              ? current
+              : (options.isNotEmpty ? options.first : null);
+          
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$displayName GPIO',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                DropdownButtonFormField<int>(
+                  value: validValue,
+                  decoration: InputDecoration(
+                    border: const OutlineInputBorder(),
+                    helperText: recPins.isNotEmpty
+                        ? 'Recommended: ${recPins.join(', ')}'
+                        : 'Select a free digital GPIO',
+                  ),
+                  items: options
+                      .map((pin) => DropdownMenuItem<int>(
+                            value: pin,
+                            child: Text('GPIO $pin'),
+                          ))
+                      .toList(),
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() {
+                      _sensorPins[sensor] = value;
+                    });
+                  },
+                ),
+              ],
+            ),
+          );
+        }).toList(),
       ],
     );
   }
@@ -3196,8 +3379,20 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
     }
     
     try {
-      // Get the actual device ID (use resolved one if available, otherwise check)
-      final deviceId = _resolvedDeviceId ?? await _getUniqueDeviceId(_deviceSerial!);
+      // Use resolved device ID (should be cached from network step display)
+      // If not cached, resolve it now
+      String deviceId;
+      if (_resolvedDeviceId != null) {
+        deviceId = _resolvedDeviceId!;
+      } else if (_deviceIdResolutionFuture != null) {
+        // Wait for the resolution future if it's in progress
+        deviceId = await _deviceIdResolutionFuture!;
+        _resolvedDeviceId = deviceId;
+      } else {
+        // Resolve it now
+        deviceId = await _getUniqueDeviceId(_deviceSerial!);
+        _resolvedDeviceId = deviceId;
+      }
       final deviceEmail = '$deviceId@lab.local';
       
       // Create credentials content
@@ -3311,28 +3506,36 @@ Generated: ${DateTime.now().toString().split('.')[0]}
   }
   
   /// Check if device with serial number exists and return unique device ID
+  /// Also checks if a device with that ID already exists (handles cases where serial is "2" and device ID "2" exists)
   Future<String> _getUniqueDeviceId(String serialNumber) async {
     try {
       final devices = await _rtdbSource.getDevices();
       
-      // Check if exact serial exists
-      devices.firstWhere(
-        (device) => device.serialNo == serialNumber,
-        orElse: () => throw StateError('Not found'),
-      );
+      // First check if a device with this ID already exists (e.g., serial "2" and device ID "2" exists)
+      final deviceWithIdExists = devices.any((device) => device.id == serialNumber);
       
-      // If exists, find next available ID
-      int suffix = 1;
-      String candidateId = '${serialNumber}_$suffix';
+      // Also check if a device with this serial number exists
+      final deviceWithSerialExists = devices.any((device) => device.serialNo == serialNumber);
       
-      while (devices.any((device) => device.id == candidateId)) {
-        suffix++;
-        candidateId = '${serialNumber}_$suffix';
+      // If either exists, we need to generate a suffix
+      if (deviceWithIdExists || deviceWithSerialExists) {
+        int suffix = 1;
+        String candidateId = '${serialNumber}_$suffix';
+        
+        // Find next available ID that doesn't exist
+        while (devices.any((device) => device.id == candidateId)) {
+          suffix++;
+          candidateId = '${serialNumber}_$suffix';
+        }
+        
+        return candidateId;
       }
       
-      return candidateId;
+      // No conflict - use serial number as device ID
+      return serialNumber;
     } catch (e) {
-      // Serial number doesn't exist yet, use it as-is
+      // Error fetching devices - use serial number as fallback
+      print('⚠️ Error checking device IDs: $e');
       return serialNumber;
     }
   }
@@ -3417,8 +3620,26 @@ Generated: ${DateTime.now().toString().split('.')[0]}
     }
   }
   
-  Future<void> _uploadDeviceToFirebase() async {
-    if (_isUploading) return;
+  Future<bool> _uploadDeviceToFirebase() async {
+    if (_isUploading) return false;
+    
+    // Check user permissions first
+    final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+    final user = authProvider.user;
+    final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
+    
+    if (!canAddDevice) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Access Denied: Only Owners and Admins can create devices.'),
+            backgroundColor: Colors.red,
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+      return false;
+    }
     
     // Don't upload if device already uploaded (prevents duplicates)
     if (_deviceUploaded && _resolvedDeviceId != null) {
@@ -3432,15 +3653,15 @@ Generated: ${DateTime.now().toString().split('.')[0]}
           ),
         );
       }
-      return;
+      return true; // Already uploaded, consider it success
     }
     
     setState(() => _isUploading = true);
     
     try {
-      // Get unique device ID first (may have _1, _2 suffix)
-      // Only get new ID if we don't already have one
-      final deviceId = _resolvedDeviceId ?? await _getUniqueDeviceId(_deviceSerial!);
+      // Always re-resolve device ID to ensure we get the latest state (check for duplicates)
+      // Don't use cached _resolvedDeviceId as it might be stale
+      final deviceId = await _getUniqueDeviceId(_deviceSerial!);
       
       // Double-check if device already exists in Firebase
       final existingDevice = await _rtdbSource.getDeviceById(deviceId);
@@ -3460,7 +3681,7 @@ Generated: ${DateTime.now().toString().split('.')[0]}
           );
         }
         setState(() => _isUploading = false);
-        return;
+        return true; // Device already exists, consider it success
       }
       
       // Check for duplicate serial number only if device ID differs from serial
@@ -3469,7 +3690,7 @@ Generated: ${DateTime.now().toString().split('.')[0]}
         if (!shouldContinue) {
           // User cancelled
           setState(() => _isUploading = false);
-          return;
+          return false; // User cancelled, return false
         }
       }
       
@@ -3486,6 +3707,7 @@ Generated: ${DateTime.now().toString().split('.')[0]}
       
       // Create device profile
       final deviceType = _deviceType == 'other' ? _customDeviceType! : _deviceType!;
+      final deviceEmail = '$deviceId@lab.local';
       
       final profileData = {
         'model': _deviceModel,
@@ -3493,6 +3715,7 @@ Generated: ${DateTime.now().toString().split('.')[0]}
         'type': deviceType,
         'serialNo': _deviceSerial, // Keep original serial number
         'deviceId': deviceId, // Store the actual device ID used
+        'deviceEmail': deviceEmail, // Required by Firebase rules validation
         'buildYear': int.tryParse(_buildYear ?? '2022') ?? 2022,
         'location': _location ?? '',
         'description': _description ?? '',
@@ -3521,9 +3744,6 @@ Generated: ${DateTime.now().toString().split('.')[0]}
         'timeseriesSource': '/timeseries/$deviceId',
         'alertsSource': '/alerts',
       };
-      
-      // Create Firebase Auth user for the device (only if device not already uploaded)
-      final deviceEmail = '$deviceId@lab.local';
       
       // Only create auth user if device wasn't already uploaded
       if (!_deviceUploaded) {
@@ -3574,12 +3794,20 @@ Generated: ${DateTime.now().toString().split('.')[0]}
           ),
         );
       }
+      
+      return true; // Success
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error uploading device: $e')),
+          SnackBar(
+            content: Text('Error uploading device: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 4),
+          ),
         );
       }
+      print('❌ Error uploading device: $e');
+      return false; // Failed
     } finally {
       setState(() => _isUploading = false);
     }
@@ -4013,7 +4241,6 @@ void handleWiFiDisconnection() {
   }
   
   String _generatePinDefinitions(List<String> sensors) {
-    // Check if built-in ESP with online config
     final isBuiltIn = _espSupportType == 'builtin';
     final hasOnlineConfig = _hasBuiltInESP && _foundDeviceInfo != null;
     
@@ -4022,93 +4249,44 @@ void handleWiFiDisconnection() {
 #define ALARM_LED_PIN 21
 ''';
     
-    if (isBuiltIn && hasOnlineConfig) {
-      // Use detected ports from online config (mock for now - would come from _foundDeviceInfo)
-      // This would be parsed from device-specific port mapping
-      pins += '// Built-in ESP32 - Using device-specific ports\n';
-      int pinCounter = 4;
-      for (String sensor in sensors) {
-        switch (sensor) {
-          case 'temperature':
-            pins += '#define TEMP_SENSOR_PIN $pinCounter  // Built-in temperature port\n';
-            break;
-          case 'humidity':
-            pins += '#define HUMIDITY_SENSOR_PIN ${pinCounter + 1}  // Built-in humidity port\n';
-            break;
-          case 'door':
-            pins += '#define DOOR_SENSOR_PIN $pinCounter  // Built-in door sensor port\n';
-            break;
-          case 'pressure':
-            pins += '#define PRESSURE_SENSOR_PIN $pinCounter  // Built-in pressure port\n';
-            break;
-          case 'co2':
-            pins += '#define CO2_SENSOR_PIN $pinCounter  // Built-in CO2 port\n';
-            break;
-          case 'o2':
-            pins += '#define O2_SENSOR_PIN $pinCounter  // Built-in O2 port\n';
-            break;
-          case 'battery':
-            pins += '#define BATTERY_MONITOR_PIN $pinCounter  // Built-in battery monitor\n';
-            break;
-        }
-        pinCounter++;
-      }
-    } else if (isBuiltIn && !hasOnlineConfig) {
-      // Built-in ESP but no online config - use placeholders
-      pins += '// Built-in ESP32 - CONFIGURATION REQUIRED: Replace placeholders with actual port numbers\n';
-      for (String sensor in sensors) {
-        switch (sensor) {
-          case 'temperature':
-            pins += '#define TEMP_SENSOR_PIN <Temp_Sensor_Port>  // TODO: Replace with actual port from device manual\n';
-            break;
-          case 'humidity':
-            pins += '#define HUMIDITY_SENSOR_PIN <Humidity_Sensor_Port>  // TODO: Replace with actual port\n';
-            break;
-          case 'door':
-            pins += '#define DOOR_SENSOR_PIN <Door_Sensor_Port>  // TODO: Replace with actual port\n';
-            break;
-          case 'pressure':
-            pins += '#define PRESSURE_SENSOR_PIN <Pressure_Sensor_Port>  // TODO: Replace with actual port\n';
-            break;
-          case 'co2':
-            pins += '#define CO2_SENSOR_PIN <CO2_Sensor_Port>  // TODO: Replace with actual port\n';
-            break;
-          case 'o2':
-            pins += '#define O2_SENSOR_PIN <O2_Sensor_Port>  // TODO: Replace with actual port\n';
-            break;
-          case 'battery':
-            pins += '#define BATTERY_MONITOR_PIN <Battery_Monitor_Port>  // TODO: Replace with actual port\n';
-            break;
-        }
-      }
-    } else {
-      // External sensors - use standard GPIO pins
-      int pinCounter = 4;
-      for (String sensor in sensors) {
-        switch (sensor) {
-          case 'temperature':
-            pins += '#define TEMP_SENSOR_PIN $pinCounter  // External DS18B20 on GPIO $pinCounter\n';
-            break;
-          case 'humidity':
-            pins += '#define HUMIDITY_SENSOR_PIN $pinCounter  // External DHT22 on GPIO $pinCounter\n';
-            break;
-          case 'door':
-            pins += '#define DOOR_SENSOR_PIN $pinCounter  // External magnetic switch on GPIO $pinCounter\n';
-            break;
-          case 'pressure':
-            pins += '#define PRESSURE_SENSOR_PIN $pinCounter  // External BMP280 on GPIO $pinCounter\n';
-            break;
-          case 'co2':
-            pins += '#define CO2_SENSOR_PIN $pinCounter  // External MH-Z19 on GPIO $pinCounter\n';
-            break;
-          case 'o2':
-            pins += '#define O2_SENSOR_PIN $pinCounter  // External O2 sensor on GPIO $pinCounter\n';
-            break;
-          case 'battery':
-            pins += '#define BATTERY_MONITOR_PIN $pinCounter  // External battery monitor on GPIO $pinCounter\n';
-            break;
-        }
-        pinCounter++;
+    for (final sensor in sensors) {
+      final pin = _sensorPins[sensor];
+      
+      // If user didn't choose a pin (should be rare), use a safe fallback
+      final fallbackPin = (_recommendedPins[sensor]?.isNotEmpty ?? false)
+          ? _recommendedPins[sensor]!.first
+          : 4;
+      final actualPin = pin ?? fallbackPin;
+      
+      final commentPrefix = isBuiltIn
+          ? (hasOnlineConfig ? 'Built-in' : 'TODO: verify in device manual')
+          : 'External sensor';
+      
+      switch (sensor) {
+        case 'temperature':
+          pins += '#define TEMP_SENSOR_PIN $actualPin  // $commentPrefix temperature sensor on GPIO $actualPin\n';
+          break;
+        case 'humidity':
+          pins += '#define HUMIDITY_SENSOR_PIN $actualPin  // $commentPrefix humidity sensor on GPIO $actualPin\n';
+          break;
+        case 'door':
+          pins += '#define DOOR_SENSOR_PIN $actualPin  // $commentPrefix door switch on GPIO $actualPin\n';
+          break;
+        case 'pressure':
+          pins += '#define PRESSURE_SENSOR_PIN $actualPin  // $commentPrefix pressure sensor on GPIO $actualPin\n';
+          break;
+        case 'co2':
+          pins += '#define CO2_SENSOR_PIN $actualPin  // $commentPrefix CO2 sensor on GPIO $actualPin\n';
+          break;
+        case 'o2':
+          pins += '#define O2_SENSOR_PIN $actualPin  // $commentPrefix O2 sensor on GPIO $actualPin\n';
+          break;
+        case 'voltage':
+          pins += '#define VOLTAGE_SENSOR_PIN $actualPin  // $commentPrefix voltage monitor on GPIO $actualPin (ADC)\n';
+          break;
+        case 'vibration':
+          pins += '#define VIBRATION_SENSOR_PIN $actualPin  // $commentPrefix vibration sensor on GPIO $actualPin\n';
+          break;
       }
     }
     
@@ -4174,6 +4352,261 @@ void handleWiFiDisconnection() {
   
   String _generateSensorReadingFunctions(List<String> sensors) {
     return ''; // Placeholder for sensor-specific reading functions
+  }
+  
+  /// Build custom ESP32 pin visual model with highlighted recommended pins
+  Widget _buildEsp32PinVisual(List<String> sensors) {
+    // Map of pin number to sensor assignments
+    final pinAssignments = <int, String>{};
+    for (final sensor in sensors) {
+      final pin = _sensorPins[sensor];
+      if (pin != null) {
+        pinAssignments[pin] = sensor;
+      }
+    }
+    
+    // Get sensor colors
+    Color getSensorColor(String sensor) {
+      switch (sensor) {
+        case 'temperature': return Colors.red;
+        case 'humidity': return Colors.blue;
+        case 'door': return Colors.orange;
+        case 'pressure': return Colors.purple;
+        case 'co2': return Colors.green;
+        case 'o2': return Colors.cyan;
+        case 'voltage': return Colors.amber;
+        case 'vibration': return Colors.pink;
+        default: return Colors.grey;
+      }
+    }
+    
+    // Common ESP32 GPIO pins (simplified layout)
+    final leftPins = [2, 4, 5, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33];
+    final rightPins = [34, 35, 36, 39];
+    
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'ESP32 Pin Layout',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: Colors.grey.shade800,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Left side pins
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: leftPins.map((pin) {
+                    final assignedSensor = pinAssignments[pin];
+                    final isRecommended = sensors.any((s) => 
+                      (_recommendedPins[s] ?? []).contains(pin));
+                    final isAssigned = assignedSensor != null;
+                    
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: _buildPinVisual(
+                        pin,
+                        isAssigned,
+                        isAssigned ? getSensorColor(assignedSensor!) : null,
+                        assignedSensor,
+                        sensors,
+                        isRecommended && !isAssigned,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              
+              // ESP32 board representation
+              Container(
+                width: 120,
+                height: 300,
+                margin: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade200,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.grey.shade400, width: 2),
+                ),
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.memory, size: 48, color: Colors.grey.shade600),
+                      const SizedBox(height: 8),
+                      Text(
+                        'ESP32',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              
+              // Right side pins (ADC-only)
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: rightPins.map((pin) {
+                    final assignedSensor = pinAssignments[pin];
+                    final isRecommended = sensors.any((s) => 
+                      (_recommendedPins[s] ?? []).contains(pin));
+                    final isAssigned = assignedSensor != null;
+                    
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: _buildPinVisual(
+                        pin,
+                        isAssigned,
+                        isAssigned ? getSensorColor(assignedSensor!) : null,
+                        assignedSensor,
+                        sensors,
+                        isRecommended && !isAssigned,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Legend
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              _buildLegendItem(Colors.grey.shade300, 'Available'),
+              _buildLegendItem(Colors.blue.shade200, 'Recommended'),
+              ...sensors.map((s) => _buildLegendItem(
+                getSensorColor(s),
+                _getSensorDisplayName(s),
+              )),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildPinVisual(
+    int pin,
+    bool isUsed,
+    Color? sensorColor,
+    String? sensorName,
+    List<String> sensors,
+    bool isRecommended,
+  ) {
+    final color = isUsed 
+        ? (sensorColor ?? Colors.grey)
+        : (isRecommended ? Colors.blue.shade200 : Colors.grey.shade300);
+    
+    return GestureDetector(
+      onTap: () => _showPinAssignmentDialog(pin, sensors),
+      child: Container(
+        width: 60,
+        height: 24,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(
+            color: isUsed 
+                ? (sensorColor?.withOpacity(0.8) ?? Colors.grey)
+                : (isRecommended ? Colors.blue.shade400 : Colors.grey.shade400),
+            width: isUsed ? 2 : 1,
+          ),
+          boxShadow: isUsed ? [
+            BoxShadow(
+              color: (sensorColor ?? Colors.grey).withOpacity(0.3),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
+            ),
+          ] : null,
+        ),
+        child: Center(
+          child: Text(
+            pin.toString(),
+            style: TextStyle(
+              color: isUsed ? Colors.white : Colors.grey.shade700,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+  
+  Widget _buildLegendItem(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 16,
+          height: 16,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: Colors.grey.shade400),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+        ),
+      ],
+    );
+  }
+  
+  void _showPinAssignmentDialog(int pin, List<String> sensors) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Assign GPIO $pin'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: sensors.map((sensor) {
+            final isAssigned = _sensorPins[sensor] == pin;
+            return ListTile(
+              leading: Icon(_getSensorIcon(sensor)),
+              title: Text(_getSensorDisplayName(sensor)),
+              trailing: isAssigned 
+                  ? Icon(Icons.check, color: Colors.green) 
+                  : null,
+              onTap: () {
+                setState(() {
+                  _sensorPins[sensor] = pin;
+                });
+                Navigator.pop(context);
+              },
+            );
+          }).toList(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
   }
 }
 

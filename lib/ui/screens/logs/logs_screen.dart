@@ -74,7 +74,8 @@ class _LogsScreenState extends State<LogsScreen> {
       
       final allActions = <LogModel>[];
       
-      // Load device actions from timeseries data
+      // Detect changes from timeseries data (read-only, not saved to Firebase)
+      print('🔍 Detecting device actions from timeseries...');
       for (final device in devices) {
         if (device.id != null) {
           final actions = await _getDeviceActions(device.id!, device.name ?? 'Unknown Device');
@@ -88,7 +89,7 @@ class _LogsScreenState extends State<LogsScreen> {
       allActions.addAll(maintenanceActions);
       print('🔧 Added ${maintenanceActions.length} maintenance actions');
       
-      // Load device status changes (online/offline)
+      // Load device status changes (online/offline) - track from timeseries
       print('📡 Loading device status changes...');
       final statusActions = await _getDeviceStatusChanges(devices);
       allActions.addAll(statusActions);
@@ -138,71 +139,76 @@ class _LogsScreenState extends State<LogsScreen> {
         final currentDoor = current['door'];
         final previousDoor = previous['door'];
         if (currentDoor != previousDoor) {
-          actions.add(LogModel(
-            id: 'door_action_$i',
+          final log = LogModel(
+            id: 'door_action_${deviceId}_${timestamp.millisecondsSinceEpoch}',
             timestamp: timestamp,
             message: currentDoor == 1 ? 'Door closed' : 'Door opened',
             type: 'device_action',
             userId: 'system',
             userName: 'System',
             deviceId: deviceName,
-          ));
+          );
+          actions.add(log);
         }
         
         // Temperature changes
         final tempChange = _detectTemperatureChange(current, previous, deviceType);
         if (tempChange != null) {
-          actions.add(LogModel(
-            id: 'temp_action_$i',
+          final log = LogModel(
+            id: 'temp_action_${deviceId}_${timestamp.millisecondsSinceEpoch}',
             timestamp: timestamp,
             message: tempChange,
             type: 'device_action',
             userId: 'system',
             userName: 'System',
             deviceId: deviceName,
-          ));
+          );
+          actions.add(log);
         }
         
         // Humidity changes (incubator only)
         final humidityChange = _detectHumidityChange(current, previous);
         if (humidityChange != null) {
-          actions.add(LogModel(
-            id: 'humidity_action_$i',
+          final log = LogModel(
+            id: 'humidity_action_${deviceId}_${timestamp.millisecondsSinceEpoch}',
             timestamp: timestamp,
             message: humidityChange,
             type: 'device_action',
             userId: 'system',
             userName: 'System',
             deviceId: deviceName,
-          ));
+          );
+          actions.add(log);
         }
         
         // CO2 changes (incubator only)
         final co2Change = _detectCO2Change(current, previous);
         if (co2Change != null) {
-          actions.add(LogModel(
-            id: 'co2_action_$i',
+          final log = LogModel(
+            id: 'co2_action_${deviceId}_${timestamp.millisecondsSinceEpoch}',
             timestamp: timestamp,
             message: co2Change,
             type: 'device_action',
             userId: 'system',
             userName: 'System',
             deviceId: deviceName,
-          ));
+          );
+          actions.add(log);
         }
         
         // Vibration changes (freezer only)
         final vibrationChange = _detectVibrationChange(current, previous);
         if (vibrationChange != null) {
-          actions.add(LogModel(
-            id: 'vibration_action_$i',
+          final log = LogModel(
+            id: 'vibration_action_${deviceId}_${timestamp.millisecondsSinceEpoch}',
             timestamp: timestamp,
             message: vibrationChange,
             type: 'device_action',
             userId: 'system',
             userName: 'System',
             deviceId: deviceName,
-          ));
+          );
+          actions.add(log);
         }
       }
       
@@ -220,6 +226,8 @@ class _LogsScreenState extends State<LogsScreen> {
 
   Future<List<LogModel>> _getMaintenanceActions() async {
     try {
+      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+      
       // Get maintenance data from Firebase using a timeout
       final maintenanceStream = MaintenanceService.getMaintenance();
       final maintenanceRecords = await maintenanceStream.first.timeout(
@@ -247,7 +255,7 @@ class _LogsScreenState extends State<LogsScreen> {
         final scheduledBy = record['scheduledBy'] as String;
         final userName = scheduledBy.split('@')[0]; // Extract name from email
         
-        actions.add(LogModel(
+        final creationLog = LogModel(
           id: 'mnt_created_${record['id']}',
           timestamp: createdAt,
           message: 'Maintenance scheduled: ${record['type']} for ${record['deviceName']}',
@@ -255,7 +263,8 @@ class _LogsScreenState extends State<LogsScreen> {
           userId: scheduledBy,
           userName: userName,
           deviceId: record['deviceName'] as String,
-        ));
+        );
+        actions.add(creationLog);
         
         print('✅ Added maintenance creation log: ${record['type']} for ${record['deviceName']}');
         
@@ -263,7 +272,7 @@ class _LogsScreenState extends State<LogsScreen> {
         if (record['status'] == 'completed' && record['completedAt'] != null) {
           final completedAt = DateTime.fromMillisecondsSinceEpoch(record['completedAt'] as int);
           
-          actions.add(LogModel(
+          final completionLog = LogModel(
             id: 'mnt_completed_${record['id']}',
             timestamp: completedAt,
             message: 'Maintenance completed: ${record['type']} for ${record['deviceName']}',
@@ -271,7 +280,8 @@ class _LogsScreenState extends State<LogsScreen> {
             userId: scheduledBy,
             userName: userName,
             deviceId: record['deviceName'] as String,
-          ));
+          );
+          actions.add(completionLog);
           
           print('✅ Added maintenance completion log: ${record['type']} for ${record['deviceName']}');
         }
@@ -287,28 +297,75 @@ class _LogsScreenState extends State<LogsScreen> {
 
   Future<List<LogModel>> _getDeviceStatusChanges(List<dynamic> devices) async {
     try {
+      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
       final actions = <LogModel>[];
       
       for (final device in devices) {
-        if (device.id != null && device.liveData != null) {
+        if (device.id != null) {
           final deviceName = device.name ?? 'Unknown Device';
-          // DeviceData is an object, not a Map - use property access
-          final status = device.liveData.status;
-          final timestamp = device.liveData.timestamp.millisecondsSinceEpoch;
           
-          final statusTime = DateTime.fromMillisecondsSinceEpoch(timestamp);
+          // Get recent timeseries data to track status changes
+          final now = DateTime.now();
+          final yesterday = now.subtract(const Duration(hours: 24));
           
-          // Create log for current status
-          final statusMessage = status == 'online' ? 'Device came online' : 'Device went offline';
-          actions.add(LogModel(
-            id: 'status_${device.id}_${timestamp}',
-            timestamp: statusTime,
-            message: statusMessage,
-            type: 'system_action',
-            userId: 'system',
-            userName: 'System',
-            deviceId: deviceName,
-          ));
+          final timeseriesData = await deviceProvider.getTimeseriesData(device.id!, yesterday, now);
+          
+          if (timeseriesData.length >= 2) {
+            // Track status changes by comparing consecutive timeseries entries
+            String? previousStatus;
+            
+            for (int i = 0; i < timeseriesData.length; i++) {
+              final entry = timeseriesData[i];
+              final timestamp = DateTime.fromMillisecondsSinceEpoch(entry['timestamp'] ?? 0);
+              
+              // Determine current status from timeseries data
+              String? currentStatus;
+              if (entry['status'] != null) {
+                currentStatus = entry['status'].toString();
+              } else if (device.liveData != null) {
+                // Fallback to liveData if status not in timeseries
+                currentStatus = device.liveData.status;
+              }
+              
+              // Only log when status actually changes
+              if (currentStatus != null && previousStatus != null && currentStatus != previousStatus) {
+                final statusMessage = currentStatus == 'online' ? 'Device came online' : 'Device went offline';
+                final log = LogModel(
+                  id: 'status_${device.id}_${timestamp.millisecondsSinceEpoch}',
+                  timestamp: timestamp,
+                  message: statusMessage,
+                  type: 'system_action',
+                  userId: 'system',
+                  userName: 'System',
+                  deviceId: deviceName,
+                );
+        actions.add(log);
+              }
+              
+              previousStatus = currentStatus;
+            }
+          } else if (device.liveData != null) {
+            // If no timeseries data, use current liveData status (but only if it's a new status)
+            final status = device.liveData.status;
+            final timestamp = device.liveData.timestamp.millisecondsSinceEpoch;
+            final statusTime = DateTime.fromMillisecondsSinceEpoch(timestamp);
+            
+            // Only create log if this is a recent status change (within last hour)
+            final timeDiff = now.difference(statusTime);
+            if (timeDiff.inHours < 1) {
+              final statusMessage = status == 'online' ? 'Device came online' : 'Device went offline';
+              final log = LogModel(
+                id: 'status_${device.id}_${timestamp}',
+                timestamp: statusTime,
+                message: statusMessage,
+                type: 'system_action',
+                userId: 'system',
+                userName: 'System',
+                deviceId: deviceName,
+              );
+        actions.add(log);
+            }
+          }
         }
       }
       
@@ -424,17 +481,44 @@ class _LogsScreenState extends State<LogsScreen> {
           color: Colors.white,
         ),
         actions: [
-          Container(
-            margin: const EdgeInsets.only(right: 8),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
-              shape: BoxShape.circle,
-            ),
-            child: IconButton(
-              icon: const Icon(Icons.filter_list_rounded, color: Colors.white),
-              onPressed: _showFilterDialog,
-              tooltip: 'Filter Logs',
-            ),
+          Consumer2<AuthProvider, DeviceProvider>(
+            builder: (context, authProvider, deviceProvider, child) {
+              final user = authProvider.user;
+              final canClearLogs = user?.role == AppConstants.roleOwner || user?.role == AppConstants.roleAdmin;
+              
+              if (!canClearLogs) {
+                return const SizedBox.shrink();
+              }
+              
+              // Check if there are any logs to clear
+              final hasAlerts = deviceProvider.alerts.isNotEmpty;
+              final hasTimeseries = _timeseriesData.isNotEmpty;
+              final hasDeviceActions = _deviceActionLogs.isNotEmpty;
+              final hasLogs = hasAlerts || hasTimeseries || hasDeviceActions;
+              
+              if (!hasLogs) {
+                return const SizedBox.shrink();
+              }
+              
+              // Determine if we should show filter-specific clear or clear all
+              final isFiltered = _selectedFilter != 'All';
+              final filterType = _getLogTypeFromFilter(_selectedFilter);
+              
+              return Container(
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withOpacity(0.2),
+                  shape: BoxShape.circle,
+                ),
+                child: IconButton(
+                  icon: const Icon(Icons.delete_sweep, color: Colors.white),
+                  onPressed: () => isFiltered && filterType != null
+                      ? _showClearFilteredLogsDialog(context, _selectedFilter, filterType)
+                      : _showClearAllLogsDialog(context),
+                  tooltip: isFiltered ? 'Clear $selectedFilter Logs' : 'Clear All Logs',
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -886,6 +970,59 @@ class _LogsScreenState extends State<LogsScreen> {
                 ],
               ),
             ),
+            // Delete button for alert logs (only for owner/admin)
+            if (log.type == 'alert_action' && log.id != null && 
+                (userRole == AppConstants.roleOwner || userRole == AppConstants.roleAdmin))
+              Consumer<DeviceProvider>(
+                builder: (context, deviceProvider, child) {
+                  return IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    color: AppColors.error,
+                    onPressed: () async {
+                      // Show confirmation dialog
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('Delete Alert'),
+                          content: Text('Are you sure you want to delete this alert?\n\n${log.message}'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(context).pop(false),
+                              child: const Text('Cancel'),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.of(context).pop(true),
+                              style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                              child: const Text('Delete'),
+                            ),
+                          ],
+                        ),
+                      );
+                      
+                      if (confirmed == true && log.id != null) {
+                        final success = await deviceProvider.deleteAlert(log.id!);
+                        if (success && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Alert deleted successfully'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        } else if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Failed to delete alert: ${deviceProvider.error ?? "Unknown error"}'),
+                              backgroundColor: AppColors.error,
+                              duration: const Duration(seconds: 3),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    tooltip: 'Delete alert',
+                  );
+                },
+              ),
           ],
         ),
       ),
@@ -1077,6 +1214,23 @@ class _LogsScreenState extends State<LogsScreen> {
     return 'Data update - ${readings.join(', ')}';
   }
 
+  String? _getLogTypeFromFilter(String filter) {
+    switch (filter) {
+      case 'Device Actions':
+        return 'device_action';
+      case 'User Actions':
+        return 'user_action';
+      case 'Alert Actions':
+        return 'alert_action';
+      case 'System Actions':
+        return 'system_action';
+      case 'Admin Actions':
+        return 'admin_action';
+      default:
+        return null;
+    }
+  }
+
   String _getLogTypeFromMessage(String message) {
     // Determine log type based on message content
     final lowerMessage = message.toLowerCase();
@@ -1103,62 +1257,267 @@ class _LogsScreenState extends State<LogsScreen> {
     }
   }
 
-  void _showFilterDialog() {
+  void _showClearFilteredLogsDialog(BuildContext context, String filterName, String logType) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.filter_alt_rounded,
-                size: 48,
-                color: AppColors.primary,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.warning, color: AppColors.error, size: 28),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Clear $filterName Logs',
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Filter Options',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Advanced filtering options will be available here.',
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 14,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Text(
-                    'Close',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '⚠️ WARNING: This action cannot be undone!',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'This will permanently delete all $filterName logs from Firebase.',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Text('• All $filterName logs'),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.error.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.error.withOpacity(0.3)),
+              ),
+              child: const Text(
+                'This action is irreversible. Only logs of this type will be deleted. Other log types will remain.',
+                style: TextStyle(fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              
+              // Show loading indicator
+              if (!context.mounted) return;
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (context) => const Center(
+                  child: CircularProgressIndicator(),
+                ),
+              );
+              
+              try {
+                final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+                final success = await deviceProvider.clearLogsByType(logType);
+                
+                if (!context.mounted) return;
+                Navigator.of(context).pop(); // Close loading dialog
+                
+                if (success) {
+                  // Reload logs
+                  await _loadDeviceActionLogs();
+                  
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('$filterName logs cleared successfully'),
+                        backgroundColor: AppColors.success,
+                        duration: const Duration(seconds: 3),
+                      ),
+                    );
+                  }
+                } else {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Failed to clear logs: ${deviceProvider.error ?? "Unknown error"}'),
+                        backgroundColor: AppColors.error,
+                        duration: const Duration(seconds: 3),
+                      ),
+                    );
+                  }
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  Navigator.of(context).pop(); // Close loading dialog if still open
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Error clearing logs: $e'),
+                      backgroundColor: AppColors.error,
+                      duration: const Duration(seconds: 3),
+                    ),
+                  );
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            child: Text('Clear $filterName Logs'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showClearAllLogsDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.warning, color: AppColors.error, size: 28),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'Clear All Logs',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '⚠️ WARNING: This action cannot be undone!',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'This will permanently delete:',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            const Text('• All system alerts'),
+            const Text('• All timeseries data'),
+            const Text('• All maintenance logs'),
+            const Text('• All device action logs'),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.error.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.error.withOpacity(0.3)),
+              ),
+              child: const Text(
+                'This action is irreversible and will permanently remove all historical data. Are you absolutely sure you want to proceed?',
+                style: TextStyle(fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.of(context).pop();
+              
+              // Show loading indicator
+              if (!context.mounted) return;
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (context) => const Center(
+                  child: CircularProgressIndicator(),
+                ),
+              );
+              
+              try {
+                final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+                final success = await deviceProvider.clearAllLogs();
+                
+                if (!context.mounted) return;
+                Navigator.of(context).pop(); // Close loading dialog
+                
+                if (success) {
+                  // Reset loading states and clear data immediately
+                  setState(() {
+                    _deviceActionLogs = [];
+                    _timeseriesData = [];
+                    _isLoadingDeviceActions = false;
+                    _isLoadingTimeseries = false;
+                  });
+                  
+                  // Reload logs (await to ensure they complete)
+                  await Future.wait([
+                    _loadDeviceActionLogs(),
+                    _loadTimeseriesData(),
+                  ]);
+                  
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('All logs cleared successfully'),
+                        backgroundColor: AppColors.success,
+                        duration: Duration(seconds: 3),
+                      ),
+                    );
+                  }
+                } else {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Failed to clear logs: ${deviceProvider.error ?? "Unknown error"}'),
+                        backgroundColor: AppColors.error,
+                        duration: const Duration(seconds: 3),
+                      ),
+                    );
+                  }
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  Navigator.of(context).pop(); // Close loading dialog if still open
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Error clearing logs: $e'),
+                      backgroundColor: AppColors.error,
+                      duration: const Duration(seconds: 3),
+                    ),
+                  );
+                  // Reset loading states on error
+                  setState(() {
+                    _isLoadingDeviceActions = false;
+                    _isLoadingTimeseries = false;
+                  });
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Clear All Logs'),
+          ),
+        ],
       ),
     );
   }

@@ -16,6 +16,7 @@ class AuthProvider with ChangeNotifier {
   bool _isLoading = false;
   String? _error;
   bool _isInitialized = false;
+  bool _isManualLogin = false; // Track if current login was manual (not auto-login)
 
   UserModel? get user => _user;
   bool get isLoading => _isLoading;
@@ -109,7 +110,24 @@ class AuthProvider with ChangeNotifier {
     if (firebaseUser != null) {
       print('🔍 Firebase auth state changed: User detected (${firebaseUser.email})');
       
-      // Check if "Remember Me" was enabled - do this synchronously first
+      // If this is a manual login, always load user data (don't check rememberMe)
+      if (_isManualLogin) {
+        print('✅ Manual login detected, loading user data');
+        _isManualLogin = false; // Reset flag
+        // Run heavy operations in background to prevent UI blocking
+        Future.microtask(() async {
+          try {
+            await _loadUserData(firebaseUser.uid);
+          } catch (e) {
+            print('❌ Error loading user data: $e');
+            _user = null;
+            notifyListeners();
+          }
+        });
+        return;
+      }
+      
+      // For auto-login (Firebase persistence), check "Remember Me"
       final credentials = await AuthStorageService.getSavedCredentials();
       final shouldAutoLogin = await AuthStorageService.shouldAutoLogin();
       
@@ -130,7 +148,7 @@ class AuthProvider with ChangeNotifier {
         });
       } else {
         print('❌ Firebase persistence: Remember Me was disabled, signing out');
-        // Sign out the user since "Remember Me" was not enabled
+        // Sign out the user since "Remember Me" was not enabled (only for auto-login)
         await _authSource!.signOut();
         // Clear the user state immediately to prevent further Firebase calls
         _user = null;
@@ -139,6 +157,7 @@ class AuthProvider with ChangeNotifier {
     } else {
       print('🔍 Firebase auth state changed: No user');
       _user = null;
+      _isManualLogin = false; // Reset flag on logout
       notifyListeners();
     }
   }
@@ -263,6 +282,10 @@ class AuthProvider with ChangeNotifier {
         return false;
       }
       
+      // Mark this as a manual login BEFORE signing in
+      // This prevents _onAuthStateChanged from signing out the user
+      _isManualLogin = true;
+      
       final userCredential = await _authSource!.signInWithEmailAndPassword(
         email: email,
         password: password,
@@ -316,7 +339,10 @@ class AuthProvider with ChangeNotifier {
             password: password,
             rememberMe: true,
           );
-          print('ðŸ’¾ Credentials saved for remember me');
+          print('💾 Credentials saved for remember me');
+        } else {
+          // If rememberMe is false, clear any existing saved credentials
+          await AuthStorageService.clearCredentials();
         }
       }
       

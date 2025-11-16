@@ -195,6 +195,122 @@ class RTDBSource {
     }
   }
 
+  Future<void> deleteAlert(String alertId) async {
+    try {
+      await _database.child('alerts/$alertId').remove();
+    } catch (e) {
+      throw Exception('Failed to delete alert: $e');
+    }
+  }
+
+  Future<void> clearAllAlerts() async {
+    try {
+      await _database.child('alerts').remove();
+    } catch (e) {
+      throw Exception('Failed to clear all alerts: $e');
+    }
+  }
+
+  Future<void> clearAllTimeseriesData() async {
+    try {
+      await _database.child('timeseries').remove();
+    } catch (e) {
+      throw Exception('Failed to clear all timeseries data: $e');
+    }
+  }
+
+  Future<void> clearAllMaintenanceLogs() async {
+    try {
+      await _database.child('maintenance').remove();
+    } catch (e) {
+      throw Exception('Failed to clear all maintenance logs: $e');
+    }
+  }
+
+  // Log operations
+  Future<void> saveLog(Map<String, dynamic> logData) async {
+    try {
+      final logRef = _database.child('logs').push();
+      await logRef.set({
+        ...logData,
+        'id': logRef.key,
+      });
+    } catch (e) {
+      throw Exception('Failed to save log: $e');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getLogs() async {
+    try {
+      final snapshot = await _database.child('logs').get();
+      
+      if (snapshot.exists) {
+        final data = Map<String, dynamic>.from(snapshot.value as Map);
+        return data.entries.map<Map<String, dynamic>>((entry) {
+          return {
+            'id': entry.key,
+            ...Map<String, dynamic>.from(entry.value),
+          };
+        }).toList();
+      }
+      return [];
+    } catch (e) {
+      throw Exception('Failed to get logs: $e');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getLogsByType(String type) async {
+    try {
+      final snapshot = await _database.child('logs').get();
+      
+      if (snapshot.exists) {
+        final data = Map<String, dynamic>.from(snapshot.value as Map);
+        return data.entries
+            .where((entry) => entry.value['type'] == type)
+            .map<Map<String, dynamic>>((entry) => {
+              'id': entry.key,
+              ...Map<String, dynamic>.from(entry.value),
+            })
+            .toList();
+      }
+      return [];
+    } catch (e) {
+      throw Exception('Failed to get logs by type: $e');
+    }
+  }
+
+  Future<void> clearLogsByType(String type) async {
+    try {
+      final snapshot = await _database.child('logs').get();
+      
+      if (snapshot.exists) {
+        final data = Map<String, dynamic>.from(snapshot.value as Map);
+        final updates = <String, dynamic>{};
+        
+        // Remove all logs of the specified type
+        for (final entry in data.entries) {
+          if (entry.value['type'] == type) {
+            updates['${entry.key}'] = null;
+          }
+        }
+        
+        if (updates.isNotEmpty) {
+          await _database.child('logs').update(updates);
+        }
+      }
+    } catch (e) {
+      throw Exception('Failed to clear logs by type: $e');
+    }
+  }
+
+  Future<void> clearAllLogs() async {
+    try {
+      await _database.child('logs').remove();
+    } catch (e) {
+      throw Exception('Failed to clear all logs: $e');
+    }
+  }
+
   Future<void> createAlert(Map<String, dynamic> alertData) async {
     try {
       final alertRef = _database.child('alerts').push();
@@ -284,7 +400,6 @@ class RTDBSource {
 
   Future<List<Map<String, dynamic>>> getTimeseriesData(String deviceId, DateTime startDate, DateTime endDate) async {
     try {
-      print('📊 Fetching timeseries data for $deviceId from $startDate to $endDate');
       final List<Map<String, dynamic>> data = [];
       
       // NEW STRUCTURE: /timeseries/{serial}/{YYYYMMDD}/{HHMM}/
@@ -298,8 +413,6 @@ class RTDBSource {
         dateKeys.add(dateKey);
         currentDate = currentDate.add(const Duration(days: 1));
       }
-      
-      print('📅 Date keys to fetch: $dateKeys');
       
       // Fetch data for each date
       for (final dateKey in dateKeys) {
@@ -360,16 +473,8 @@ class RTDBSource {
         }
       }
       
-      print('📈 Collected ${data.length} timeseries entries');
-      
       // Sort by timestamp (newest first) - ensure all timestamps are in milliseconds
       data.sort((a, b) => (b['timestamp'] as int).compareTo(a['timestamp'] as int));
-      
-      // Debug: Show first few converted timestamps
-      if (data.isNotEmpty) {
-        print('📊 Data sorting complete. First entry converted timestamp: ${data.first['timestamp']} = ${DateTime.fromMillisecondsSinceEpoch(data.first['timestamp'])}');
-        print('📊 Data sorting complete. Last entry converted timestamp: ${data.last['timestamp']} = ${DateTime.fromMillisecondsSinceEpoch(data.last['timestamp'])}');
-      }
       
       return data;
     } catch (e) {

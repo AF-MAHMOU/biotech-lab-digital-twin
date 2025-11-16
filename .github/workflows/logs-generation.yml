@@ -1,0 +1,32 @@
+name: Logs Generation
+
+on:
+  schedule:
+    # Run every 5 minutes to detect changes from timeseries data
+    - cron: '*/5 * * * *'
+  workflow_dispatch: # Allow manual triggering
+
+jobs:
+  generate-logs:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18'
+    
+    - name: Install dependencies
+      working-directory: ./github-actions/logs-generation
+      run: npm install
+    
+    - name: Generate logs from timeseries
+      working-directory: ./github-actions/logs-generation
+      env:
+        FIREBASE_SERVICE_ACCOUNT: ${{ secrets.LOGS_GENERATION_BOT }}
+        FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+      run: node index.js
+
