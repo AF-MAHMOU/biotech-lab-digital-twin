@@ -266,19 +266,47 @@ async function getTimeseriesData(deviceId, startTime, endTime) {
     const data = snapshot.val();
     const entries = [];
     
-    // Flatten the nested structure (date/hour/minute)
+    // Flatten the nested structure: timeseries/{deviceId}/{YYYYMMDD}/{HHmm}/...
+    // Example: timeseries/20220000007549/20251116/0751/...
     for (const dateKey in data) {
-      for (const hourKey in data[dateKey]) {
-        for (const minuteKey in data[dateKey][hourKey]) {
-          const entry = data[dateKey][hourKey][minuteKey];
-          const entryTime = entry.timestamp || Date.parse(`${dateKey} ${hourKey}:${minuteKey}`);
-          
-          if (entryTime >= startTime && entryTime <= endTime) {
-            entries.push({
-              ...entry,
-              timestamp: entryTime,
-            });
+      // dateKey is in format "YYYYMMDD" (e.g., "20251116")
+      const dateData = data[dateKey];
+      
+      for (const minuteKey in dateData) {
+        // minuteKey is in format "HHmm" (e.g., "0751" = 07:51)
+        const entry = dateData[minuteKey];
+        
+        if (!entry || typeof entry !== 'object') {
+          continue;
+        }
+        
+        // Normalize timestamp (handle both seconds and milliseconds)
+        let entryTime = entry.timestamp;
+        if (entryTime) {
+          // If timestamp is in seconds (less than year 2001 in ms), convert to milliseconds
+          if (entryTime < 946684800000) {
+            entryTime = entryTime * 1000;
           }
+        } else {
+          // Parse from dateKey and minuteKey if no timestamp
+          // dateKey: "20251116", minuteKey: "0751"
+          const year = parseInt(dateKey.substring(0, 4));
+          const month = parseInt(dateKey.substring(4, 6)) - 1; // JS months are 0-indexed
+          const day = parseInt(dateKey.substring(6, 8));
+          const hour = parseInt(minuteKey.substring(0, 2));
+          const minute = parseInt(minuteKey.substring(2, 4));
+          entryTime = new Date(year, month, day, hour, minute).getTime();
+        }
+        
+        // Filter by time range (convert to milliseconds if needed)
+        const startMs = startTime < 946684800000 ? startTime * 1000 : startTime;
+        const endMs = endTime < 946684800000 ? endTime * 1000 : endTime;
+        
+        if (entryTime >= startMs && entryTime <= endMs) {
+          entries.push({
+            ...entry,
+            timestamp: entryTime,
+          });
         }
       }
     }
@@ -348,9 +376,10 @@ async function main() {
     
     console.log(`📱 Found ${deviceIds.length} devices`);
     
-    // Get timeseries data for last 5 minutes (since we run every 5 minutes)
+    // Get timeseries data for last 24 hours (to catch all recent changes)
+    // This ensures we don't miss data even if the script runs less frequently
     const now = Date.now();
-    const fiveMinutesAgo = now - (5 * 60 * 1000);
+    const twentyFourHoursAgo = now - (24 * 60 * 60 * 1000);
     
     let totalLogsGenerated = 0;
     let totalLogsSaved = 0;
@@ -362,8 +391,8 @@ async function main() {
         
         console.log(`\n🔍 Processing ${deviceName} (${deviceId})...`);
         
-        // Get recent timeseries data
-        const timeseriesData = await getTimeseriesData(deviceId, fiveMinutesAgo, now);
+        // Get recent timeseries data (last 24 hours)
+        const timeseriesData = await getTimeseriesData(deviceId, twentyFourHoursAgo, now);
         
         if (timeseriesData.length < 2) {
           console.log(`   ⏭️  Not enough timeseries data (${timeseriesData.length} entries)`);
