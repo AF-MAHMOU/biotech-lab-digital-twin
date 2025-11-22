@@ -515,7 +515,7 @@ class _LogsScreenState extends State<LogsScreen> {
                   onPressed: () => isFiltered && filterType != null
                       ? _showClearFilteredLogsDialog(context, _selectedFilter, filterType)
                       : _showClearAllLogsDialog(context),
-                  tooltip: isFiltered ? 'Clear $selectedFilter Logs' : 'Clear All Logs',
+                  tooltip: isFiltered ? 'Clear $_selectedFilter Logs' : 'Clear All Logs',
                 ),
               );
             },

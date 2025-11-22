@@ -132,8 +132,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   Consumer<AuthProvider>(
                     builder: (context, authProvider, child) {
                       final user = authProvider.user;
-                      if (user?.role == AppConstants.roleOwner || 
-                          user?.role == AppConstants.roleAdmin) {
+                      // Use isOwner/isAdmin properties which handle special cases (like owner UID)
+                      final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
+                      if (canAddDevice) {
                         return Column(
                           children: [
                             // Expandable Manual Section
@@ -593,7 +594,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
               ElevatedButton(
                 onPressed: () async {
                   Navigator.pop(context);
-                  await _deleteDevice(context, device, deleteTimeseries);
+                  await _deleteDevice(device, deleteTimeseries);
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.red,
@@ -608,21 +609,25 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
   }
   
-  Future<void> _deleteDevice(BuildContext context, DeviceModel device, bool deleteTimeseries) async {
+  Future<void> _deleteDevice(DeviceModel device, bool deleteTimeseries) async {
+    if (!mounted) return;
+    
     try {
       // Show loading
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Row(
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(width: 16),
-              Text('Deleting device...'),
-            ],
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(width: 16),
+                Text('Deleting device...'),
+              ],
+            ),
+            duration: Duration(seconds: 2),
           ),
-          duration: Duration(seconds: 2),
-        ),
-      );
+        );
+      }
       
       // Delete device (with backup)
       final rtdbSource = RTDBSource();
@@ -630,6 +635,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
         device.id,
         deleteTimeseries: deleteTimeseries,
       );
+      
+      // Also delete device_setup if it exists
+      try {
+        await rtdbSource.deleteDeviceSetupRequest(device.id);
+      } catch (e) {
+        // Ignore if device_setup doesn't exist - it's optional
+        print('Note: device_setup not found for ${device.id} (may not exist)');
+      }
       
       if (mounted) {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -954,147 +967,184 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
+          Text(
+            'Open the sections you need. You don\'t have to read everything every time.',
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.grey.shade700,
+            ),
+          ),
+          const SizedBox(height: 16),
           
-          // Introduction
+          // Introduction (non-collapsible)
           _buildSection(
             title: 'Getting Started',
             content: 'Adding a device to the system requires careful preparation and following the correct steps. This guide will walk you through the entire process to ensure successful device integration.',
           ),
           
-          // Section 1: Before You Begin
-          _buildSection(
+          // Section 1: Before You Begin (Collapsible)
+          _buildSectionTile(
             title: '1. Before You Begin - Checklist',
-            content: 'Before starting the device setup, gather the following information:',
-            items: [
-              'Device serial number (found on device label/sticker)',
-              'Device model name (e.g., "BIND UF V 500")',
-              'Device type (freezer, incubator, etc.)',
-              'Device build year (if available)',
-              'Device location in the lab',
-              'Network SSID and password for WiFi connection',
-              'Device manual (for port information if using built-in ESP)',
-            ],
-            imagePlaceholder: '[IMAGE: Device Serial Number Location]',
+            child: _buildSection(
+              title: '1. Before You Begin - Checklist',
+              content: 'Before starting the device setup, gather the following information:',
+              showTitle: false,
+              items: [
+                'Device serial number (found on device label/sticker)',
+                'Device model name (e.g., "BIND UF V 500")',
+                'Device type (freezer, incubator, etc.)',
+                'Device build year (if available)',
+                'Device location in the lab',
+                'Network SSID and password for WiFi connection',
+                'Device manual (for port information if using built-in ESP)',
+              ],
+              visualModel: _buildRequiredInfoVisual(),
+            ),
           ),
           
-          // Section 2: What to Check For
-          _buildSection(
+          // Section 2: What to Check For (Collapsible)
+          _buildSectionTile(
             title: '2. What to Check For',
-            content: 'Important verification steps:',
-            items: [
-              'Verify serial number matches the physical device',
-              'Confirm device type is correctly identified',
-              'Check if device has built-in ESP32 support (consult manual)',
-              'Ensure network credentials are correct and accessible',
-              'Verify sensor compatibility with your device model',
-              'Confirm all required equipment is available (for external sensors)',
-            ],
-            imagePlaceholder: '[IMAGE: Device Information Labels]',
+            child: _buildSection(
+              title: '2. What to Check For',
+              content: 'Important verification steps:',
+              showTitle: false,
+              items: [
+                'Verify serial number matches the physical device',
+                'Confirm device type is correctly identified',
+                'Check if device has built-in ESP32 support (consult manual)',
+                'Ensure network credentials are correct and accessible',
+                'Verify sensor compatibility with your device model',
+                'Confirm all required equipment is available (for external sensors)',
+              ],
+            ),
           ),
           
-          // Section 3: Step-by-Step Process
-          _buildSection(
+          // Section 3: Step-by-Step Process (Collapsible)
+          _buildSectionTile(
             title: '3. Step-by-Step Setup Process',
-            content: 'Follow these steps in order:',
-            items: [
-              'Step 1: Enter device serial number and use search to auto-fill details',
-              'Step 2: Select sensors and configure ESP support type (external or built-in)',
-              'Step 3: Enter network credentials (SSID and password)',
-              'Step 4: Download the generated ESP32 code',
-              'Step 5: Send setup information to tech team (if needed)',
-            ],
-            imagePlaceholder: '[IMAGE: Wizard Steps Overview]',
+            child: _buildSection(
+              title: '3. Step-by-Step Setup Process',
+              content: 'Follow these steps in order:',
+              showTitle: false,
+              items: [
+                'Step 1: Enter device serial number and use search to auto-fill details',
+                'Step 2: Select sensors and configure ESP support type (external or built-in)',
+                'Step 3: Enter network credentials (SSID and password)',
+                'Step 4: Download the generated ESP32 code',
+                'Step 5: Send setup information to tech team (if needed)',
+              ],
+              visualModel: _buildProcessFlowVisual(),
+            ),
           ),
           
-          // Section 4: ESP Support Types
-          _buildSection(
+          // Section 4: ESP Support Types (Collapsible)
+          _buildSectionTile(
             title: '4. Understanding ESP Support Types',
-            content: 'Choose the correct ESP support type for your device:',
-            subsections: [
-              {
-                'title': 'External Sensors',
-                'description': 'Use this if your device requires external ESP32 module and sensors',
-                'checklist': [
-                  'Device does not have built-in WiFi/ESP support',
-                  'You will connect external sensors to ESP32 board',
-                  'You need to wire sensors manually',
-                  'You have all required equipment (see equipment list)',
-                ],
-              },
-              {
-                'title': 'Built-in ESP',
-                'description': 'Use this if your device has integrated ESP32 support',
-                'checklist': [
-                  'Device manual confirms built-in ESP32/WiFi capability',
-                  'Device has USB or direct programming ports',
-                  'Port information is available in device documentation',
-                  'You can upload code directly to the device',
-                ],
-              },
-            ],
-            imagePlaceholder: '[IMAGE: ESP32 External vs Built-in Comparison]',
+            child: _buildSection(
+              title: '4. Understanding ESP Support Types',
+              content: 'Choose the correct ESP support type for your device:',
+              showTitle: false,
+              subsections: [
+                {
+                  'title': 'External Sensors',
+                  'description': 'Use this if your device requires external ESP32 module and sensors',
+                  'checklist': [
+                    'Device does not have built-in WiFi/ESP support',
+                    'You will connect external sensors to ESP32 board',
+                    'You need to wire sensors manually',
+                    'You have all required equipment (see equipment list)',
+                  ],
+                },
+                {
+                  'title': 'Built-in ESP',
+                  'description': 'Use this if your device has integrated ESP32 support',
+                  'checklist': [
+                    'Device manual confirms built-in ESP32/WiFi capability',
+                    'Device has USB or direct programming ports',
+                    'Port information is available in device documentation',
+                    'You can upload code directly to the device',
+                  ],
+                },
+              ],
+              visualModel: _buildEspComparisonVisual(),
+            ),
           ),
           
-          // Section 5: Common Mistakes to Avoid
-          _buildSection(
+          // Section 5: Common Mistakes to Avoid (Collapsible)
+          _buildSectionTile(
             title: '5. What NOT to Do - Common Mistakes',
-            content: 'Avoid these common errors:',
-            items: [
-              'AVOID: Skipping the device search. The search auto-fills important information and reduces manual entry errors.',
-              'AVOID: Entering incorrect serial numbers. This causes device conflicts and prevents proper device identification.',
-              'AVOID: Selecting wrong ESP type. Always check the device manual first to confirm ESP capabilities.',
-              'AVOID: Using weak passwords. Use secure passwords for device authentication to maintain security.',
-              'AVOID: Forgetting to download credentials. Save them securely as they are only shown once during setup.',
-              'AVOID: Skipping equipment gathering. Ensure all parts are available before starting the setup process.',
-              'AVOID: Ignoring placeholder ports. Replace them with actual port numbers from your device manual before uploading code.',
-            ],
-            imagePlaceholder: '[IMAGE: Common Setup Mistakes]',
+            child: _buildSection(
+              title: '5. What NOT to Do - Common Mistakes',
+              content: 'Avoid these common errors:',
+              showTitle: false,
+              items: [
+                'AVOID: Skipping the device search. The search auto-fills important information and reduces manual entry errors.',
+                'AVOID: Entering incorrect serial numbers. This causes device conflicts and prevents proper device identification.',
+                'AVOID: Selecting wrong ESP type. Always check the device manual first to confirm ESP capabilities.',
+                'AVOID: Using weak passwords. Use secure passwords for device authentication to maintain security.',
+                'AVOID: Forgetting to download credentials. Save them securely as they are only shown once during setup.',
+                'AVOID: Skipping equipment gathering. Ensure all parts are available before starting the setup process.',
+                'AVOID: Ignoring placeholder ports. Replace them with actual port numbers from your device manual before uploading code.',
+              ],
+            ),
           ),
           
-          // Section 6: Best Practices
-          _buildSection(
+          // Section 6: Best Practices (Collapsible)
+          _buildSectionTile(
             title: '6. Best Practices',
-            content: 'Follow these recommendations for successful setup:',
-            items: [
-              'RECOMMENDED: Always use the search feature to auto-fill device information and reduce errors.',
-              'RECOMMENDED: Keep device credentials in a secure location for future reference and troubleshooting.',
-              'RECOMMENDED: Test network connection before finalizing setup to ensure proper connectivity.',
-              'RECOMMENDED: Review generated code for placeholder ports when using built-in ESP support.',
-              'RECOMMENDED: Send setup information to tech team for equipment assembly when using external sensors.',
-              'RECOMMENDED: Verify device appears online after setup completion to confirm successful integration.',
-              'RECOMMENDED: Keep device manual handy for reference during setup and troubleshooting.',
-            ],
-            imagePlaceholder: '[IMAGE: Setup Best Practices Checklist]',
+            child: _buildSection(
+              title: '6. Best Practices',
+              content: 'Follow these recommendations for successful setup:',
+              showTitle: false,
+              items: [
+                'RECOMMENDED: Always use the search feature to auto-fill device information and reduce errors.',
+                'RECOMMENDED: Keep device credentials in a secure location for future reference and troubleshooting.',
+                'RECOMMENDED: Test network connection before finalizing setup to ensure proper connectivity.',
+                'RECOMMENDED: Review generated code for placeholder ports when using built-in ESP support.',
+                'RECOMMENDED: Send setup information to tech team for equipment assembly when using external sensors.',
+                'RECOMMENDED: Verify device appears online after setup completion to confirm successful integration.',
+                'RECOMMENDED: Keep device manual handy for reference during setup and troubleshooting.',
+              ],
+            ),
           ),
           
-          // Section 7: Troubleshooting
-          _buildSection(
+          // Section 7: Troubleshooting (Collapsible)
+          _buildSectionTile(
             title: '7. Troubleshooting Tips',
-            content: 'If you encounter issues:',
-            items: [
-              'Device not found in search: Verify serial number and model, or enter manually',
-              'Cannot proceed to next step: Check that all required fields are filled',
-              'Duplicate device warning: Device with same serial already exists - check device list',
-              'Network connection fails: Verify SSID and password are correct',
-              'Code generation fails: Ensure all previous steps are completed',
-              'Device doesn\'t appear online: Check network connection and device power',
-            ],
-            imagePlaceholder: '[IMAGE: Troubleshooting Flowchart]',
+            child: _buildSection(
+              title: '7. Troubleshooting Tips',
+              content: 'If you encounter issues:',
+              showTitle: false,
+              items: [
+                'Device not found in search: Verify serial number and model, or enter manually',
+                'Cannot proceed to next step: Check that all required fields are filled',
+                'Duplicate device warning: Device with same serial already exists - check device list',
+                'Network connection fails: Verify SSID and password are correct',
+                'Code generation fails: Ensure all previous steps are completed',
+                'Device doesn\'t appear online: Check network connection and device power',
+              ],
+              visualModel: _buildTroubleshootingFlowVisual(),
+            ),
           ),
           
-          // Section 8: After Setup
-          _buildSection(
+          // Section 8: After Setup (Collapsible)
+          _buildSectionTile(
             title: '8. After Device Setup',
-            content: 'Once your device is added:',
-            items: [
-              'Device will appear in the devices list',
-              'Tech team will receive setup instructions (if sent)',
-              'You can view device details and live data',
-              'Configure device settings as needed',
-              'Monitor device status and alerts',
-            ],
-            imagePlaceholder: '[IMAGE: Device Dashboard View]',
+            child: _buildSection(
+              title: '8. After Device Setup',
+              content: 'Once your device is added:',
+              showTitle: false,
+              items: [
+                'Device will appear in the devices list',
+                'Tech team will receive setup instructions (if sent)',
+                'You can view device details and live data',
+                'Configure device settings as needed',
+                'Monitor device status and alerts',
+              ],
+              visualModel: _buildDashboardVisual(),
+            ),
           ),
           
           const SizedBox(height: 16),
@@ -1146,25 +1196,50 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
     );
   }
 
+  Widget _buildSectionTile({required String title, required Widget child}) {
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: EdgeInsets.zero,
+        title: Text(
+          title,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: AppColors.primary,
+          ),
+        ),
+        children: [
+          const SizedBox(height: 12),
+          child,
+        ],
+      ),
+    );
+  }
+
   Widget _buildSection({
     required String title,
     required String content,
     List<String>? items,
     List<Map<String, dynamic>>? subsections,
-    String? imagePlaceholder,
+    bool showTitle = true,
+    Widget? visualModel,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: AppColors.primary,
+        if (showTitle) ...[
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: AppColors.primary,
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
+        ],
         Text(
           content,
           style: TextStyle(
@@ -1174,9 +1249,9 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
           ),
         ),
         
-        if (imagePlaceholder != null) ...[
-          const SizedBox(height: 12),
-          _buildManualImage(imagePlaceholder),
+        if (visualModel != null) ...[
+          const SizedBox(height: 16),
+          visualModel,
         ],
         
         if (items != null) ...[
@@ -1282,56 +1357,384 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
     );
   }
 
-  Widget _buildManualImage(String placeholder) {
-    // Only show image for serial number location
-    if (placeholder == '[IMAGE: Device Serial Number Location]') {
-      return Container(
-        width: double.infinity,
-        constraints: const BoxConstraints(minHeight: 200, maxHeight: 400),
-        margin: const EdgeInsets.only(bottom: 16),
-        decoration: BoxDecoration(
-          color: Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.grey.shade300),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.asset(
-            'assets/images/cv-serial-numbers-2.png',
-            fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) {
-              return _buildImagePlaceholder(placeholder);
-            },
+  // Visual Models for Sections
+  Widget _buildRequiredInfoVisual() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.blue.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.blue.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Required Information',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.blue.shade900,
+              fontSize: 14,
+            ),
           ),
-        ),
-      );
-    }
-    
-    // No image for other placeholders (removed)
-    return const SizedBox.shrink();
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _buildInfoCard('Serial', Icons.qr_code),
+              _buildInfoCard('Model', Icons.devices),
+              _buildInfoCard('Type', Icons.category),
+              _buildInfoCard('Location', Icons.location_on),
+              _buildInfoCard('WiFi', Icons.wifi),
+              _buildInfoCard('Manual', Icons.menu_book),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
-  Widget _buildImagePlaceholder(String placeholder) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+  Widget _buildInfoCard(String label, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.blue.shade300),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.image, color: Colors.grey.shade400, size: 40),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              placeholder,
-              style: TextStyle(
-                color: Colors.grey.shade600,
-                fontSize: 12,
-                fontStyle: FontStyle.italic,
-              ),
-              textAlign: TextAlign.center,
+          Icon(icon, size: 16, color: Colors.blue.shade700),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.blue.shade900,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ],
       ),
     );
   }
+
+  Widget _buildProcessFlowVisual() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.green.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.green.shade200),
+      ),
+      child: Column(
+        children: [
+          _buildFlowStep('1', 'Enter Serial', Icons.search, true),
+          _buildFlowArrow(),
+          _buildFlowStep('2', 'Select Sensors', Icons.tune, true),
+          _buildFlowArrow(),
+          _buildFlowStep('3', 'Network Config', Icons.wifi, true),
+          _buildFlowArrow(),
+          _buildFlowStep('4', 'Download Code', Icons.download, true),
+          _buildFlowArrow(),
+          _buildFlowStep('5', 'Send to Tech', Icons.send, false),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFlowStep(String number, String label, IconData icon, bool isRequired) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: isRequired ? Colors.green.shade400 : Colors.grey.shade300,
+          width: 2,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: isRequired ? Colors.green.shade600 : Colors.grey.shade400,
+              shape: BoxShape.circle,
+            ),
+            child: Center(
+              child: Text(
+                number,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Icon(icon, color: Colors.green.shade700, size: 20),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Colors.green.shade900,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFlowArrow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Icon(Icons.arrow_downward, color: Colors.green.shade600, size: 20),
+    );
+  }
+
+  Widget _buildEspComparisonVisual() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.purple.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.purple.shade200),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildEspTypeCard(
+              'External',
+              Icons.extension,
+              Colors.orange,
+              ['ESP32 Board', 'External Sensors', 'Manual Wiring'],
+            ),
+          ),
+          const SizedBox(width: 16),
+          Container(
+            width: 2,
+            height: 120,
+            color: Colors.purple.shade300,
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: _buildEspTypeCard(
+              'Built-in',
+              Icons.memory,
+              Colors.blue,
+              ['Integrated ESP32', 'Direct Upload', 'Port Config'],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEspTypeCard(String title, IconData icon, MaterialColor color, List<String> features) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.shade300, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: color.shade700, size: 24),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: color.shade900,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ...features.map((feature) => Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              children: [
+                Icon(Icons.check_circle, size: 14, color: color.shade600),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    feature,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: color.shade800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTroubleshootingFlowVisual() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.orange.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.bug_report, color: Colors.orange.shade700),
+              const SizedBox(width: 8),
+              Text(
+                'Troubleshooting Flow',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.orange.shade900,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _buildTroubleStep('Issue Found', Icons.warning, Colors.orange),
+          _buildTroubleArrow(),
+          _buildTroubleStep('Check Details', Icons.search, Colors.blue),
+          _buildTroubleArrow(),
+          _buildTroubleStep('Verify Fix', Icons.check_circle, Colors.green),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTroubleStep(String label, IconData icon, MaterialColor color) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.shade300, width: 2),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color.shade700, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: color.shade900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTroubleArrow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Icon(Icons.arrow_downward, color: Colors.orange.shade600, size: 20),
+    );
+  }
+
+  Widget _buildDashboardVisual() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.teal.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.teal.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.dashboard, color: Colors.teal.shade700),
+              const SizedBox(width: 8),
+              Text(
+                'Device Dashboard',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.teal.shade900,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _buildDashboardCard('Device List', Icons.devices, Colors.teal),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildDashboardCard('Live Data', Icons.show_chart, Colors.blue),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _buildDashboardCard('Settings', Icons.settings, Colors.blueGrey),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildDashboardCard('Alerts', Icons.notifications, Colors.orange),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDashboardCard(String label, IconData icon, MaterialColor color) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.shade300),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: color.shade700, size: 24),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: color.shade900,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+
 }

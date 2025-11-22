@@ -191,8 +191,8 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                               end: Alignment.bottomRight,
                               colors: [
                                 AppColors.primary.withOpacity(0.9),
-                                Colors.purple.shade600,
-                                Colors.blue.shade600,
+                                AppColors.primaryLight,
+                                AppColors.primary,
                               ],
                             ),
                             borderRadius: BorderRadius.circular(24),
@@ -328,7 +328,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                       description: 'Predict failures and take preventive action (RUL, health index)',
                       icon: Icons.trending_down_rounded,
                       gradient: LinearGradient(
-                        colors: [Colors.purple.shade400, Colors.red.shade400],
+                        colors: [AppColors.primaryLight, Colors.red.shade400],
                       ),
                       onTap: () {
                         Navigator.push(
@@ -410,7 +410,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                               count: _isLoading ? '...' : _atRiskCount.toString(),
                               icon: Icons.trending_down_rounded,
                               gradient: LinearGradient(
-                                colors: [Colors.purple.shade400, Colors.red.shade400],
+                                colors: [AppColors.primaryLight, Colors.red.shade400],
                               ),
                               isLoading: _isLoading,
                             ),
@@ -750,7 +750,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
           Positioned(
             right: 80,
             top: 20,
-            child: _FloatingParticle(delay: 300, color: Colors.purple.withOpacity(0.3)),
+            child: _FloatingParticle(delay: 300, color: AppColors.primaryLight.withOpacity(0.3)),
           ),
           Positioned(
             left: 100,

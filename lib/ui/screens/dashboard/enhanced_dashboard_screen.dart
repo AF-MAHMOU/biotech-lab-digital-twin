@@ -122,42 +122,29 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       final oneHourAgo = now.subtract(const Duration(hours: 1));
       final twoHoursAgo = now.subtract(const Duration(hours: 2));
       
-      print('🔍 Smart live tracking: Searching for available data...');
-      print('📅 Time range: ${oneHourAgo.toIso8601String()} to ${now.toIso8601String()}');
-      
       // First try to get the last hour of data
       var data = await deviceProvider.getTimeseriesData(_selectedDeviceId!, oneHourAgo, now);
-      print('📊 Attempted to load last hour: ${data.length} entries');
       
       // If no recent data, try getting data from last 2 hours
       if (data.isEmpty) {
         data = await deviceProvider.getTimeseriesData(_selectedDeviceId!, twoHoursAgo, now);
-        print('📊 No recent data, trying last 2 hours: ${data.length} entries');
       }
       
       // If still no data, try getting any available data from today
       if (data.isEmpty) {
         final todayStart = DateTime(now.year, now.month, now.day);
         data = await deviceProvider.getTimeseriesData(_selectedDeviceId!, todayStart, now);
-        print('📊 No recent data, trying today: ${data.length} entries');
       }
       
       // If still no data, try getting all available data within last 24 hours
       if (data.isEmpty) {
         final yesterday = now.subtract(const Duration(hours: 24));
         data = await deviceProvider.getTimeseriesData(_selectedDeviceId!, yesterday, now);
-        print('📊 No today data, trying last 24h: ${data.length} entries');
       }
       
       if (data.isNotEmpty) {
         // Sort by timestamp and filter to show sensible window
         data.sort((a, b) => (a['timestamp'] ?? 0).compareTo(b['timestamp'] ?? 0));
-        
-        print('📊 Raw data sample: ${data.length} entries');
-        if (data.isNotEmpty) {
-          print('📊 First entry timestamp: ${data.first['timestamp']} (${DateTime.fromMillisecondsSinceEpoch(data.first['timestamp'] ?? 0).toIso8601String()})');
-          print('📊 Last entry timestamp: ${data.last['timestamp']} (${DateTime.fromMillisecondsSinceEpoch(data.last['timestamp'] ?? 0).toIso8601String()})');
-        }
         
         // Determine smart tracking window based on data
         final latestTime = data.last['timestamp'] ?? now.millisecondsSinceEpoch;
@@ -167,21 +154,13 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
         final earliestDate = DateTime.fromMillisecondsSinceEpoch(earliestTime);
         final dataSpanHours = latestDate.difference(earliestDate).inHours;
         
-        print('⏰ Data spans ${dataSpanHours}h from ${earliestDate.toIso8601String()} to ${latestDate.toIso8601String()}');
-        
+        // Window selection logic (no logging)
         if (dataSpanHours < 1) {
-          print('🎯 Using flex tracking: Recent data within ${(latestDate.difference(earliestDate).inMinutes)} minutes');
+          // Using flex tracking for recent data
         } else {
-          print('🎯 Using 1-hour window: ${data.length} points over ${dataSpanHours}h');
+          // Using 1-hour window
         }
-      } else {
-        final device = deviceProvider.getDeviceById(_selectedDeviceId ?? '');
-        print('❌ No timeseries data found for ${device?.name ?? _selectedDeviceId}');
-        print('🔍 Tried ranges: last hour, last 2 hours, today, last 24 hours');
-        // No fallback chart creation - let the UI handle empty state appropriately
       }
-      
-      print('📊 Final dataset: ${data.length} entries for live tracking');
       setState(() => _timeseriesData = data);
       
     } catch (e) {
@@ -529,11 +508,28 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     return Consumer<DeviceProvider>(
       builder: (context, deviceProvider, child) {
         final devicesWithLiveData = _getDevicesWithLiveData(deviceProvider.devices);
-        final selectedDevice = _selectedDeviceId != null 
-            ? deviceProvider.getDeviceById(_selectedDeviceId!)
-            : null;
+        
+        // Remove duplicate devices by ID (keep first occurrence)
+        final uniqueDevices = <String, DeviceModel>{};
+        for (final device in devicesWithLiveData) {
+          if (!uniqueDevices.containsKey(device.id)) {
+            uniqueDevices[device.id] = device;
+          }
+        }
+        final deduplicatedDevices = uniqueDevices.values.toList();
+        
+        DeviceModel? selectedDevice;
+        if (_selectedDeviceId != null) {
+          try {
+            selectedDevice = deduplicatedDevices.firstWhere((d) => d.id == _selectedDeviceId);
+          } catch (e) {
+            // Device not found in deduplicated list, try provider or use first available
+            selectedDevice = deviceProvider.getDeviceById(_selectedDeviceId!) ?? 
+                (deduplicatedDevices.isNotEmpty ? deduplicatedDevices.first : null);
+          }
+        }
 
-        if (devicesWithLiveData.isEmpty) {
+        if (deduplicatedDevices.isEmpty) {
           return Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -556,12 +552,18 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
           );
         }
 
+        // Ensure selected device ID is valid
+        final validSelectedId = _selectedDeviceId != null && 
+            deduplicatedDevices.any((d) => d.id == _selectedDeviceId)
+            ? _selectedDeviceId
+            : (deduplicatedDevices.isNotEmpty ? deduplicatedDevices.first.id : null);
+        
         return Column(
           children: [
             DropdownButtonFormField<String>(
-              value: _selectedDeviceId,
+              value: validSelectedId,
               decoration: const InputDecoration(labelText: 'Device', border: OutlineInputBorder()),
-              items: devicesWithLiveData.map((device) {
+              items: deduplicatedDevices.map((device) {
                 final displayText = '${device.name ?? device.model ?? "Unknown"} (${device.location ?? "Unknown Location"})';
                 return DropdownMenuItem(
                   value: device.id,
@@ -2012,6 +2014,64 @@ class _AlertItem extends StatelessWidget {
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
               overflow: TextOverflow.ellipsis,
             ),
+          ),
+          const SizedBox(width: 8),
+          Consumer2<AuthProvider, DeviceProvider>(
+            builder: (context, authProvider, deviceProvider, child) {
+              final user = authProvider.user;
+              final canDelete = user?.role == AppConstants.roleOwner || user?.role == AppConstants.roleAdmin;
+              
+              if (!canDelete) {
+                return const SizedBox.shrink();
+              }
+              
+              return IconButton(
+                icon: const Icon(Icons.delete_outline, size: 20),
+                color: AppColors.error,
+                onPressed: () async {
+                  // Show confirmation dialog
+                  final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Delete Alert'),
+                      content: Text('Are you sure you want to delete this alert?\n\n${alert.message}'),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(false),
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(true),
+                          style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                          child: const Text('Delete'),
+                        ),
+                      ],
+                    ),
+                  );
+                  
+                  if (confirmed == true) {
+                    final success = await deviceProvider.deleteAlert(alert.id);
+                    if (success && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Alert deleted successfully'),
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    } else if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Failed to delete alert: ${deviceProvider.error ?? "Unknown error"}'),
+                          backgroundColor: AppColors.error,
+                          duration: const Duration(seconds: 3),
+                        ),
+                      );
+                    }
+                  }
+                },
+                tooltip: 'Delete alert',
+              );
+            },
           ),
         ],
       ),

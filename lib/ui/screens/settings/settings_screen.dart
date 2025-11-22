@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../state/auth/auth_provider.dart' as app_auth;
+import '../../../state/devices/device_provider.dart';
 import '../../../services/settings_service.dart';
 import '../../../services/maintenance_service.dart';
 import '../../../services/real_notification_service.dart';
@@ -1291,15 +1292,13 @@ class _MaintenanceDialog extends StatefulWidget {
 
 class _MaintenanceDialogState extends State<_MaintenanceDialog> {
   final _formKey = GlobalKey<FormState>();
-  String? _selectedDevice;
+  String? _selectedDeviceId; // Changed to deviceId instead of device name string
   String? _selectedType;
   String? _selectedPriority;
   DateTime _selectedDate = DateTime.now().add(const Duration(days: 7));
   String _reason = '';
   String _customType = ''; // Add custom type field
   bool _isLoading = false;
-
-  final List<String> _deviceTypes = ['Freezer (20220000007549)', 'Incubator (20220000001994)'];
   final List<String> _maintenanceTypes = [
     'compressor_service',
     'general_checkup',
@@ -1332,26 +1331,60 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-              // Device Selection
-              DropdownButtonFormField<String>(
-                value: _selectedDevice,
-                decoration: InputDecoration(
-                  labelText: 'Device',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  prefixIcon: const Icon(Icons.devices),
-                ),
-                items: _deviceTypes.map((device) {
-                  return DropdownMenuItem(
-                    value: device,
-                    child: Text(
-                      device,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 14),
+              // Device Selection - Load from DeviceProvider
+              Consumer<DeviceProvider>(
+                builder: (context, deviceProvider, child) {
+                  final devices = deviceProvider.devices;
+                  
+                  if (devices.isEmpty) {
+                    return Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.warning.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppColors.warning.withOpacity(0.3)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.info_outline, color: AppColors.warning, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'No devices available. Please add devices first.',
+                              style: TextStyle(color: AppColors.textSecondary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  
+                  return DropdownButtonFormField<String>(
+                    value: _selectedDeviceId,
+                    decoration: InputDecoration(
+                      labelText: 'Device',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      prefixIcon: const Icon(Icons.devices),
                     ),
+                    items: devices.map((device) {
+                      final displayName = device.name ?? device.model ?? 'Unknown Device';
+                      final location = device.location ?? 'Unknown Location';
+                      final deviceType = device.type ?? 'other';
+                      final displayText = '$displayName ($deviceType) - $location';
+                      
+                      return DropdownMenuItem(
+                        value: device.id,
+                        child: Text(
+                          displayText,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (value) => setState(() => _selectedDeviceId = value),
+                    validator: (value) => value == null ? 'Please select a device' : null,
                   );
-                }).toList(),
-                onChanged: (value) => setState(() => _selectedDevice = value),
-                validator: (value) => value == null ? 'Please select a device' : null,
+                },
               ),
               
               const SizedBox(height: 16),
@@ -1577,11 +1610,31 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
   Future<void> _scheduleMaintenance() async {
     if (!_formKey.currentState!.validate()) return;
     
+    if (_selectedDeviceId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('❌ Please select a device'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+    
     setState(() => _isLoading = true);
     
     try {
-      final deviceId = _selectedDevice!.contains('20220000007549') ? '20220000007549' : '20220000001994';
-      final deviceType = _selectedDevice!.toLowerCase().contains('freezer') ? 'freezer' : 'incubator';
+      // Get device from DeviceProvider
+      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+      final device = deviceProvider.getDeviceById(_selectedDeviceId!);
+      
+      if (device == null) {
+        throw Exception('Device not found');
+      }
+      
+      // Extract device info
+      final deviceId = device.id;
+      final deviceName = device.name ?? device.model ?? 'Unknown Device';
+      final deviceType = device.type ?? 'other';
       
       // Get current user info
       final user = FirebaseAuth.instance.currentUser;
@@ -1590,7 +1643,7 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
       // Use MaintenanceService to save to Firestore
       await MaintenanceService.scheduleMaintenance(
         deviceId: deviceId,
-        deviceName: _selectedDevice!,
+        deviceName: deviceName,
         deviceType: deviceType,
         maintenanceType: _selectedType == 'custom' ? _customType.trim() : _selectedType!,
         dueDate: _selectedDate,
@@ -1603,7 +1656,7 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('✅ Maintenance scheduled for $_selectedDevice'),
+            content: Text('✅ Maintenance scheduled for $deviceName'),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),

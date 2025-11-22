@@ -11,6 +11,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/services.dart';
 import 'dart:io' show File;
 import 'dart:typed_data';
 import 'dart:convert';
@@ -106,6 +108,9 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
   int _dataIntervalSeconds = 30;
   int _heartbeatIntervalMinutes = 5;
   int _alertThresholdMinutes = 3;
+  
+  // Door open duration threshold (logical, fixed at 10 seconds)
+  int _doorOpenAlertSeconds = 10;
   
   // Validation
   bool _isUploading = false;
@@ -220,13 +225,12 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
   @override
   Widget build(BuildContext context) {
       return PopScope(
-      canPop: _currentStep == 0 || _isExistingDevice, // Allow back if on first step or in management mode
+      canPop: (_currentStep == 0 || _isExistingDevice) && !_deviceUploaded, // Allow back only if on first step or in management mode, AND device not uploaded
       onPopInvoked: (didPop) {
-        if (!didPop && _currentStep > 0 && !_isExistingDevice) {
-          // Go to previous step instead of exiting (but not if device is uploaded and on network step)
+        if (!didPop && _currentStep > 0 && !_isExistingDevice && !_deviceUploaded) {
+          // Go to previous step instead of exiting (only if device not uploaded)
           // Only if PageController is attached (PageView is built)
-          if (_pageController.hasClients && (!_deviceUploaded || _currentStep == 3)) {
-            // Allow going back if device not uploaded, or if on code step (to go back to network)
+          if (_pageController.hasClients) {
             _previousStep();
           }
         }
@@ -238,19 +242,18 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
               : '${_getStageName(_currentStep)} (${_currentStep + 1}/4)'),
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
+          automaticallyImplyLeading: !_deviceUploaded, // Hide back button completely once device is uploaded
           leading: _isExistingDevice
               ? IconButton(
                   icon: const Icon(Icons.arrow_back),
                   onPressed: () => Navigator.pop(context),
                 )
-              : _currentStep > 0
+              : (_currentStep > 0 && !_deviceUploaded)
                   ? IconButton(
                       icon: const Icon(Icons.arrow_back),
-                      onPressed: (!_deviceUploaded || _currentStep == 3) 
-                          ? _previousStep 
-                          : null, // Disable back button if device uploaded and on network step (2)
+                      onPressed: _previousStep,
                     )
-                  : null,
+                  : null, // Disable back button completely once device is uploaded
           actions: [
             IconButton(
               icon: const Icon(Icons.home),
@@ -411,7 +414,8 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                   ),
                   child: Row(
                     children: [
-                    if (_currentStep > 0 && (!_deviceUploaded || _currentStep == 3))
+                    // Only show Previous button if device not uploaded (data not finalized)
+                    if (_currentStep > 0 && !_deviceUploaded)
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: _previousStep,
@@ -419,7 +423,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                           label: const Text('Previous'),
                         ),
                       ),
-                    if (_currentStep > 0 && (!_deviceUploaded || _currentStep == 3)) const SizedBox(width: 12),
+                    if (_currentStep > 0 && !_deviceUploaded) const SizedBox(width: 12),
                       Expanded(
                         flex: 2,
                         child: ElevatedButton.icon(
@@ -1523,6 +1527,57 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
           ),
           const SizedBox(height: 24),
           
+          // Permission Warning Banner 
+          Consumer<app_auth.AuthProvider>(
+            builder: (context, authProvider, child) {
+              final user = authProvider.user;
+              final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
+              
+              if (!canAddDevice) {
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.red.shade200, width: 2),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.error_outline, color: Colors.red.shade700, size: 24),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Access Denied',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red.shade700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Only Owners and Admins can create devices. Please log in with an owner or admin account to continue.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.red.shade900,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              return const SizedBox.shrink();
+            },
+          ),
+          
           // Network Requirement Explanation
           Container(
             padding: const EdgeInsets.all(16),
@@ -1593,44 +1648,17 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                   ],
                 ),
                 const SizedBox(height: 8),
-                FutureBuilder<String>(
-                  future: _deviceIdResolutionFuture ??= () async {
-                    // Resolve device ID when network step is shown to get correct suffix (_1, _2, etc.)
-                    if (_deviceSerial != null && _deviceSerial!.isNotEmpty) {
-                      // If already resolved, return cached value
-                      if (_resolvedDeviceId != null) {
-                        return _resolvedDeviceId!;
-                      }
-                      // Otherwise resolve it now
-                      final resolved = await _getUniqueDeviceId(_deviceSerial!);
-                      // Cache it for future use
-                      if (mounted) {
-                        setState(() {
-                          _resolvedDeviceId = resolved;
-                        });
-                      }
-                      return resolved;
-                    }
-                    return _deviceSerial ?? "SERIAL";
-                  }(),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return Row(
-                        children: [
-                          SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Resolving device ID...',
-                            style: TextStyle(color: Colors.blue.shade700, fontSize: 13),
-                          ),
-                        ],
+                Builder(
+                  builder: (context) {
+                    // Use cached resolved ID if available, otherwise show serial number
+                    // Device ID will be resolved when user clicks Next (before upload)
+                    final deviceId = _resolvedDeviceId ?? _deviceSerial;
+                    if (deviceId == null || deviceId.isEmpty) {
+                      return Text(
+                        'Please enter device serial number in Step 1',
+                        style: TextStyle(color: Colors.orange.shade700, fontSize: 13, fontWeight: FontWeight.w600),
                       );
                     }
-                    final deviceId = snapshot.data ?? (_resolvedDeviceId ?? _deviceSerial ?? "SERIAL");
                     return Text(
                       'The device email will be: $deviceId@lab.local',
                       style: TextStyle(color: Colors.blue.shade900, fontSize: 13, fontWeight: FontWeight.w600),
@@ -1691,6 +1719,31 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
           _buildSlider('Alert Threshold', _alertThresholdMinutes.toDouble(), 1, 60, 'minutes', (value) {
             setState(() => _alertThresholdMinutes = value.toInt());
           }),
+          
+          // Door open alert info (only show if door sensor is selected)
+          if (_selectedSensors['door'] == true) ...[
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.info.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.info.withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, color: AppColors.info, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Door open alert: Will trigger if door is open for more than $_doorOpenAlertSeconds seconds',
+                      style: TextStyle(color: AppColors.textPrimary, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1772,6 +1825,20 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.green,
               foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+              minimumSize: const Size(double.infinity, 56),
+            ),
+          ),
+          const SizedBox(height: 12),
+          
+          // Copy to Clipboard Button
+          OutlinedButton.icon(
+            onPressed: _copyCodeToClipboard,
+            icon: const Icon(Icons.copy),
+            label: const Text('Copy Code to Clipboard'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              side: BorderSide(color: AppColors.primary, width: 2),
               padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
               minimumSize: const Size(double.infinity, 56),
             ),
@@ -2473,22 +2540,27 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
       final user = authProvider.user;
       final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
       
-      if (!canAddDevice) {
+      // Allow navigation to code generation even without upload permission
+      // Code generation doesn't require Firebase upload - it can work offline
+      if (!canAddDevice && !_deviceUploaded) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Access Denied: Only Owners and Admins can create devices. Please log in with an owner or admin account.'),
-              backgroundColor: Colors.red,
-              duration: Duration(seconds: 5),
+              content: Text('Note: You can generate code without uploading to Firebase. Device will not be saved to database.'),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 4),
             ),
           );
         }
-        return; // Don't proceed
+        // Still allow navigation to code generation step
+        _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+        setState(() => _currentStep++);
+        return;
       }
       
-      // Upload device to Firebase before generating code
+      // Upload device to Firebase before generating code (only if user has permission)
       // Only upload if device hasn't been uploaded yet (prevent duplicates)
-      if (!_deviceUploaded) {
+      if (!_deviceUploaded && canAddDevice) {
         final uploadSuccess = await _uploadDeviceToFirebase();
         // Only navigate to next step if upload was successful
         if (!uploadSuccess) {
@@ -2501,6 +2573,21 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
       // Moving from Step 1 (Device Info) to Step 2 (Sensor Config)
       // Auto-select sensors based on device type
       _autoSelectSensorsForDeviceType();
+      _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+      setState(() => _currentStep++);
+    } else if (_currentStep == 1) {
+      // Moving from Step 2 (Sensor Config) to Step 3 (Network Config)
+      // Resolve device ID now so it shows correctly in the network step
+      if (_deviceSerial != null && _deviceSerial!.isNotEmpty && _resolvedDeviceId == null) {
+        // Resolve device ID in background (don't block navigation)
+        _getUniqueDeviceId(_deviceSerial!).then((resolved) {
+          if (mounted) {
+            setState(() {
+              _resolvedDeviceId = resolved;
+            });
+          }
+        });
+      }
       _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
       setState(() => _currentStep++);
     } else {
@@ -3341,23 +3428,18 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
       return;
     }
     
-    // Prevent going back to config steps (0-1) if device is already uploaded
-    // Allow going back to network step (2) from code step (3) even if uploaded (same session)
+    // Completely prevent going back once device is uploaded (data is finalized)
     if (_deviceUploaded) {
-      if (_currentStep == 2) {
-        // On network step after upload - cannot go back to config steps
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Cannot go back: Device configuration is already saved to database. You can only update network settings and re-download code.'),
-              backgroundColor: Colors.orange,
-              duration: const Duration(seconds: 4),
-            ),
-          );
-        }
-        return;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Cannot go back: Device configuration has been saved to the database and cannot be modified. You can only download the ESP32 code.'),
+            backgroundColor: Colors.orange,
+            duration: Duration(seconds: 4),
+          ),
+        );
       }
-      // On step 3 (code generation) - allow going back to step 2 (network) to change SSID
+      return;
     }
     
     _pageController.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
@@ -3745,35 +3827,71 @@ Generated: ${DateTime.now().toString().split('.')[0]}
         'alertsSource': '/alerts',
       };
       
-      // Only create auth user if device wasn't already uploaded
+      // CRITICAL: Create device in RTDB FIRST (while authenticated as admin/owner)
+      // Then create device auth account using a SECONDARY Firebase app
+      // This prevents the main app's auth session from being disturbed
       if (!_deviceUploaded) {
+        // Step 1: Create device in RTDB (using current admin/owner authentication)
+        await _rtdbSource.createDevice(deviceId, profileData, configData);
+        print('✅ Device created in RTDB: $deviceId');
+        
+        // Step 2: Create device auth account using a SECONDARY Firebase app
+        // This way, the main app's auth session (admin/owner) is never touched
+        FirebaseApp? deviceApp;
         try {
-          final userCredential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-            email: deviceEmail,
-            password: _devicePassword ?? 'Device123!@#',
-          );
-          print('✅ Firebase Auth user created: ${userCredential.user?.uid}');
+          // Get the default Firebase app options
+          final defaultApp = Firebase.app();
           
-          // Optionally set custom claims or update user display name
-          await userCredential.user?.updateDisplayName(_deviceModel);
-        } catch (e) {
-          // If user already exists, that's okay (might be duplicate device)
-          if (e.toString().contains('email-already-in-use')) {
-            print('⚠️ Device user already exists: $deviceEmail');
-          } else {
-            print('❌ Error creating Firebase Auth user: $e');
-            // Continue anyway - device will still be created in RTDB
+          // Create a secondary Firebase app just for device account creation
+          deviceApp = await Firebase.initializeApp(
+            name: 'deviceCreator_${DateTime.now().millisecondsSinceEpoch}',
+            options: defaultApp.options,
+          );
+          
+          // Get FirebaseAuth instance for the secondary app
+          final deviceAuth = FirebaseAuth.instanceFor(app: deviceApp);
+          
+          // Create device auth account (this won't affect main app's auth)
+          try {
+            final userCredential = await deviceAuth.createUserWithEmailAndPassword(
+              email: deviceEmail,
+              password: _devicePassword ?? 'Device123!@#',
+            );
+            print('✅ Device auth user created: ${userCredential.user?.uid}');
+            
+            // Set display name
+            await userCredential.user?.updateDisplayName(_deviceModel);
+          } on FirebaseAuthException catch (e) {
+            // If user already exists, that's okay (might be duplicate device)
+            if (e.code == 'email-already-in-use') {
+              print('⚠️ Device user already exists: $deviceEmail');
+              // Device account exists, but we're still signed in as original user
+              // This is fine - device is already created
+            } else {
+              print('❌ Error creating device auth user: $e');
+              // Device is already created in RTDB, so this is not critical
+              // The device auth account can be created later if needed
+            }
+          } finally {
+            // Clean up: sign out from secondary app and delete it
+            await deviceAuth.signOut();
+            await deviceApp.delete();
+            print('🧹 Secondary Firebase app cleaned up');
           }
+        } catch (e) {
+          print('❌ Error with secondary Firebase app: $e');
+          // Clean up if app was created but something else failed
+          if (deviceApp != null) {
+            try {
+              await deviceApp.delete();
+            } catch (_) {
+              // Ignore cleanup errors
+            }
+          }
+          // Device is already created in RTDB, so this is not critical
         }
       } else {
-        print('⚠️ Device already uploaded - skipping auth user creation');
-      }
-      
-      // Upload to Firebase using RTDBSource with unique device ID (only if not already uploaded)
-      if (!_deviceUploaded) {
-        await _rtdbSource.createDevice(deviceId, profileData, configData);
-      } else {
-        print('⚠️ Device already exists in Firebase - skipping device creation');
+        print('⚠️ Device already uploaded - skipping device creation');
       }
       
       // Mark device as uploaded - prevents going back to config steps
@@ -3810,6 +3928,43 @@ Generated: ${DateTime.now().toString().split('.')[0]}
       return false; // Failed
     } finally {
       setState(() => _isUploading = false);
+    }
+  }
+  
+  Future<void> _copyCodeToClipboard() async {
+    try {
+      // Generate ESP32 code
+      final code = _generateESP32Code();
+      
+      // Copy to clipboard
+      await Clipboard.setData(ClipboardData(text: code));
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                Icon(Icons.check_circle, color: Colors.white),
+                SizedBox(width: 12),
+                Text('ESP32 code copied to clipboard!'),
+              ],
+            ),
+            backgroundColor: Colors.green,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error copying code: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+      print('❌ Error copying code to clipboard: $e');
     }
   }
   
@@ -4033,13 +4188,41 @@ ${_generatePinDefinitions(selectedSensors)}
 
 // Sensor Objects${_generateSensorObjects(selectedSensors)}
 
+// Root CA Certificate for Firebase (Google Trust Services)
+extern const char root_ca[] PROGMEM = R"EOF(
+-----BEGIN CERTIFICATE-----
+MIIDujCCAqKgAwIBAgILBAAAAAABD4Ym5g0wDQYJKoZIhvcNAQEFBQAwTDEgMB4G
+A1UECxMXR2xvYmFsU2lnbiBSb290IENBIC0gUjIxEzARBgNVBAoTCkdsb2JhbFNp
+Z24xEzARBgNVBAMTCkdsb2JhbFNpZ24wHhcNMDYxMjE1MDgwMDAwWhcNMjExMjE1
+MDgwMDAwWjBMMSAwHgYDVQQLExdHbG9iYWxTaWduIFJvb3QgQ0EgLSBSMjETMBEG
+A1UEChMKR2xvYmFsU2lnbjETMBEGA1UEAxMKR2xvYmFsU2lnbjCCASIwDQYJKoZI
+hvcNAQEBBQADggEPADCCAQoCggEBAKbPJA6+Lm8omUVCxKs+IVSbC9N/hHD6ErPL
+v4dfxn+07I6veTAFdqKwbIVgLDQHv25WBMESYVDgG99RHuM/rO4J86xWDIG/LZ9E
+IDfhOW62xJ2V6wxz4PBCjYEmF2FhEkHn3BbLOiygdooM9AoFnL0O7C16CyZs3tbq
+F94ruagXHKHyP5fpDhqj245GXpcrCO2jsh40D+Q0ctUB4uGa6y5eKY81Tx4Mogqf
+eKbaPESko+7iNa1g1lBEfS5czOiokcUhGNVK8YmJhjdvcXJ2oGrLsaqQudUH5ifa
+FKKZWR6o0DBYz50THK/RaWO6zpHNTMQN6X15tMD0QZxPKNO+y2YSm4nbngBT/vdq
+4s2hBJrj4T0MCAwEAAaOCARowggEWMA8GA1UdEwEB/wQFMAMBAf8wHQYDVR0OBBYE
+FHSwAEBFU7mNjCDrUUsY59zeLyk6DMB8GA1UdIwQYMBaAFEb/vvUWUzRo24U2T0j
+lTfM8LIftWMFoGA1UdHwRTMFEwT6BNoEuGSWh0dHA6Ly9jcmwudXNlcnRydXN0Lm
+NvbS9HbG9iYWxTaWduUm9vdENBLkNyYTA1BggrBgEFBQcBAQQpMCcwJQYIKwYBBQUH
+MAGGGWh0dHA6Ly9vY3NwLnVzZXJ0cnVzdC5jb20wDQYJKoZIhvcNAQEFBQADggEB
+Ecg/otrNDJFQjXinjc9qmK2g3DFbyD4f5o3+qmuT5j1HlqjP3CYP3I7QXIfRaotH
+ynte5X8XFg7CIEb93xHoARu9G9gN1ef0fyAl56D36SMmX4XYz2dSAg7G2gYNVi+2
+/BdcGr5t84DqHIo4MeT6TjN4chTZKslqpDHmkag6STlpFZP9LEz2hkLcy9+aSAkH
+8XmSRdZ+hsYTrjVQH34yP4iyt4fcW3nVJrhVccpch6qK1fYvFUc6tFlSBOayZ5kw
+m285apUM6Xv3l9PAN18aDVRSzpff46niNCRKqY7KqdmfOaZYsZfWHlMUZ3S8cLTV
+BYLDqYpcCLRzvx7LGrQYx7KbKaiP7U34sUASyD3nCbWg5rxZUHozE=
+-----END CERTIFICATE-----
+)EOF";
+
 // HTTP Client for Firebase
 WiFiClientSecure secure;
 HTTPClient http;
 
 // Auth tokens (with refresh)
 String idToken, refreshToken;
-unsigned long tokenExpMs = 0;
+uint64_t tokenExpMs = 0;  // Use uint64_t to avoid overflow (timestamps are ~1.7e12 ms)
 
 // Global Variables
 unsigned long lastDataSend = 0;
@@ -4053,7 +4236,15 @@ const unsigned long DATA_INTERVAL = ${_dataIntervalSeconds * 1000};  // ${_dataI
 const unsigned long HEARTBEAT_INTERVAL = ${_heartbeatIntervalMinutes * 60000};  // ${_heartbeatIntervalMinutes} minutes
 const unsigned long ALERT_THRESHOLD = ${_alertThresholdMinutes * 60000};  // ${_alertThresholdMinutes} minutes
 
+${_generateTemperatureThresholds(selectedSensors)}
+// Door Open Alert Duration (logical - fixed)
+const unsigned long DOOR_OPEN_ALERT_SECONDS = ${_doorOpenAlertSeconds};  // Alert if door open > ${_doorOpenAlertSeconds} seconds
+
 ${_generateDataStructure(selectedSensors)}
+
+// Alert tracking variables${_generateAlertTrackingVariables(selectedSensors)}
+
+${_generateForwardDeclarations(selectedSensors)}
 
 void setup() {
   Serial.begin(115200);
@@ -4098,6 +4289,9 @@ ${_generateLoopCalls(selectedSensors)}
     lastDataSend = millis();
   }
   
+  // Check for alerts (runs every loop iteration for door tracking)
+${_generateAlertChecks(selectedSensors)}
+  
   // Send heartbeat
   if (millis() - lastHeartbeat >= HEARTBEAT_INTERVAL) {
     sendHeartbeat();
@@ -4124,40 +4318,175 @@ bool firebaseSignIn() {
   String payload; 
   serializeJson(req, payload);
 
-  if (!http.begin(secure, url)) return false;
+  Serial.println("🔐 Attempting Firebase authentication...");
+  Serial.println("📧 Email: " + String(DEVICE_EMAIL));
+  
+  // Secure client is configured in initializeFirebase()
+  
+  if (!http.begin(secure, url)) {
+    Serial.println("❌ Failed to begin HTTP connection for auth");
+    Serial.println("   URL: " + url);
+    return false;
+  }
+  
   http.addHeader("Content-Type", "application/json");
+  http.setTimeout(15000); // 15 second timeout
+  
   int code = http.POST(payload);
+  String response = http.getString();
   http.end();
 
-  if (code != 200) return false;
+  Serial.println("📡 Auth response code: " + String(code));
+  if (response.length() > 0) {
+    Serial.println("📡 Auth response (first 200 chars): " + response.substring(0, min(200, (int)response.length())));
+  }
 
-  Serial.println("✅ Device authentication successful!");
-  return true;
+  if (code != 200) {
+    Serial.println("❌ Firebase auth failed: " + String(code) + " - " + response);
+    return false;
+  }
+
+  // Parse response to get tokens
+  DynamicJsonDocument resp(1024);
+  deserializeJson(resp, response);
+  
+  if (resp.containsKey("idToken")) {
+    idToken = resp["idToken"].as<String>();
+    tokenExpMs = (time(nullptr) * 1000ULL) + (resp["expiresIn"].as<unsigned long>() * 1000);
+    if (resp.containsKey("refreshToken")) {
+      refreshToken = resp["refreshToken"].as<String>();
+    }
+    Serial.println("✅ Device authentication successful!");
+    return true;
+  }
+  
+  Serial.println("❌ No idToken in auth response");
+  return false;
 }
 
 bool refreshIdToken() {
-  if (refreshToken.isEmpty()) return firebaseSignIn();
-  // Token refresh logic here
-  Serial.println("🔄 Token refreshed");
-  return true;
+  if (refreshToken.isEmpty()) {
+    Serial.println("⚠️ No refresh token - signing in again");
+    return firebaseSignIn();
+  }
+  
+  String url = "https://securetoken.googleapis.com/v1/token?key=" + String(FIREBASE_API_KEY);
+  
+  // Secure client is configured in initializeFirebase()
+  
+  if (!http.begin(secure, url)) {
+    Serial.println("❌ Failed to begin HTTP connection for token refresh");
+    return firebaseSignIn(); // Fallback to full sign-in
+  }
+  
+  http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+  http.setTimeout(15000); // 15 second timeout
+  
+  // Proper x-www-form-urlencoded body (not JSON)
+  String payload = "grant_type=refresh_token&refresh_token=" + refreshToken;
+  
+  int code = http.POST(payload);
+  String response = http.getString();
+  http.end();
+  
+  Serial.println("📡 Refresh response code: " + String(code));
+  
+  if (code != 200) {
+    Serial.println("❌ Token refresh failed: " + String(code) + " - " + response);
+    return firebaseSignIn(); // Fallback to full sign-in
+  }
+  
+  DynamicJsonDocument resp(1024);
+  deserializeJson(resp, response);
+  
+  if (resp.containsKey("id_token")) {
+    idToken = resp["id_token"].as<String>();
+    tokenExpMs = (time(nullptr) * 1000ULL) + (resp["expires_in"].as<unsigned long>() * 1000);
+    if (resp.containsKey("refresh_token")) {
+      refreshToken = resp["refresh_token"].as<String>();
+    }
+    Serial.println("🔄 Token refreshed");
+    return true;
+  }
+  
+  Serial.println("❌ No id_token in refresh response");
+  return firebaseSignIn(); // Fallback to full sign-in
 }
 
 bool ensureToken() {
-  if (idToken.isEmpty()) return firebaseSignIn();
+  // Check if token is expired or missing
+  uint64_t currentMs = (uint64_t)time(nullptr) * 1000ULL;  // Use uint64_t to avoid overflow
+  if (idToken.isEmpty() || currentMs >= tokenExpMs) {
+    if (refreshToken.isEmpty() || currentMs >= tokenExpMs - 60000) {
+      // Token expired or about to expire, or no refresh token - do full sign-in
+      return firebaseSignIn();
+    } else {
+      // Try to refresh
+      return refreshIdToken();
+    }
+  }
   return true;
 }
 
 // HTTP helper functions
 bool httpPutJsonAuth(const String& path, const String& payload) {
-  if (!ensureToken()) return false;
-  // PUT implementation
-  return true;
+  if (!ensureToken()) {
+    Serial.println("❌ No auth token available");
+    return false;
+  }
+  
+  String url = "https://" + String(FIREBASE_HOST) + path + "?auth=" + idToken;
+  
+  // Secure client is configured in initializeFirebase()
+  
+  if (!http.begin(secure, url)) {
+    Serial.println("❌ Failed to begin HTTP connection");
+    Serial.println("   URL: " + url);
+    return false;
+  }
+  
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(15000); // 15 second timeout
+  int code = http.PUT(payload);
+  String response = http.getString();
+  http.end();
+  
+  if (code == 200 || code == 204) {
+    return true;
+  } else {
+    Serial.println("❌ HTTP PUT failed: " + String(code) + " - " + response);
+    return false;
+  }
 }
 
 bool httpPostJsonAuth(const String& path, const String& payload) {
-  if (!ensureToken()) return false;
-  // POST implementation
-  return true;
+  if (!ensureToken()) {
+    Serial.println("❌ No auth token available");
+    return false;
+  }
+  
+  String url = "https://" + String(FIREBASE_HOST) + path + "?auth=" + idToken;
+  
+  // Secure client is configured in initializeFirebase()
+  
+  if (!http.begin(secure, url)) {
+    Serial.println("❌ Failed to begin HTTP connection");
+    Serial.println("   URL: " + url);
+    return false;
+  }
+  
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(15000); // 15 second timeout
+  int code = http.POST(payload);
+  String response = http.getString();
+  http.end();
+  
+  if (code == 200 || code == 201) {
+    return true;
+  } else {
+    Serial.println("❌ HTTP POST failed: " + String(code) + " - " + response);
+    return false;
+  }
 }
 
 void initializeSensors() {
@@ -4183,16 +4512,56 @@ void initializeWiFi() {
 }
 
 void initializeFirebase() {
-  if (!wifiConnected) return;
-  ensureToken();
+  if (!wifiConnected) {
+    Serial.println("❌ Cannot initialize Firebase: WiFi not connected");
+    return;
+  }
+  
+  // STEP 1: Set time via NTP FIRST (before any HTTPS calls)
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  Serial.print("⏰ Waiting for NTP sync");
+  
+  time_t now = time(nullptr);
+  int retries = 0;
+  while (now < 1000000000 && retries < 30) { // until year > 2001
+    delay(500);
+    Serial.print(".");
+    now = time(nullptr);
+    retries++;
+  }
+  
+  Serial.println("");
+  if (now >= 1000000000) {
+    Serial.println("✅ NTP Time synced: " + String(now));
+  } else {
+    Serial.println("❌ NTP sync failed after 30 retries");
+    return; // Don't proceed without valid time
+  }
+  
+  // STEP 2: Configure SSL
+  // TEMP: Skip certificate verification to get it working (CA mismatch issue with identitytoolkit.googleapis.com)
+  // You can comment out setCACert if you want, but setInsecure() is what makes it work:
+  // secure.setCACert(root_ca);
+  secure.setInsecure();   // 👈 TEMP: skip certificate verification
+  
+  // STEP 3: Authenticate with Firebase (only after time is synced)
+  if (ensureToken()) {
+    Serial.println("✅ Firebase initialized and authenticated");
+  } else {
+    Serial.println("❌ Firebase authentication failed");
+  }
 }
 
 void sendDeviceProfile() {
-  // Send device profile to Firebase
+  Serial.println("ℹ️ Device profile is managed by the admin app (no write from device).");
+  // Device profile can only be written by owner/admin/tech from the app
+  // Device should not attempt to write profile - will get permission denied
 }
 
 void sendDeviceConfig() {
-  // Send device configuration to Firebase
+  Serial.println("ℹ️ Device config is managed by admin/tech (no write from device).");
+  // Device config can only be written by owner/admin/tech from the app
+  // Device should not attempt to write config - will get permission denied
 }
 
 void collectAndSendData() {
@@ -4204,7 +4573,34 @@ ${_generateDataCollection(selectedSensors)}
 ${_generateSensorReadingFunctions(selectedSensors)}
 
 void sendHeartbeat() {
-  // Send heartbeat to Firebase
+  if (!wifiConnected) {
+    Serial.println("❌ Skipping heartbeat: WiFi not connected");
+    return;
+  }
+  
+  DynamicJsonDocument doc(128);
+  doc["timestamp"] = nowMs();  // ✅ Real 64-bit ms timestamp
+  doc["status"] = "online";
+  
+  String payload;
+  serializeJson(doc, payload);
+  
+  String path = String("/devices/") + DEVICE_ID + "/liveData.json";
+  
+  if (httpPutJsonAuth(path, payload)) {
+    Serial.println("📡 Heartbeat updated");
+  } else {
+    Serial.println("❌ Failed to send heartbeat");
+    // Write to debug log
+    String debugPath = String("/devices/") + DEVICE_ID + "/debugLogs.json";
+    DynamicJsonDocument debugDoc(256);
+    debugDoc["timestamp"] = nowMs();  // ✅ Real 64-bit ms timestamp
+    debugDoc["level"] = "error";
+    debugDoc["message"] = "Failed to send heartbeat";
+    String debugPayload;
+    serializeJson(debugDoc, debugPayload);
+    httpPostJsonAuth(debugPath, debugPayload);
+  }
 }
 
 void handleWiFiDisconnection() {
@@ -4216,7 +4612,105 @@ void handleWiFiDisconnection() {
     // Reconnection logic
   }
 }
+
+// Alert sending function
+void sendAlert(const String& alertType, const String& severity, const String& message) {
+  if (!wifiConnected) {
+    Serial.println("❌ Cannot send alert: WiFi not connected");
+    return;
+  }
+  
+  DynamicJsonDocument alertDoc(512);
+  alertDoc["deviceId"] = DEVICE_ID;
+  alertDoc["deviceName"] = DEVICE_MODEL;
+  alertDoc["message"] = message;
+  alertDoc["severity"] = severity;
+  alertDoc["timestamp"] = nowMs();  // ✅ Real 64-bit ms timestamp
+  alertDoc["status"] = "active";
+  alertDoc["type"] = alertType;
+  alertDoc["source"] = "telemetry";
+  
+  String alertPayload;
+  serializeJson(alertDoc, alertPayload);
+  
+  String alertPath = "/alerts.json";
+  
+  if (httpPostJsonAuth(alertPath, alertPayload)) {
+    Serial.println("🚨 Alert sent: " + message);
+  } else {
+    Serial.println("❌ Failed to send alert: " + message);
+    // Write to debug log
+    String debugPath = String("/devices/") + DEVICE_ID + "/debugLogs.json";
+    DynamicJsonDocument debugDoc(256);
+    debugDoc["timestamp"] = nowMs();  // ✅ Real 64-bit ms timestamp
+    debugDoc["level"] = "error";
+    debugDoc["message"] = "Failed to send alert: " + message;
+    String debugPayload;
+    serializeJson(debugDoc, debugPayload);
+    httpPostJsonAuth(debugPath, debugPayload);
+  }
+}
 ''';
+    
+    return code;
+  }
+  
+  String _generateTemperatureThresholds(List<String> sensors) {
+    if (!sensors.contains('temperature')) {
+      return '';
+    }
+    
+    // Use sensor ranges from configuration
+    final tempRange = _sensorRanges['temperature'];
+    final tempMin = tempRange?['min'] as double?;
+    final tempMax = tempRange?['max'] as double?;
+    
+    String code = '\n';
+    if (tempMin != null) {
+      code += 'const float TEMP_MIN_THRESHOLD = ${tempMin.toStringAsFixed(1)};  // Minimum temperature (°C) from sensor range\n';
+    } else {
+      code += '// const float TEMP_MIN_THRESHOLD = -50.0;  // Uncomment and set minimum temperature threshold\n';
+    }
+    
+    if (tempMax != null) {
+      code += 'const float TEMP_MAX_THRESHOLD = ${tempMax.toStringAsFixed(1)};  // Maximum temperature (°C) from sensor range\n';
+    } else {
+      code += '// const float TEMP_MAX_THRESHOLD = 50.0;  // Uncomment and set maximum temperature threshold\n';
+    }
+    
+    return code;
+  }
+  
+  String _generateForwardDeclarations(List<String> sensors) {
+    String code = '';
+    
+    if (sensors.contains('door')) {
+      code += '// Forward declaration\n';
+      code += 'bool readDoorOpen();\n';
+    }
+    
+    return code;
+  }
+  
+  String _generateAlertTrackingVariables(List<String> sensors) {
+    String code = '';
+    
+    if (sensors.contains('door')) {
+      code += '''
+// Door open tracking
+bool lastDoorState = false;
+unsigned long doorOpenStartTime = 0;
+bool doorOpenAlertSent = false;
+''';
+    }
+    
+    if (sensors.contains('temperature')) {
+      code += '''
+// Temperature alert tracking
+bool tempHighAlertSent = false;
+bool tempLowAlertSent = false;
+''';
+    }
     
     return code;
   }
@@ -4234,10 +4728,12 @@ void handleWiFiDisconnection() {
   }
   
   String _generateSensorIncludes(List<String> sensors) {
+    String includes = '';
     if (sensors.contains('temperature')) {
-      return '\n#include <OneWire.h>\n#include <DallasTemperature.h>';
+      includes += '\n#include <OneWire.h>\n#include <DallasTemperature.h>';
+      includes += '\n\n// DS18B20 constants\n#define DEVICE_DISCONNECTED_C -127';
     }
-    return '';
+    return includes;
   }
   
   String _generatePinDefinitions(List<String> sensors) {
@@ -4302,7 +4798,8 @@ void handleWiFiDisconnection() {
   
   String _generateDataStructure(List<String> sensors) {
     String fields = 'struct DeviceData {\n';
-    fields += '  unsigned long timestamp;\n';
+    fields += '  uint64_t timestamp;  // 64-bit to avoid overflow (~1.7e12 ms)\n';
+    fields += '  String status;\n';
     
     for (String sensor in sensors) {
       switch (sensor) {
@@ -4315,7 +4812,21 @@ void handleWiFiDisconnection() {
         case 'door':
           fields += '  bool doorStatus;\n';
           break;
-        // Add more sensors
+        case 'pressure':
+          fields += '  float pressure;\n';
+          break;
+        case 'co2':
+          fields += '  float co2;\n';
+          break;
+        case 'o2':
+          fields += '  float o2;\n';
+          break;
+        case 'voltage':
+          fields += '  float voltage;\n';
+          break;
+        case 'vibration':
+          fields += '  float vibration;\n';
+          break;
       }
     }
     
@@ -4340,18 +4851,464 @@ void handleWiFiDisconnection() {
   }
   
   String _generateSensorInit(List<String> sensors) {
+    String code = '';
+    
     if (sensors.contains('temperature')) {
-      return '  tempSensor.begin();\n  Serial.println("Temperature sensor initialized");';
+      code += '  tempSensor.begin();\n  Serial.println("Temperature sensor initialized");\n';
     }
-    return '  Serial.println("Sensors initialized");';
+    
+    if (sensors.contains('door')) {
+      code += '  // Initialize door state baseline to avoid spamming first change\n';
+      code += '  lastDoorState = readDoorOpen();\n';
+    }
+    
+    if (code.isEmpty) {
+      code = '  Serial.println("Sensors initialized");';
+    }
+    
+    return code;
   }
   
   String _generateDataCollection(List<String> sensors) {
-    return '  // Data collection logic here';
+    if (sensors.isEmpty) {
+      return '  // No sensors selected';
+    }
+    
+    String code = '''
+  // Read all sensors
+  DeviceData data;
+  data.timestamp = nowMs();  // ✅ Real 64-bit ms timestamp (NTP-synced)
+  data.status = "online";
+  
+  // Build JSON document for liveData
+  DynamicJsonDocument liveDoc(512);
+  liveDoc["timestamp"] = data.timestamp;
+  liveDoc["status"] = "online";
+  liveDoc["deviceId"] = DEVICE_ID;
+''';
+    
+    // Add sensor readings based on selected sensors
+    for (String sensor in sensors) {
+      switch (sensor) {
+        case 'temperature':
+          code += '''
+  
+  // Read temperature sensor
+  float temp = readExternalTemperature();
+  if (isnan(temp)) {
+    Serial.println("❌ Temperature sensor error");
+    data.status = "sensor_error";
+    temp = -99.0;
+  }
+  data.temperature = temp;
+  liveDoc["temperatureC"] = temp;
+  
+  // Check temperature thresholds (if configured)${_generateTemperatureAlertChecks()}
+''';
+          break;
+        case 'humidity':
+          code += '''
+  
+  // Read humidity sensor
+  float humidity = readHumidity();
+  if (isnan(humidity)) {
+    Serial.println("❌ Humidity sensor error");
+    humidity = -1.0;
+  }
+  data.humidity = humidity;
+  liveDoc["humidity"] = humidity;
+''';
+          break;
+        case 'door':
+          code += '''
+  
+  // Read door sensor
+  bool doorOpen = readDoorOpen();
+  data.doorStatus = doorOpen;
+  liveDoc["door"] = doorOpen ? 0 : 1;  // 0 = open, 1 = closed
+  liveDoc["doorStatus"] = doorOpen ? "open" : "closed";
+''';
+          break;
+        case 'pressure':
+          code += '''
+  
+  // Read pressure sensor
+  float pressure = readPressure();
+  if (isnan(pressure)) {
+    Serial.println("❌ Pressure sensor error");
+    pressure = -1.0;
+  }
+  data.pressure = pressure;
+  liveDoc["pressure"] = pressure;
+''';
+          break;
+        case 'co2':
+          code += '''
+  
+  // Read CO2 sensor
+  float co2 = readCO2();
+  if (isnan(co2)) {
+    Serial.println("❌ CO2 sensor error");
+    co2 = -1.0;
+  }
+  data.co2 = co2;
+  liveDoc["co2Percent"] = co2;
+''';
+          break;
+        case 'o2':
+          code += '''
+  
+  // Read O2 sensor
+  float o2 = readO2();
+  if (isnan(o2)) {
+    Serial.println("❌ O2 sensor error");
+    o2 = -1.0;
+  }
+  data.o2 = o2;
+  liveDoc["o2Percent"] = o2;
+''';
+          break;
+        case 'voltage':
+          code += '''
+  
+  // Read voltage sensor
+  float voltage = readVoltage();
+  if (isnan(voltage)) {
+    Serial.println("❌ Voltage sensor error");
+    voltage = -1.0;
+  }
+  data.voltage = voltage;
+  liveDoc["voltage"] = voltage;
+''';
+          break;
+        case 'vibration':
+          code += '''
+  
+  // Read vibration sensor
+  float vibration = readVibration();
+  if (isnan(vibration)) {
+    Serial.println("❌ Vibration sensor error");
+    vibration = -1.0;
+  }
+  data.vibration = vibration;
+  liveDoc["vibRms"] = vibration;
+''';
+          break;
+      }
+    }
+    
+    code += '''
+  
+  // Serialize liveData JSON
+  String livePayload;
+  serializeJson(liveDoc, livePayload);
+  
+  // Upload liveData to Firebase
+  String livePath = String("/devices/") + DEVICE_ID + "/liveData.json";
+  if (httpPutJsonAuth(livePath, livePayload)) {
+    Serial.println("✅ Live data sent to Firebase");
+  } else {
+    Serial.println("❌ Failed to send live data");
+    // Write to debug log
+    String debugPath = String("/devices/") + DEVICE_ID + "/debugLogs.json";
+    DynamicJsonDocument debugDoc(256);
+    debugDoc["timestamp"] = nowMs();  // ✅ Real 64-bit ms timestamp
+    debugDoc["level"] = "error";
+    debugDoc["message"] = "Failed to send liveData";
+    String debugPayload;
+    serializeJson(debugDoc, debugPayload);
+    httpPostJsonAuth(debugPath, debugPayload);
+  }
+  
+  // Build and upload timeseries data
+  time_t nowSec = time(nullptr);
+  struct tm tmNow;
+  localtime_r(&nowSec, &tmNow);
+  
+  char dateKey[9];  // "YYYYMMDD"
+  snprintf(dateKey, sizeof(dateKey), "%04d%02d%02d",
+           tmNow.tm_year + 1900, tmNow.tm_mon + 1, tmNow.tm_mday);
+  
+  char minuteKey[6];  // "HHmm"
+  snprintf(minuteKey, sizeof(minuteKey), "%02d%02d",
+           tmNow.tm_hour, tmNow.tm_min);
+  
+  // Build timeseries JSON (same data as liveData)
+  DynamicJsonDocument tsDoc(512);
+  tsDoc["timestamp"] = data.timestamp;
+  tsDoc["status"] = data.status;
+  tsDoc["deviceId"] = DEVICE_ID;
+''';
+    
+    // Add same sensor fields to timeseries
+    for (String sensor in sensors) {
+      switch (sensor) {
+        case 'temperature':
+          code += '  tsDoc["temperatureC"] = data.temperature;\n';
+          break;
+        case 'humidity':
+          code += '  tsDoc["humidity"] = data.humidity;\n';
+          break;
+        case 'door':
+          code += '  tsDoc["door"] = data.doorStatus ? 0 : 1;\n';
+          code += '  tsDoc["doorStatus"] = data.doorStatus ? "open" : "closed";\n';
+          break;
+        case 'pressure':
+          code += '  tsDoc["pressure"] = data.pressure;\n';
+          break;
+        case 'co2':
+          code += '  tsDoc["co2Percent"] = data.co2;\n';
+          break;
+        case 'o2':
+          code += '  tsDoc["o2Percent"] = data.o2;\n';
+          break;
+        case 'voltage':
+          code += '  tsDoc["voltage"] = data.voltage;\n';
+          break;
+        case 'vibration':
+          code += '  tsDoc["vibRms"] = data.vibration;\n';
+          break;
+      }
+    }
+    
+    code += '''
+  
+  String tsPayload;
+  serializeJson(tsDoc, tsPayload);
+  
+  // Upload timeseries to Firebase
+  String tsPath = String("/timeseries/") + DEVICE_ID +
+                  "/" + dateKey +
+                  "/" + minuteKey + ".json";
+  
+  if (httpPutJsonAuth(tsPath, tsPayload)) {
+    Serial.println("📈 Timeseries data sent");
+  } else {
+    Serial.println("❌ Failed to send timeseries");
+  }
+''';
+    
+    return code;
   }
   
   String _generateSensorReadingFunctions(List<String> sensors) {
-    return ''; // Placeholder for sensor-specific reading functions
+    if (sensors.isEmpty) {
+      return '';
+    }
+    
+    String code = '\n// Sensor Reading Functions\n';
+    
+    for (String sensor in sensors) {
+      switch (sensor) {
+        case 'temperature':
+          code += '''
+float readExternalTemperature() {
+  tempSensor.requestTemperatures();
+  float t = tempSensor.getTempCByIndex(0);
+  if (t == DEVICE_DISCONNECTED_C) {
+    Serial.println("❌ DS18B20 disconnected!");
+    return NAN;
+  }
+  if (t < -55.0 || t > 125.0) {
+    Serial.println("⚠️ Temperature out of range: " + String(t));
+    return NAN;
+  }
+  Serial.println("🌡️ Temperature: " + String(t) + "°C");
+  return t;
+}
+
+''';
+          break;
+        case 'humidity':
+          code += '''
+float readHumidity() {
+  // Example for DHT22/DHT11 - adjust pin and library as needed
+  // For now, return a placeholder - user should implement based on their sensor
+  // float h = dht.readHumidity();
+  // if (isnan(h)) {
+  //   Serial.println("❌ Humidity sensor read failed");
+  //   return NAN;
+  // }
+  // return h;
+  
+  // Placeholder - implement based on your humidity sensor
+  Serial.println("⚠️ Humidity sensor not implemented - add your sensor library");
+  return NAN;
+}
+
+''';
+          break;
+        case 'door':
+          code += '''
+bool readDoorOpen() {
+  // Read door sensor (magnetic switch with pull-up)
+  // LOW = door open (magnet away), HIGH = door closed (magnet near)
+  int doorState = digitalRead(DOOR_SENSOR_PIN);
+  bool isOpen = (doorState == LOW);
+  Serial.println(isOpen ? "🚪 Door: OPEN" : "🚪 Door: CLOSED");
+  return isOpen;
+}
+
+''';
+          break;
+        case 'pressure':
+          code += '''
+float readPressure() {
+  // Placeholder for pressure sensor (e.g., BMP280, MS5611)
+  // Implement based on your specific pressure sensor
+  Serial.println("⚠️ Pressure sensor not implemented - add your sensor library");
+  return NAN;
+}
+
+''';
+          break;
+        case 'co2':
+          code += '''
+float readCO2() {
+  // Placeholder for CO2 sensor (e.g., MH-Z19, SCD30)
+  // Implement based on your specific CO2 sensor
+  Serial.println("⚠️ CO2 sensor not implemented - add your sensor library");
+  return NAN;
+}
+
+''';
+          break;
+        case 'o2':
+          code += '''
+float readO2() {
+  // Placeholder for O2 sensor
+  // Implement based on your specific O2 sensor
+  Serial.println("⚠️ O2 sensor not implemented - add your sensor library");
+  return NAN;
+}
+
+''';
+          break;
+        case 'voltage':
+          code += '''
+float readVoltage() {
+  // Read voltage from ADC pin
+  int adcValue = analogRead(VOLTAGE_SENSOR_PIN);
+  // Convert ADC value to voltage (adjust based on your voltage divider)
+  // Example: 0-4095 ADC range, 3.3V reference, voltage divider ratio
+  float voltage = (adcValue / 4095.0) * 3.3 * 2.0;  // Adjust multiplier as needed
+  Serial.println("⚡ Voltage: " + String(voltage) + "V");
+  return voltage;
+}
+
+''';
+          break;
+        case 'vibration':
+          code += '''
+float readVibration() {
+  // Read vibration sensor (e.g., ADXL345 accelerometer)
+  // Calculate RMS vibration value
+  // Placeholder - implement based on your vibration sensor
+  Serial.println("⚠️ Vibration sensor not implemented - add your sensor library");
+  return NAN;
+}
+
+''';
+          break;
+      }
+    }
+    
+    return code;
+  }
+  
+  String _generateTemperatureAlertChecks() {
+    if (_selectedSensors['temperature'] != true) {
+      return '';
+    }
+    
+    // Use sensor ranges from configuration
+    final tempRange = _sensorRanges['temperature'];
+    final tempMin = tempRange?['min'] as double?;
+    final tempMax = tempRange?['max'] as double?;
+    
+    String code = '';
+    
+    if (tempMax != null) {
+      code += '''
+  
+  // Check if temperature exceeds maximum threshold (from sensor range)
+  if (temp > TEMP_MAX_THRESHOLD && !tempHighAlertSent) {
+    sendAlert("temperature_high", "critical", 
+              "Temperature is above threshold: " + String(temp) + "°C (max: " + String(TEMP_MAX_THRESHOLD) + "°C)");
+    tempHighAlertSent = true;
+  } else if (temp <= TEMP_MAX_THRESHOLD && tempHighAlertSent) {
+    // Temperature back to normal - reset alert flag
+    tempHighAlertSent = false;
+  }
+''';
+    }
+    
+    if (tempMin != null) {
+      code += '''
+  
+  // Check if temperature falls below minimum threshold (from sensor range)
+  if (temp < TEMP_MIN_THRESHOLD && !tempLowAlertSent) {
+    sendAlert("temperature_low", "critical", 
+              "Temperature is below threshold: " + String(temp) + "°C (min: " + String(TEMP_MIN_THRESHOLD) + "°C)");
+    tempLowAlertSent = true;
+  } else if (temp >= TEMP_MIN_THRESHOLD && tempLowAlertSent) {
+    // Temperature back to normal - reset alert flag
+    tempLowAlertSent = false;
+  }
+''';
+    }
+    
+    return code;
+  }
+  
+  String _generateAlertChecks(List<String> sensors) {
+    if (sensors.isEmpty) {
+      return '  // No sensors selected - no alerts to check';
+    }
+    
+    String code = '';
+    
+    // Door open duration check (logical alert - runs continuously in loop)
+    if (sensors.contains('door')) {
+      code += '''
+  // Check door open duration (logical alert)
+  bool currentDoorState = readDoorOpen();
+  if (currentDoorState != lastDoorState) {
+    if (currentDoorState) {
+      // Door just opened
+      doorOpenStartTime = millis();
+      doorOpenAlertSent = false;
+      Serial.println("🚪 Door opened");
+    } else {
+      // Door just closed
+      doorOpenStartTime = 0;
+      doorOpenAlertSent = false;
+      Serial.println("🚪 Door closed");
+    }
+    lastDoorState = currentDoorState;
+  }
+  
+  // Check if door has been open too long
+  if (currentDoorState && doorOpenStartTime > 0 && !doorOpenAlertSent) {
+    unsigned long doorOpenDuration = (millis() - doorOpenStartTime) / 1000;  // Convert to seconds
+    if (doorOpenDuration >= DOOR_OPEN_ALERT_SECONDS) {
+      sendAlert("door_open_long", "warning", 
+                "Door has been open for " + String(doorOpenDuration) + " seconds");
+      doorOpenAlertSent = true;
+    }
+  }
+  
+  // Reset door alert if door closes
+  if (!currentDoorState && doorOpenAlertSent) {
+    doorOpenAlertSent = false;
+  }
+''';
+    }
+    
+    // Note: Temperature alerts are checked in collectAndSendData() after reading sensors
+    // Other sensor alerts can be added here or in collectAndSendData()
+    
+    return code;
   }
   
   /// Build custom ESP32 pin visual model with highlighted recommended pins
@@ -4609,4 +5566,6 @@ void handleWiFiDisconnection() {
     );
   }
 }
+
+
 

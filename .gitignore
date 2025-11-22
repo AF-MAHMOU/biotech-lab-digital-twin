@@ -61,3 +61,7 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
+
+# Google Drive API credentials (sensitive)
+credentials.json
+token.json

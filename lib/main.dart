@@ -84,7 +84,8 @@ Future<void> _initializeServicesInBackground() async {
     // Initialize network service
     NetworkService().initialize();
     
-    // Start background monitoring service (like Outlook)
+    // Start background monitoring service - only reads alerts from Firebase, doesn't create any
+    // Alert generation is handled by GitHub Actions only
     await BackgroundMonitoringService().startBackgroundMonitoring();
     
     print('✅ Services initialized in background');

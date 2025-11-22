@@ -86,7 +86,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('Maintenance'),
         backgroundColor: AppColors.primary,
@@ -94,15 +94,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
         elevation: 0,
         flexibleSpace: Container(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                AppColors.primary.withOpacity(0.9),
-                Colors.purple.shade600.withOpacity(0.7),
-                AppColors.primary,
-              ],
-            ),
+            color: AppColors.primary,
           ),
         ),
         actions: [
@@ -110,21 +102,14 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
             margin: const EdgeInsets.only(right: 16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
-              gradient: LinearGradient(
-                colors: [
-                  Colors.white.withOpacity(0.2),
-                  Colors.white.withOpacity(0.1),
-                ],
-              ),
+              color: Colors.white.withOpacity(0.2),
               border: Border.all(color: Colors.white.withOpacity(0.3)),
             ),
             child: PopupMenuButton<String>(
               icon: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [AppColors.primary, Colors.purple.shade400],
-                  ),
+                  color: AppColors.primary,
                   borderRadius: BorderRadius.circular(8),
                   boxShadow: [
                     BoxShadow(
@@ -173,9 +158,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                       Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Colors.grey.shade400, Colors.grey.shade600],
-                          ),
+                          color: AppColors.textSecondary,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.list_alt, size: 16, color: Colors.white),
@@ -196,9 +179,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                       Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Colors.green.shade400, Colors.teal.shade400],
-                          ),
+                          color: AppColors.success,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.check_circle, size: 16, color: Colors.white),
@@ -219,9 +200,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                       Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Colors.orange.shade400, Colors.deepOrange.shade400],
-                          ),
+                          color: AppColors.warning,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.warning, size: 16, color: Colors.white),
@@ -242,9 +221,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                       Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Colors.blue.shade400, Colors.cyan.shade400],
-                          ),
+                          color: AppColors.primary,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.hourglass_empty, size: 16, color: Colors.white),
@@ -265,9 +242,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                       Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Colors.purple.shade400, Colors.indigo.shade400],
-                          ),
+                          color: AppColors.primary,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.pause_circle, size: 16, color: Colors.white),
@@ -288,9 +263,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                       Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Colors.purple.shade400, Colors.indigo.shade400],
-                          ),
+                          color: AppColors.primary,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.more_horiz, size: 16, color: Colors.white),
@@ -313,15 +286,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
         opacity: _fadeAnimation,
         child: Container(
           decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0xFFF8F9FA),
-                Colors.white,
-                Color(0xFFF1F3F4),
-              ],
-            ),
+            color: AppColors.background,
           ),
           child: RefreshIndicator(
             onRefresh: () async {
@@ -351,15 +316,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                           width: double.infinity,
                           padding: const EdgeInsets.all(24),
                           decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                AppColors.primary.withOpacity(0.9),
-                                Colors.purple.shade600,
-                                Colors.blue.shade600,
-                              ],
-                            ),
+                            color: AppColors.primary,
                             borderRadius: BorderRadius.circular(24),
                             boxShadow: [
                               BoxShadow(
@@ -420,9 +377,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                                   child: Container(
                                     height: 45,
                                   decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: [Colors.white, Colors.white.withOpacity(0.8)],
-                                    ),
+                                    color: AppColors.surface,
                                     borderRadius: BorderRadius.circular(12),
                                     boxShadow: [
                                       BoxShadow(
@@ -739,13 +694,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
       height: 200,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          colors: [
-            Colors.white.withOpacity(0.8),
-            Colors.white.withOpacity(0.6),
-          ],
-        ),
-        border: Border.all(color: Colors.grey.shade300),
+        color: AppColors.surface,
+        border: Border.all(color: AppColors.border),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
@@ -762,9 +712,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [AppColors.primary, Colors.purple.shade400],
-                ),
+                color: AppColors.primary,
               ),
               child: const CircularProgressIndicator(
                 valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
@@ -790,16 +738,11 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          colors: [
-            Colors.red.shade50,
-            Colors.red.shade100.withOpacity(0.3),
-          ],
-        ),
-        border: Border.all(color: Colors.red.withOpacity(0.3)),
+        color: AppColors.error.withOpacity(0.1),
+        border: Border.all(color: AppColors.error.withOpacity(0.3)),
         boxShadow: [
           BoxShadow(
-            color: Colors.red.withOpacity(0.1),
+            color: AppColors.error.withOpacity(0.1),
             blurRadius: 8,
             spreadRadius: 1,
           ),
@@ -811,9 +754,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: [Colors.red.shade400, Colors.orange.shade400],
-              ),
+              color: AppColors.error,
             ),
             child: const Icon(Icons.error_outline, color: Colors.white, size: 32),
           ),
@@ -849,13 +790,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          gradient: LinearGradient(
-            colors: [
-              Colors.white.withOpacity(0.8),
-              Colors.white.withOpacity(0.6),
-            ],
-          ),
-          border: Border.all(color: Colors.grey.shade300),
+          color: AppColors.surface,
+          border: Border.all(color: AppColors.border),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.05),
@@ -872,12 +808,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    colors: [
-                      Colors.blue.shade400.withOpacity(0.2),
-                      Colors.purple.shade400.withOpacity(0.2),
-                    ],
-                  ),
+                  color: AppColors.primaryLight.withOpacity(0.2),
                 ),
                 child: Icon(
                   _statusFilter == 'completed' ? Icons.check_circle_outline : Icons.build_outlined, 
@@ -1111,15 +1042,8 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Colors.white.withOpacity(0.9),
-                  Colors.white.withOpacity(0.7),
-                ],
-              ),
-              border: Border.all(color: Colors.grey.shade300),
+              color: AppColors.surface,
+              border: Border.all(color: AppColors.border),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withOpacity(0.05),
@@ -1154,15 +1078,13 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: isCompleted 
-                                ? [Colors.green.shade400, Colors.teal.shade400]
-                                : [Colors.orange.shade400, Colors.red.shade400],
-                          ),
+                          color: isCompleted 
+                              ? AppColors.success
+                              : AppColors.warning,
                           borderRadius: BorderRadius.circular(16),
                           boxShadow: [
                             BoxShadow(
-                              color: (isCompleted ? Colors.green : Colors.orange).withOpacity(0.3),
+                              color: (isCompleted ? AppColors.success : AppColors.warning).withOpacity(0.3),
                               blurRadius: 8,
                             ),
                           ],
@@ -1236,13 +1158,11 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
                         return Container(
                           height: 45,
                           decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Colors.green.shade400, Colors.teal.shade400],
-                            ),
+                            color: AppColors.success,
                             borderRadius: BorderRadius.circular(12),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.green.withOpacity(0.3),
+                                color: AppColors.success.withOpacity(0.3),
                                 blurRadius: 8,
                               ),
                             ],
@@ -1273,19 +1193,19 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
                               child: Container(
                                 height: 45,
                                 decoration: BoxDecoration(
-                                  color: Colors.green.withOpacity(0.2),
+                                  color: AppColors.success.withOpacity(0.2),
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: Colors.green.withOpacity(0.4)),
+                                  border: Border.all(color: AppColors.success.withOpacity(0.4)),
                                 ),
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Icon(Icons.check_circle, size: 18, color: Colors.green.shade400),
+                                    Icon(Icons.check_circle, size: 18, color: AppColors.success),
                                     const SizedBox(width: 8),
                                     Text(
                                       'Completed',
                                       style: TextStyle(
-                                        color: Colors.green.shade400,
+                                        color: AppColors.success,
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
@@ -1298,13 +1218,11 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
                               Container(
                                 height: 45,
                                 decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [Colors.red.shade400, Colors.orange.shade400],
-                                  ),
+                                  color: AppColors.error,
                                   borderRadius: BorderRadius.circular(12),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.red.withOpacity(0.3),
+                                      color: AppColors.error.withOpacity(0.3),
                                       blurRadius: 8,
                                     ),
                                   ],
@@ -1393,13 +1311,13 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
   Color _getPriorityColor(String priority) {
     switch (priority.toLowerCase()) {
       case 'high':
-        return Colors.red.shade400;
+        return AppColors.error;
       case 'medium':
-        return Colors.orange.shade400;
+        return AppColors.warning;
       case 'low':
-        return Colors.blue.shade400;
+        return AppColors.primary;
       default:
-        return Colors.grey.shade400;
+        return AppColors.textSecondary;
     }
   }
 }
@@ -1412,7 +1330,7 @@ class _ScheduleMaintenanceDialog extends StatefulWidget {
 class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> {
   final _formKey = GlobalKey<FormState>();
   final UserRoleSource _userRoleSource = UserRoleSource();
-  String? _selectedDevice;
+  String? _selectedDeviceId; // Changed to deviceId instead of device name string
   String? _selectedType;
   String? _selectedPriority;
   DateTime _selectedDate = DateTime.now().add(const Duration(days: 7));
@@ -1483,7 +1401,6 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
     }
   }
 
-  final List<String> _deviceTypes = ['Freezer (20220000007549)', 'Incubator (20220000001994)'];
   final List<String> _maintenanceTypes = [
     'compressor_service',
     'general_checkup',
@@ -1504,9 +1421,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.primary, Colors.purple.shade400],
-              ),
+              color: AppColors.primary,
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.build, color: Colors.white, size: 24),
@@ -1527,26 +1442,60 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Device Selection
-                DropdownButtonFormField<String>(
-                  value: _selectedDevice,
-                  decoration: InputDecoration(
-                    labelText: 'Device',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    prefixIcon: const Icon(Icons.devices),
-                  ),
-                  items: _deviceTypes.map((device) {
-                    return DropdownMenuItem(
-                      value: device,
-                      child: Text(
-                        device,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14),
+                // Device Selection - Load from DeviceProvider
+                Consumer<DeviceProvider>(
+                  builder: (context, deviceProvider, child) {
+                    final devices = deviceProvider.devices;
+                    
+                    if (devices.isEmpty) {
+                      return Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.warning.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.warning.withOpacity(0.3)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.info_outline, color: AppColors.warning, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'No devices available. Please add devices first.',
+                                style: TextStyle(color: AppColors.textSecondary),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                    
+                    return DropdownButtonFormField<String>(
+                      value: _selectedDeviceId,
+                      decoration: InputDecoration(
+                        labelText: 'Device',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        prefixIcon: const Icon(Icons.devices),
                       ),
+                      items: devices.map((device) {
+                        final displayName = device.name ?? device.model ?? 'Unknown Device';
+                        final location = device.location ?? 'Unknown Location';
+                        final deviceType = device.type ?? 'other';
+                        final displayText = '$displayName ($deviceType) - $location';
+                        
+                        return DropdownMenuItem(
+                          value: device.id,
+                          child: Text(
+                            displayText,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (value) => setState(() => _selectedDeviceId = value),
+                      validator: (value) => value == null ? 'Please select a device' : null,
                     );
-                  }).toList(),
-                  onChanged: (value) => setState(() => _selectedDevice = value),
-                  validator: (value) => value == null ? 'Please select a device' : null,
+                  },
                 ),
                 
                 const SizedBox(height: 16),
@@ -1572,13 +1521,13 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                               Container(
                                 padding: const EdgeInsets.all(4),
                                 decoration: BoxDecoration(
-                                  color: Colors.orange.withOpacity(0.2),
+                                  color: AppColors.warning.withOpacity(0.2),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: const Icon(
                                   Icons.edit,
                                   size: 16,
-                                  color: Colors.orange,
+                                  color: AppColors.warning,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -1590,7 +1539,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: isCustom ? FontWeight.bold : FontWeight.normal,
-                                  color: isCustom ? Colors.orange : null,
+                                  color: isCustom ? AppColors.warning : null,
                                 ),
                               ),
                             ),
@@ -1599,16 +1548,16 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: Colors.orange.withOpacity(0.1),
+                                  color: AppColors.warning.withOpacity(0.1),
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                                  border: Border.all(color: AppColors.warning.withOpacity(0.3)),
                                 ),
                                 child: const Text(
                                   'CUSTOM',
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
-                                    color: Colors.orange,
+                                    color: AppColors.warning,
                                   ),
                                 ),
                               ),
@@ -1711,7 +1660,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                   child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      border: Border.all(color: Colors.grey.shade300),
+                      border: Border.all(color: AppColors.border),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
@@ -1782,24 +1731,24 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                           Container(
                             padding: const EdgeInsets.all(4),
                             decoration: BoxDecoration(
-                              color: Colors.orange.withOpacity(0.1),
+                              color: AppColors.warning.withOpacity(0.1),
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(Icons.edit, size: 16, color: Colors.orange),
+                            child: Icon(Icons.edit, size: 16, color: AppColors.warning),
                           ),
                           const SizedBox(width: 8),
                           const Text(
                             'Custom',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              color: Colors.orange,
+                                    color: AppColors.warning,
                             ),
                           ),
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Colors.orange,
+                                    color: AppColors.warning,
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: const Text(
@@ -1872,9 +1821,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
         ),
         Container(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [AppColors.primary, Colors.purple.shade400],
-            ),
+            color: AppColors.primary,
             borderRadius: BorderRadius.circular(12),
           ),
           child: ElevatedButton(
@@ -1908,24 +1855,44 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
   Color _getPriorityColor(String priority) {
     switch (priority.toLowerCase()) {
       case 'high':
-        return Colors.red.shade400;
+        return AppColors.error;
       case 'medium':
-        return Colors.orange.shade400;
+        return AppColors.warning;
       case 'low':
-        return Colors.blue.shade400;
+        return AppColors.primary;
       default:
-        return Colors.grey.shade400;
+        return AppColors.textSecondary;
     }
   }
 
   Future<void> _scheduleMaintenance() async {
     if (!_formKey.currentState!.validate()) return;
     
+    if (_selectedDeviceId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('❌ Please select a device'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+    
     setState(() => _isLoading = true);
     
     try {
-      final deviceId = _selectedDevice!.contains('20220000007549') ? '20220000007549' : '20220000001994';
-      final deviceType = _selectedDevice!.toLowerCase().contains('freezer') ? 'freezer' : 'incubator';
+      // Get device from DeviceProvider
+      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+      final device = deviceProvider.getDeviceById(_selectedDeviceId!);
+      
+      if (device == null) {
+        throw Exception('Device not found');
+      }
+      
+      // Extract device info
+      final deviceId = device.id;
+      final deviceName = device.name ?? device.model ?? 'Unknown Device';
+      final deviceType = device.type ?? 'other';
       
       // Get current user info
       final user = FirebaseAuth.instance.currentUser;
@@ -1934,7 +1901,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
       // Use MaintenanceService to save to Firestore
       await MaintenanceService.scheduleMaintenance(
         deviceId: deviceId,
-        deviceName: _selectedDevice!,
+        deviceName: deviceName,
         deviceType: deviceType,
         maintenanceType: _selectedType == 'custom' ? _customType.trim() : _selectedType!,
         dueDate: _selectedDate,
@@ -1948,7 +1915,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('✅ Maintenance scheduled for $_selectedDevice'),
+            content: Text('✅ Maintenance scheduled for $deviceName'),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -2042,9 +2009,7 @@ class _CompletionDialogState extends State<_CompletionDialog> {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppColors.success, Colors.green.shade400],
-              ),
+              color: AppColors.success,
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.check_circle, color: Colors.white, size: 24),
@@ -2113,13 +2078,13 @@ class _CompletionDialogState extends State<_CompletionDialog> {
                               Container(
                                 padding: const EdgeInsets.all(4),
                                 decoration: BoxDecoration(
-                                  color: Colors.orange.withOpacity(0.2),
+                                  color: AppColors.warning.withOpacity(0.2),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: const Icon(
                                   Icons.edit,
                                   size: 16,
-                                  color: Colors.orange,
+                                  color: AppColors.warning,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -2131,7 +2096,7 @@ class _CompletionDialogState extends State<_CompletionDialog> {
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: isCustom ? FontWeight.bold : FontWeight.normal,
-                                  color: isCustom ? Colors.orange : null,
+                                  color: isCustom ? AppColors.warning : null,
                                 ),
                               ),
                             ),
@@ -2140,16 +2105,16 @@ class _CompletionDialogState extends State<_CompletionDialog> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: Colors.orange.withOpacity(0.1),
+                                  color: AppColors.warning.withOpacity(0.1),
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                                  border: Border.all(color: AppColors.warning.withOpacity(0.3)),
                                 ),
                                 child: const Text(
                                   'CUSTOM',
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
-                                    color: Colors.orange,
+                                    color: AppColors.warning,
                                   ),
                                 ),
                               ),
@@ -2208,9 +2173,7 @@ class _CompletionDialogState extends State<_CompletionDialog> {
         ),
         Container(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [AppColors.success, Colors.green.shade400],
-            ),
+            color: AppColors.success,
             borderRadius: BorderRadius.circular(12),
           ),
           child: ElevatedButton(

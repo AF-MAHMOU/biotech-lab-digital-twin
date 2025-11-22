@@ -97,8 +97,6 @@ class DeviceModel {
 
   factory DeviceModel.fromMap(String id, Map<String, dynamic> data) {
     try {
-      print('DeviceModel.fromMap: Parsing device $id with data: $data');
-      
       // NEW STRUCTURE: /devices/{serial}/profile + /devices/{serial}/liveData
       // Extract profile data (static device info) - Fix Firebase type casting
       final profileDataRaw = data['profile'] as Map<Object?, Object?>?;
@@ -140,7 +138,6 @@ class DeviceModel {
         // Device image
         imageUrl: profileData['imageUrl'],
       );
-      print('DeviceModel.fromMap: Successfully parsed device $id');
       return result;
     } catch (e, stackTrace) {
       print('DeviceModel.fromMap: Error parsing device $id: $e');
@@ -347,8 +344,6 @@ class DeviceData {
 
   factory DeviceData.fromMap(Map<String, dynamic> data) {
     try {
-      print('DeviceData.fromMap: Parsing data: $data');
-      
       // NEW STRUCTURE: Handle both freezer and incubator data formats
       double? temperatureValue;
       
@@ -386,7 +381,6 @@ class DeviceData {
         status: data['status'] ?? 'unknown', // Extract status from liveData
         vibRms: (data['vibRms'] as num?)?.toDouble(), // Extract vibration data - safer conversion
       );
-      print('DeviceData.fromMap: Successfully parsed DeviceData');
       return result;
     } catch (e, stackTrace) {
       print('DeviceData.fromMap: Error parsing data: $e');

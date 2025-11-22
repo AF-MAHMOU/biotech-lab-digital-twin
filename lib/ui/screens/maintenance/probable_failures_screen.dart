@@ -10,13 +10,14 @@ class ProbableFailuresScreen extends StatefulWidget {
   State<ProbableFailuresScreen> createState() => _ProbableFailuresScreenState();
 }
 
-/// Helper model for visual issue representation
+/// Enhanced helper model for visual issue representation with animations
 class _IssueVisual {
   final IconData icon;
   final Color color;
   final String label;
   final String system; // e.g. 'Temperature', 'Door', 'Vibration'
   final bool animate;
+  final AnimationType animationType;
 
   _IssueVisual({
     required this.icon,
@@ -24,36 +25,41 @@ class _IssueVisual {
     required this.label,
     required this.system,
     this.animate = false,
+    this.animationType = AnimationType.pulse,
   });
+}
+
+enum AnimationType {
+  pulse,
+  shake,
+  temperatureRise,
+  doorOpenClose,
+  vibration,
+  criticalFlash,
+  humidityWave,
+  gasBubble,
+  powerSurge
 }
 
 class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
   Map<String, Map<String, dynamic>> _devicePredictions = {};
-  Map<String, String> _deviceNames = {}; // Cache device names
+  Map<String, String> _deviceNames = {};
   bool _isLoading = true;
   
-  // Stream subscriptions for proper cleanup
   StreamSubscription<DatabaseEvent>? _analyticsSubscription;
   StreamSubscription<DatabaseEvent>? _devicesSubscription;
-  
-  // Debounce timer to prevent excessive rebuilds
   Timer? _debounceTimer;
-  
-  // Cache for mapped issues to avoid recalculation
   final Map<String, List<_IssueVisual>> _cachedIssues = {};
 
   @override
   void initState() {
     super.initState();
-    // Automatically load data from database (GitHub Actions handles analysis)
     _loadDeviceNames();
     _loadProbableFailures();
   }
   
-  /// Load device names from devices collection (optimized - only once)
   void _loadDeviceNames() {
     final database = FirebaseDatabase.instance.ref();
-    // Use once() instead of onValue to avoid continuous updates
     database.child('devices').once().then((snapshot) {
       if (!mounted) return;
       
@@ -66,7 +72,6 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
       final devices = devicesData as Map<dynamic, dynamic>;
       final newDeviceNames = <String, String>{};
       
-      // Process in microtask to avoid blocking
       Future.microtask(() {
         devices.forEach((deviceId, deviceData) {
           if (deviceData is Map) {
@@ -75,13 +80,11 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
             
             String? name;
             
-            // Try to get name from profile first
             if (profile is Map) {
               final profileData = Map<String, dynamic>.from(profile);
               name = profileData['name'] as String? ?? profileData['model'] as String?;
             }
             
-            // Fallback to top-level device name if no profile name/model
             name ??= device['name'] as String?;
             name ??= 'Device $deviceId';
             
@@ -90,7 +93,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
         });
         
         if (mounted) {
-          setState(() {
+        setState(() {
             _deviceNames = newDeviceNames;
           });
         }
@@ -108,13 +111,9 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     super.dispose();
   }
 
-  /// Load probable failures data from database
-  /// GitHub Actions handles the analysis, we just read the results
-  /// Optimized with debouncing to prevent excessive rebuilds
   void _loadProbableFailures() {
     print('🔍 ProbableFailures: Loading data from database...');
     
-    // 🚨 Cancel previous listener if any (prevents subscription stacking on refresh)
     _analyticsSubscription?.cancel();
     _debounceTimer?.cancel();
     
@@ -122,16 +121,13 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     _analyticsSubscription = database.child('analytics').onValue.listen((event) {
       if (!mounted) return;
       
-      // Cancel previous debounce timer
       _debounceTimer?.cancel();
       
-      // Debounce updates to prevent excessive rebuilds (300ms)
       _debounceTimer = Timer(const Duration(milliseconds: 300), () {
         if (!mounted) return;
         
         final analyticsData = event.snapshot.value;
         
-        // Guard against non-Map analytics snapshot
         if (analyticsData == null || analyticsData is! Map) {
           if (mounted) {
             setState(() {
@@ -144,19 +140,16 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
         
         final data = analyticsData as Map<dynamic, dynamic>;
         
-        // Process data in microtask to avoid blocking main thread
         Future.microtask(() {
           if (!mounted) return;
           
           final newPredictions = <String, Map<String, dynamic>>{};
           
-          // Read probable data for each device
           data.forEach((deviceId, deviceAnalytics) {
             if (deviceAnalytics is Map) {
               final deviceData = Map<String, dynamic>.from(deviceAnalytics);
               final probableData = deviceData['probable'];
               
-              // probable is a single object, not a map of failures
               if (probableData != null && probableData is Map) {
                 final probable = Map<String, dynamic>.from(probableData);
                 newPredictions[deviceId.toString()] = {
@@ -168,9 +161,9 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           });
           
           if (mounted) {
-            setState(() {
+    setState(() {
               _devicePredictions = newPredictions;
-              _isLoading = false;
+      _isLoading = false;
             });
           }
         });
@@ -185,27 +178,36 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     });
   }
 
-
   Color _getHealthIndexColor(double healthIndex) {
     if (healthIndex >= 0.8) return Colors.green;
     if (healthIndex >= 0.6) return Colors.orange;
     return Colors.red;
   }
-  
-  /// Map prediction texts to visual issues
+
+  /// Enhanced mapping with specific animations for different issues
   List<_IssueVisual> _mapPredictionsToIssues(List<String> predictions) {
     final issues = <_IssueVisual>[];
 
     for (final p in predictions) {
       final text = p.toLowerCase();
 
-      if (text.contains('temperature')) {
+      if (text.contains('temperature') && (text.contains('high') || text.contains('overheat'))) {
         issues.add(_IssueVisual(
           icon: Icons.device_thermostat,
           color: Colors.red,
           label: p,
           system: 'Temperature',
           animate: true,
+          animationType: AnimationType.temperatureRise,
+        ));
+      } else if (text.contains('temperature') && text.contains('low')) {
+        issues.add(_IssueVisual(
+          icon: Icons.ac_unit,
+          color: Colors.blue,
+          label: p,
+          system: 'Temperature',
+          animate: true,
+          animationType: AnimationType.pulse,
         ));
       } else if (text.contains('door')) {
         issues.add(_IssueVisual(
@@ -214,38 +216,52 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           label: p,
           system: 'Door',
           animate: true,
+          animationType: AnimationType.doorOpenClose,
         ));
       } else if (text.contains('vibration')) {
         issues.add(_IssueVisual(
           icon: Icons.vibration,
-          color: Colors.orange,
+          color: Colors.deepOrange,
           label: p,
           system: 'Vibration',
           animate: true,
+          animationType: AnimationType.vibration,
         ));
       } else if (text.contains('humidity')) {
         issues.add(_IssueVisual(
           icon: Icons.water_drop,
-          color: Colors.orange,
+          color: Colors.lightBlue,
           label: p,
           system: 'Humidity',
           animate: true,
+          animationType: AnimationType.humidityWave,
         ));
       } else if (text.contains('co₂') || text.contains('co2')) {
         issues.add(_IssueVisual(
           icon: Icons.bubble_chart,
-          color: Colors.orange,
+          color: Colors.brown,
           label: p,
           system: 'CO₂',
           animate: true,
+          animationType: AnimationType.gasBubble,
         ));
       } else if (text.contains('o₂') || text.contains('o2')) {
         issues.add(_IssueVisual(
           icon: Icons.air,
-          color: Colors.orange,
+          color: Colors.cyan,
           label: p,
           system: 'O₂',
           animate: true,
+          animationType: AnimationType.gasBubble,
+        ));
+      } else if (text.contains('critical') || text.contains('immediate') || text.contains('urgent')) {
+        issues.add(_IssueVisual(
+          icon: Icons.error,
+          color: AppColors.error,
+          label: p,
+          system: 'Critical',
+          animate: true,
+          animationType: AnimationType.criticalFlash,
         ));
       } else if (text.contains('data') || text.contains('telemetry') || text.contains('missing')) {
         issues.add(_IssueVisual(
@@ -254,14 +270,16 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           label: p,
           system: 'Telemetry',
           animate: true,
+          animationType: AnimationType.pulse,
         ));
       } else if (text.contains('voltage') || text.contains('power')) {
         issues.add(_IssueVisual(
           icon: Icons.power,
-          color: Colors.orange,
+          color: Colors.amber,
           label: p,
           system: 'Power',
           animate: true,
+          animationType: AnimationType.powerSurge,
         ));
       } else if (text.contains('recovery') || text.contains('performance')) {
         issues.add(_IssueVisual(
@@ -270,6 +288,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           label: p,
           system: 'Performance',
           animate: true,
+          animationType: AnimationType.pulse,
         ));
       } else if (text.contains('sensor') && (text.contains('stuck') || text.contains('aging'))) {
         issues.add(_IssueVisual(
@@ -278,6 +297,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           label: p,
           system: 'Sensor',
           animate: true,
+          animationType: AnimationType.shake,
         ));
       } else if (text.contains('all systems normal') || text.contains('normal')) {
         issues.add(_IssueVisual(
@@ -288,13 +308,13 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           animate: false,
         ));
       } else {
-        // Fallback generic issue
         issues.add(_IssueVisual(
           icon: Icons.warning,
-          color: Colors.red,
+          color: Colors.orange,
           label: p,
           system: 'Other',
-          animate: false,
+          animate: true,
+          animationType: AnimationType.pulse,
         ));
       }
     }
@@ -302,12 +322,10 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     return issues;
   }
   
-  /// Build maintenance recommendation card
   Widget _buildMaintenanceRecommendation(String riskLevel, double healthIndex, int rulDays, List<String> predictions) {
     final isCritical = riskLevel.toLowerCase() == 'critical';
     final isHigh = riskLevel.toLowerCase() == 'high';
     
-    // Extract main reasons from predictions
     final criticalIssues = predictions.where((p) => 
       p.toLowerCase().contains('critical') || 
       p.toLowerCase().contains('immediate') ||
@@ -327,15 +345,15 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     if (isCritical || criticalIssues.isNotEmpty) {
       recommendation = 'Immediate maintenance required';
       urgency = 'Urgent';
-      urgencyColor = Colors.red.shade800;
+      urgencyColor = AppColors.error;
     } else if (isHigh || rulDays < 60) {
       recommendation = 'Schedule maintenance within ${rulDays} days';
       urgency = 'High Priority';
-      urgencyColor = Colors.orange.shade700;
+      urgencyColor = AppColors.warning;
     } else {
       recommendation = 'Maintenance recommended within ${rulDays} days';
       urgency = 'Medium Priority';
-      urgencyColor = Colors.orange;
+      urgencyColor = AppColors.warning;
     }
     
     return Container(
@@ -452,19 +470,15 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     );
   }
   
-  /// Build visual issue chips (with caching for performance)
   Widget _buildIssueVisuals(List<String> predictions) {
-    // Create cache key from predictions
     final cacheKey = predictions.join('|');
     
-    // Use cached issues if available
     List<_IssueVisual> issues;
     if (_cachedIssues.containsKey(cacheKey)) {
       issues = _cachedIssues[cacheKey]!;
     } else {
       issues = _mapPredictionsToIssues(predictions);
       _cachedIssues[cacheKey] = issues;
-      // Limit cache size to prevent memory issues
       if (_cachedIssues.length > 50) {
         _cachedIssues.remove(_cachedIssues.keys.first);
       }
@@ -490,7 +504,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           spacing: 8,
           runSpacing: 8,
           children: issues.map((issue) {
-            return _IssueChip(issue: issue);
+            return _AnimatedIssueChip(issue: issue);
           }).toList(),
         ),
       ],
@@ -515,13 +529,13 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     if (rulDays >= 180) return Colors.green;
     if (rulDays >= 90) return Colors.orange;
     if (rulDays >= 30) return Colors.red;
-    return Colors.red.shade800;
+    return AppColors.error;
   }
 
   Color _getRiskLevelColor(String riskLevel) {
     switch (riskLevel.toLowerCase()) {
       case 'critical':
-        return Colors.red.shade800;
+        return AppColors.error;
       case 'high':
         return Colors.red;
       case 'medium':
@@ -535,6 +549,322 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     }
   }
 
+  List<Widget> _buildAnimationPreviews() {
+    // Sample error messages for each animation type
+    final sampleErrors = [
+      _IssueVisual(
+        icon: Icons.device_thermostat,
+        color: Colors.red,
+        label: 'Temperature instability detected: possible compressor performance degradation',
+        system: 'Temperature',
+        animate: true,
+        animationType: AnimationType.temperatureRise,
+      ),
+      _IssueVisual(
+        icon: Icons.door_front_door,
+        color: Colors.orange,
+        label: 'Excessive door openings: loading/unloading behavior may affect stability',
+        system: 'Door',
+        animate: true,
+        animationType: AnimationType.doorOpenClose,
+      ),
+      _IssueVisual(
+        icon: Icons.vibration,
+        color: Colors.deepOrange,
+        label: 'Vibration level elevated: check compressor mounting and balance',
+        system: 'Vibration',
+        animate: true,
+        animationType: AnimationType.vibration,
+      ),
+      _IssueVisual(
+        icon: Icons.water_drop,
+        color: Colors.lightBlue,
+        label: 'Humidity fluctuations detected: possible sensor drift or environmental changes',
+        system: 'Humidity',
+        animate: true,
+        animationType: AnimationType.humidityWave,
+      ),
+      _IssueVisual(
+        icon: Icons.bubble_chart,
+        color: Colors.brown,
+        label: 'CO₂ level instability: check gas supply and sensor calibration',
+        system: 'CO₂',
+        animate: true,
+        animationType: AnimationType.gasBubble,
+      ),
+      _IssueVisual(
+        icon: Icons.air,
+        color: Colors.cyan,
+        label: 'O₂ concentration variations: monitor gas mixing and flow rates',
+        system: 'O₂',
+        animate: true,
+        animationType: AnimationType.gasBubble,
+      ),
+      _IssueVisual(
+        icon: Icons.error,
+        color: AppColors.error,
+        label: 'Critical failure imminent: immediate maintenance required',
+        system: 'Critical',
+        animate: true,
+        animationType: AnimationType.criticalFlash,
+      ),
+      _IssueVisual(
+        icon: Icons.power,
+        color: Colors.amber,
+        label: 'Voltage fluctuations detected: check power supply stability',
+        system: 'Power',
+        animate: true,
+        animationType: AnimationType.powerSurge,
+      ),
+      _IssueVisual(
+        icon: Icons.cloud_off,
+        color: Colors.red,
+        label: 'Intermittent telemetry gaps: check network or ESP reliability',
+        system: 'Telemetry',
+        animate: true,
+        animationType: AnimationType.pulse,
+      ),
+      _IssueVisual(
+        icon: Icons.sensors_off,
+        color: Colors.red,
+        label: 'Sensor aging detected: temperature sensor showing drift patterns',
+        system: 'Sensor',
+        animate: true,
+        animationType: AnimationType.shake,
+      ),
+    ];
+
+    return sampleErrors.map((issue) => _AnimatedIssueChip(issue: issue)).toList();
+  }
+
+  void _showDebugErrorTypes() {
+    // Collect all unique error types from all devices
+    final Map<String, List<String>> errorTypesByDevice = {};
+    final Set<String> allErrorTypes = {};
+    
+    _devicePredictions.forEach((deviceId, prediction) {
+      final predictions = (prediction['predictions'] as List<dynamic>?)?.cast<String>() ?? [];
+      final deviceName = _deviceNames[deviceId] ?? 'Device $deviceId';
+      
+      if (predictions.isNotEmpty) {
+        errorTypesByDevice[deviceName] = predictions;
+        allErrorTypes.addAll(predictions);
+      }
+    });
+    
+    // Group by system type
+    final Map<String, List<String>> errorsBySystem = {};
+    allErrorTypes.forEach((error) {
+      final issues = _mapPredictionsToIssues([error]);
+      if (issues.isNotEmpty) {
+        final system = issues.first.system;
+        errorsBySystem.putIfAbsent(system, () => []).add(error);
+      }
+    });
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.bug_report, color: Colors.orange),
+            const SizedBox(width: 8),
+            const Text('Debug: Error Types'),
+          ],
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Summary
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryLight.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Summary',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: AppColors.primaryDark,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text('Total Devices: ${_devicePredictions.length}'),
+                      Text('Devices with Errors: ${errorTypesByDevice.length}'),
+                      Text('Total Unique Errors: ${allErrorTypes.length}'),
+                      Text('Error Systems: ${errorsBySystem.length}'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                
+                // Animation Preview Section
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryLight.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.primaryLight.withOpacity(0.3)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.play_circle_outline, color: AppColors.primary),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Animation Previews',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                              color: AppColors.primaryDark,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Preview all error types with their animations:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _buildAnimationPreviews(),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                
+                // Errors by System
+                if (errorsBySystem.isNotEmpty) ...[
+                  Text(
+                    'Errors by System',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...errorsBySystem.entries.map((entry) {
+                    final system = entry.key;
+                    final errors = entry.value;
+                    final issues = _mapPredictionsToIssues([errors.first]);
+                    final icon = issues.isNotEmpty ? issues.first.icon : Icons.warning;
+                    final color = issues.isNotEmpty ? issues.first.color : Colors.orange;
+                    
+                    return ExpansionTile(
+                      leading: Icon(icon, color: color),
+                      title: Text(
+                        system,
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text('${errors.length} error${errors.length == 1 ? '' : 's'}'),
+                      children: errors.map((error) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.arrow_right, size: 16, color: Colors.grey),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                error,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )).toList(),
+                    );
+                  }),
+                  const SizedBox(height: 16),
+                ],
+                
+                // Errors by Device
+                if (errorTypesByDevice.isNotEmpty) ...[
+                  Text(
+                    'Errors by Device',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...errorTypesByDevice.entries.map((entry) {
+                    final deviceName = entry.key;
+                    final errors = entry.value;
+                    
+                    return ExpansionTile(
+                      leading: const Icon(Icons.devices, color: AppColors.primary),
+                      title: Text(
+                        deviceName,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text('${errors.length} error${errors.length == 1 ? '' : 's'}'),
+                      children: errors.map((error) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.arrow_right, size: 16, color: Colors.grey),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                error,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )).toList(),
+                    );
+                  }),
+                ],
+                
+                if (allErrorTypes.isEmpty) ...[
+                  const SizedBox(height: 16),
+                  Center(
+                    child: Text(
+                      'No errors detected',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -544,6 +874,11 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.bug_report),
+            tooltip: 'Debug: Show Error Types',
+            onPressed: _showDebugErrorTypes,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh',
@@ -557,19 +892,18 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _devicePredictions.isEmpty
-              ? _buildEmptyState()
-              : Column(
-                  children: [
-                    Expanded(
-                      child: _buildPredictionsList(),
+              ? const Center(child: CircularProgressIndicator())
+              : _devicePredictions.isEmpty
+                  ? _buildEmptyState()
+                  : Column(
+                      children: [
+                        Expanded(
+                          child: _buildPredictionsList(),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
     );
   }
-  
 
   Widget _buildEmptyState() {
     return Container(
@@ -577,7 +911,6 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          // Animated scanning icon
           TweenAnimationBuilder<double>(
             duration: const Duration(seconds: 2),
             tween: Tween(begin: 0.0, end: 1.0),
@@ -587,16 +920,10 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                 child: Container(
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      colors: [
-                        AppColors.primary.withOpacity(0.3),
-                        AppColors.primary.withOpacity(0.1),
-                        Colors.transparent,
-                      ],
-                    ),
+                    color: AppColors.primary.withOpacity(0.1),
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: AppColors.primary.withOpacity(0.5),
+                      color: AppColors.primary.withOpacity(0.3),
                       width: 2,
                     ),
                   ),
@@ -611,24 +938,17 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           ),
           const SizedBox(height: 32),
           
-          // Main title with gradient
-          ShaderMask(
-            shaderCallback: (bounds) => LinearGradient(
-              colors: [AppColors.primary, Colors.blue.shade300],
-            ).createShader(bounds),
-            child: Text(
-              'BIOTECH LAB MONITORING',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-                letterSpacing: 2,
-              ),
+          Text(
+            'BIOTECH LAB MONITORING',
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w900,
+              color: AppColors.primary,
+              letterSpacing: 2,
             ),
           ),
           const SizedBox(height: 16),
           
-          // Subtitle
           Text(
             'PREDICTIVE MAINTENANCE ANALYSIS',
             style: TextStyle(
@@ -640,7 +960,6 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           ),
           const SizedBox(height: 32),
           
-          // Status cards
           Row(
             children: [
               Expanded(
@@ -664,7 +983,6 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           ),
           const SizedBox(height: 24),
           
-          // Loading indicator with text
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -689,7 +1007,6 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           ),
           const SizedBox(height: 16),
           
-          // Info text
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -738,14 +1055,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            color.withOpacity(0.1),
-            color.withOpacity(0.05),
-          ],
-        ),
+        color: color.withOpacity(0.1),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: color.withOpacity(0.3),
@@ -783,11 +1093,8 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     return ListView.builder(
       padding: const EdgeInsets.all(16),
       itemCount: _devicePredictions.length,
-      // Add cacheExtent for better scrolling performance
       cacheExtent: 500,
-      // Use addAutomaticKeepAlives to preserve state during scrolling
       addAutomaticKeepAlives: true,
-      // Use addRepaintBoundaries to isolate expensive widgets
       addRepaintBoundaries: true,
       itemBuilder: (context, index) {
         final deviceId = _devicePredictions.keys.elementAt(index);
@@ -800,18 +1107,16 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
         final riskLevel = prediction['riskLevel'] as String? ?? 'unknown';
         final lastAnalysis = (prediction['lastAnalysis'] as num?)?.toInt() ?? 0;
 
-        // Wrap in RepaintBoundary to isolate expensive rebuilds
         return RepaintBoundary(
           child: Card(
-            margin: const EdgeInsets.only(bottom: 16),
-            elevation: 2,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                // Device Header
+          margin: const EdgeInsets.only(bottom: 16),
+          elevation: 2,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Row(
                   children: [
                     Icon(
@@ -848,9 +1153,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // Only show metrics if we have enough data
                 if (riskLevel.toLowerCase() != 'unknown') ...[
-                  // Health Index
                   _buildMetricCard(
                     'Health Index',
                     '${(healthIndex * 100).toStringAsFixed(1)}%',
@@ -860,7 +1163,6 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // RUL
                   _buildMetricCard(
                     'Remaining Useful Life',
                     '$rulDays days',
@@ -870,7 +1172,6 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Confidence
                   _buildMetricCard(
                     'Prediction Confidence',
                     '${(confidence * 100).toStringAsFixed(1)}%',
@@ -879,18 +1180,18 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                     'Model confidence in predictions',
                   ),
                   const SizedBox(height: 16),
+
                 ] else ...[
-                  // Show insufficient data message
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade100,
+                      color: AppColors.surface,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.grey.shade300),
+                      border: Border.all(color: AppColors.border),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.info_outline, color: Colors.grey.shade600, size: 20),
+                        Icon(Icons.info_outline, color: AppColors.textSecondary, size: 20),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -900,7 +1201,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                                 'Insufficient Data',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  color: Colors.grey.shade700,
+                                  color: AppColors.textPrimary,
                                 ),
                               ),
                               const SizedBox(height: 4),
@@ -908,7 +1209,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                                 'Need at least 3 recent samples for reliable analysis',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: Colors.grey.shade600,
+                                  color: AppColors.textSecondary,
                                 ),
                               ),
                             ],
@@ -918,33 +1219,33 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
+
                 ],
 
-                // Maintenance Recommendation Section (shows why maintenance is needed)
                 if (riskLevel.toLowerCase() != 'unknown' && riskLevel.toLowerCase() != 'low') ...[
                   _buildMaintenanceRecommendation(riskLevel, healthIndex, rulDays, predictions),
-                  const SizedBox(height: 16),
+                const SizedBox(height: 16),
+
                 ],
 
-                // Predictions - Visual issue chips (shows all detected issues)
                 if (predictions.isNotEmpty) ...[
                   _buildIssueVisuals(predictions),
                   const SizedBox(height: 16),
+
                 ],
 
-                // Last Analysis
                 if (lastAnalysis > 0)
-                  Text(
+                Text(
                     'Last analysis: ${_formatTimestamp(lastAnalysis)}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
-                    ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
                   ),
+                ),
               ],
             ),
+            ),
           ),
-        ),
         );
       },
     );
@@ -999,7 +1300,6 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
 
   String _formatTimestamp(int timestamp) {
     if (timestamp == 0) return 'Never';
-    // Handle both seconds and milliseconds
     final ts = timestamp < 1000000000000 ? timestamp * 1000 : timestamp;
     final date = DateTime.fromMillisecondsSinceEpoch(ts);
     final now = DateTime.now();
@@ -1017,40 +1317,76 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
   }
 }
 
-/// Visual issue chip with subtle animation
-class _IssueChip extends StatefulWidget {
+/// Enhanced animated issue chip with specialized animations
+class _AnimatedIssueChip extends StatefulWidget {
   final _IssueVisual issue;
 
-  const _IssueChip({required this.issue});
+  const _AnimatedIssueChip({required this.issue});
 
   @override
-  State<_IssueChip> createState() => _IssueChipState();
+  State<_AnimatedIssueChip> createState() => _AnimatedIssueChipState();
 }
 
-class _IssueChipState extends State<_IssueChip>
+class _AnimatedIssueChipState extends State<_AnimatedIssueChip>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
-  late Animation<double> _scale;
+  late Animation<double> _animation;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: _getAnimationDuration(),
     );
 
-    _scale = Tween<double>(begin: 1.0, end: 1.06).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-    );
-
+    _animation = _createAnimation();
+    
     if (widget.issue.animate) {
       _controller.repeat(reverse: true);
     }
   }
 
+  Duration _getAnimationDuration() {
+    switch (widget.issue.animationType) {
+      case AnimationType.criticalFlash:
+        return const Duration(milliseconds: 500);
+      case AnimationType.temperatureRise:
+        return const Duration(milliseconds: 1200);
+      case AnimationType.doorOpenClose:
+        return const Duration(milliseconds: 1500); // Slower for realistic door motion
+      case AnimationType.vibration:
+        return const Duration(milliseconds: 100);
+      case AnimationType.powerSurge:
+        return const Duration(milliseconds: 600);
+      default:
+        return const Duration(milliseconds: 900);
+    }
+  }
+
+  Animation<double> _createAnimation() {
+    switch (widget.issue.animationType) {
+      case AnimationType.temperatureRise:
+        return Tween<double>(begin: 1.0, end: 1.15).animate(
+          CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+        );
+      case AnimationType.criticalFlash:
+        return Tween<double>(begin: 0.3, end: 1.0).animate(
+          CurvedAnimation(parent: _controller, curve: Curves.easeIn),
+        );
+      case AnimationType.powerSurge:
+        return Tween<double>(begin: 1.0, end: 1.2).animate(
+          CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+        );
+      default:
+        return Tween<double>(begin: 1.0, end: 1.08).animate(
+          CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+        );
+    }
+  }
+
   @override
-  void didUpdateWidget(covariant _IssueChip oldWidget) {
+  void didUpdateWidget(covariant _AnimatedIssueChip oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.issue.animate && !_controller.isAnimating) {
       _controller.repeat(reverse: true);
@@ -1065,23 +1401,141 @@ class _IssueChipState extends State<_IssueChip>
     super.dispose();
   }
 
+  Widget _build3DDoorAnimation(Widget child) {
+    // Enhanced door animation - rotation + scale to simulate door opening/closing
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final controllerValue = _controller.value;
+        if (!controllerValue.isFinite) {
+          return child;
+        }
+        
+        // Create a swinging door effect: rotate slightly and scale
+        final angle = (controllerValue * 0.15).clamp(0.0, 0.15); // 0 to ~8.6 degrees
+        final scale = (0.98 + controllerValue * 0.04).clamp(0.98, 1.02); // Slight scale change
+        
+        return Transform(
+          alignment: Alignment.centerLeft,
+          transform: Matrix4.identity()
+            ..rotateZ(angle)
+            ..scale(scale),
+          child: Opacity(
+            opacity: (0.85 + controllerValue * 0.15).clamp(0.85, 1.0),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildAnimatedContent(Widget child) {
+    switch (widget.issue.animationType) {
+      case AnimationType.doorOpenClose:
+        return _build3DDoorAnimation(child);
+      case AnimationType.vibration:
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0),
+            end: const Offset(0.02, 0),
+          ).animate(
+            CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+          ),
+          child: child,
+        );
+      case AnimationType.humidityWave:
+        final controllerValue = _controller.value;
+        final opacity = (controllerValue.isFinite 
+          ? (0.8 + controllerValue * 0.2).clamp(0.0, 1.0)
+          : 0.9);
+        return ScaleTransition(
+          scale: _animation,
+          child: Opacity(
+            opacity: opacity,
+            child: child,
+          ),
+        );
+      case AnimationType.gasBubble:
+        return ScaleTransition(
+          scale: _animation,
+          child: child,
+        );
+      case AnimationType.criticalFlash:
+        final animationValue = _animation.value;
+        final opacity = (animationValue.isFinite ? animationValue : 0.5).clamp(0.0, 1.0);
+        return Opacity(
+          opacity: opacity,
+          child: child,
+        );
+      default:
+        return ScaleTransition(
+          scale: _animation,
+          child: child,
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final issue = widget.issue;
 
-    final bgColor = issue.color.withOpacity(0.08);
-    final borderColor = issue.color.withOpacity(0.3);
+    // Safe color calculations with NaN guards
+    Color safeColor;
+    try {
+      safeColor = issue.color;
+      if (!safeColor.value.isFinite) {
+        safeColor = Colors.red; // Fallback color
+      }
+    } catch (e) {
+      safeColor = Colors.red; // Fallback color
+    }
 
-    return ScaleTransition(
-      scale: _scale,
-      child: Container(
+    final bgOpacity = 0.08.clamp(0.0, 1.0);
+    final borderOpacity = 0.3.clamp(0.0, 1.0);
+    final bgColor = safeColor.withOpacity(bgOpacity);
+    final borderColor = safeColor.withOpacity(borderOpacity);
+
+    // Special background for temperature issues
+    BoxDecoration decoration;
+    if (issue.animationType == AnimationType.temperatureRise) {
+      decoration = BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: borderColor,
+          width: 1.5,
+        ),
+      );
+    } else if (issue.animationType == AnimationType.criticalFlash) {
+      final controllerValue = _controller.value;
+      final borderOpacityValue = (controllerValue.isFinite 
+        ? (controllerValue * 0.8).clamp(0.0, 1.0)
+        : 0.5);
+      decoration = BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: safeColor.withOpacity(borderOpacityValue),
+          width: 2,
+        ),
+      );
+    } else {
+      decoration = BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: borderColor,
+          width: 1,
+        ),
+      );
+    }
+
+    // Simplified layout without OverflowBox to avoid infinite size errors
+    return _buildAnimatedContent(
+      Container(
         constraints: const BoxConstraints(maxWidth: 260),
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: borderColor, width: 1),
-        ),
+        decoration: decoration,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -1089,7 +1543,7 @@ class _IssueChipState extends State<_IssueChip>
             Icon(
               issue.icon,
               size: 20,
-              color: issue.color,
+              color: safeColor,
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -1102,7 +1556,7 @@ class _IssueChipState extends State<_IssueChip>
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: issue.color,
+                      color: safeColor,
                       letterSpacing: 0.4,
                     ),
                   ),
