@@ -134,6 +134,40 @@ firebase deploy --only functions:checkDeviceOnlineStatus
 - Default heartbeat interval: 5 minutes
 - Threshold: 3x data interval or heartbeat interval (whichever is longer)
 
+---
+
+### 3. weeklyAlertReport
+
+Scheduled function that runs every Monday at 8 AM UTC to send a weekly email report containing all alerts from the previous week.
+
+**Deployment:**
+```bash
+firebase deploy --only functions:weeklyAlertReport
+```
+
+**Requirements:**
+- Requires Blaze (pay-as-you-go) plan for scheduled functions
+- Gmail account with App Password configured
+- `nodemailer` package installed
+
+**Configuration:**
+- Gmail credentials are hardcoded in the function (should be moved to environment variables in production)
+- Email: `REMOVED_GMAIL_USER`
+- Recipients can be configured in the `REPORT_RECIPIENTS` array
+
+**Email Report Includes:**
+- Statistics: Total alerts, Critical/Warning counts, Active/Acknowledged/Closed counts
+- Detailed list of all alerts with:
+  - Device name
+  - Severity (Critical/Warning)
+  - Message
+  - Timestamp
+  - Status (Active/Acknowledged/Closed)
+- HTML formatted email with styling
+- Plain text fallback
+
+**Note:** For free alternative, see GitHub Actions version below.
+
 **Example:**
 - Device with 30s data interval: Offline if no data for 90 seconds
 - Device with 5min heartbeat: Offline if no data for 15 minutes

@@ -1,0 +1,35 @@
+name: Weekly Alert Report
+
+on:
+  schedule:
+    # Run every Monday at 8 AM UTC
+    - cron: '0 8 * * 1'
+  workflow_dispatch: # Allow manual triggering
+
+jobs:
+  send-weekly-report:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18'
+    
+    - name: Install dependencies
+      working-directory: ./github-actions/weekly-alert-report
+      run: npm install
+    
+    - name: Send weekly alert report
+      working-directory: ./github-actions/weekly-alert-report
+      env:
+        FIREBASE_SERVICE_ACCOUNT: ${{ secrets.ALERT_REPORT_BOT }}
+        FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+        GMAIL_USER: ${{ secrets.GMAIL_USER }}
+        GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        REPORT_RECIPIENTS: ${{ secrets.REPORT_RECIPIENTS }}
+      run: node index.js
+
