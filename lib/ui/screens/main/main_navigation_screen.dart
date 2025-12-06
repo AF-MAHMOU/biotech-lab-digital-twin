@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/theme_utils.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../auth/login_screen.dart';
 import '../dashboard/enhanced_dashboard_screen.dart';
@@ -43,7 +44,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           });
           
           return Scaffold(
-            backgroundColor: AppColors.surface,
+            backgroundColor: context.themeSurface,
             body: Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -56,7 +57,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   Text(
                     'Redirecting to login...',
                     style: TextStyle(
-                      color: AppColors.textSecondary,
+                      color: context.themeTextSecondary,
                       fontSize: 16,
                     ),
                   ),
@@ -67,7 +68,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         }
 
         return Scaffold(
-          backgroundColor: AppColors.surface,
+          backgroundColor: context.themeSurface,
           body: IndexedStack(
             index: _currentIndex,
             children: _screens,
@@ -76,7 +77,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             decoration: BoxDecoration(
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.1),
+                  color: Colors.black.withOpacity(context.isDarkMode ? 0.3 : 0.1),
                   blurRadius: 16,
                   offset: const Offset(0, -2),
                 ),
@@ -96,8 +97,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   });
                 },
                 selectedItemColor: AppColors.primary,
-                unselectedItemColor: AppColors.textSecondary.withOpacity(0.6),
-                backgroundColor: AppColors.surface,
+                unselectedItemColor: context.themeTextSecondary.withOpacity(0.6),
+                backgroundColor: context.themeSurface,
                 elevation: 0,
                 selectedLabelStyle: const TextStyle(
                   fontWeight: FontWeight.w600,

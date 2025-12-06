@@ -303,51 +303,89 @@ class MaintenanceService {
       return _database.child('/analytics/$deviceId/probable').onValue.map((event) {
         if (event.snapshot.value == null) return <Map<String, dynamic>>[];
         
-        // Handle case where data might not be a Map
-        if (event.snapshot.value is! Map<dynamic, dynamic>) {
-          print('⚠️ DEBUG: Device $deviceId probable data is not a Map, returning empty list');
-          return <Map<String, dynamic>>[];
-        }
-        
-        final data = event.snapshot.value as Map<dynamic, dynamic>;
+        final snapshotValue = event.snapshot.value;
         final failures = <Map<String, dynamic>>[];
         
-        data.forEach((key, value) {
-          // Only process if value is a Map (failure data structure)
-          if (value is Map<dynamic, dynamic>) {
+        // GitHub Actions writes probable as a single object with direct fields
+        // Structure: { healthIndex, rulDays, riskLevel, predictions, confidence, lastAnalysis, ... }
+        if (snapshotValue is Map<dynamic, dynamic>) {
+          final probableMap = Map<String, dynamic>.from(snapshotValue);
+          
+          // Check if this is the new format (single object with direct fields)
+          if (probableMap.containsKey('healthIndex') || probableMap.containsKey('rulDays')) {
+            // This is the new format - treat as a single failure prediction
             try {
-              // Safe conversion - handle nested structures
-              final failureData = Map<String, dynamic>.from(value.map((k, v) => MapEntry(k.toString(), v)));
+              final healthIndex = probableMap['healthIndex'];
+              final healthIndexValue = healthIndex is int 
+                ? (healthIndex / 100.0).clamp(0.0, 1.0)  // Convert 0-100 to 0.0-1.0
+                : healthIndex is double 
+                  ? healthIndex.clamp(0.0, 1.0)
+                  : 0.0;
+              
               failures.add({
-                'id': key.toString(),
-                ...failureData,
-                'predictedAt': DateTime.fromMillisecondsSinceEpoch(
-                  failureData['predictedAt'] is int 
-                    ? failureData['predictedAt'] as int
-                    : failureData['predictedAt'] is double 
-                      ? (failureData['predictedAt'] as double).toInt()
-                      : 0
-                ),
-                'rulDays': failureData['rulDays'] is int 
-                  ? failureData['rulDays'] as int
-                  : failureData['rulDays'] is double 
-                    ? (failureData['rulDays'] as double).toInt()
+                'id': 'probable_$deviceId',
+                'deviceId': deviceId,
+                'healthIndex': healthIndexValue,
+                'rulDays': probableMap['rulDays'] is int 
+                  ? probableMap['rulDays'] as int
+                  : probableMap['rulDays'] is double 
+                    ? (probableMap['rulDays'] as double).toInt()
                     : 0,
-                'confidence': failureData['confidence'] is double 
-                  ? failureData['confidence'] as double
-                  : failureData['confidence'] is int 
-                    ? (failureData['confidence'] as int).toDouble()
+                'confidence': probableMap['confidence'] is double 
+                  ? probableMap['confidence'] as double
+                  : probableMap['confidence'] is int 
+                    ? (probableMap['confidence'] as int).toDouble()
                     : 0.0,
+                'riskLevel': probableMap['riskLevel'] as String? ?? 'unknown',
+                'predictions': probableMap['predictions'] is List
+                  ? (probableMap['predictions'] as List).cast<String>()
+                  : <String>[],
+                'lastAnalysis': probableMap['lastAnalysis'] is int 
+                  ? probableMap['lastAnalysis'] as int
+                  : probableMap['lastUpdate'] is int 
+                    ? probableMap['lastUpdate'] as int
+                    : 0,
               });
             } catch (e, stackTrace) {
-              print('⚠️ DEBUG: Failed to parse probable failure for device $deviceId, key $key: $e');
+              print('⚠️ DEBUG: Failed to parse probable failure for device $deviceId: $e');
               print('⚠️ DEBUG: Stack trace: $stackTrace');
-              print('⚠️ DEBUG: Value type: ${value.runtimeType}, value: $value');
             }
           } else {
-            print('⚠️ DEBUG: Device $deviceId probable failure $key is not a Map (type: ${value.runtimeType}), skipping');
+            // Old format - map of failures (for backward compatibility)
+            snapshotValue.forEach((key, value) {
+              if (value is Map<dynamic, dynamic>) {
+                try {
+                  final failureData = Map<String, dynamic>.from(value.map((k, v) => MapEntry(k.toString(), v)));
+                  failures.add({
+                    'id': key.toString(),
+                    ...failureData,
+                    'predictedAt': DateTime.fromMillisecondsSinceEpoch(
+                      failureData['predictedAt'] is int 
+                        ? failureData['predictedAt'] as int
+                        : failureData['predictedAt'] is double 
+                          ? (failureData['predictedAt'] as double).toInt()
+                          : 0
+                    ),
+                    'rulDays': failureData['rulDays'] is int 
+                      ? failureData['rulDays'] as int
+                      : failureData['rulDays'] is double 
+                        ? (failureData['rulDays'] as double).toInt()
+                        : 0,
+                    'confidence': failureData['confidence'] is double 
+                      ? failureData['confidence'] as double
+                      : failureData['confidence'] is int 
+                        ? (failureData['confidence'] as int).toDouble()
+                        : 0.0,
+                  });
+                } catch (e) {
+                  print('⚠️ DEBUG: Failed to parse old format failure for device $deviceId, key $key: $e');
+                }
+              }
+            });
           }
-        });
+        } else {
+          print('⚠️ DEBUG: Device $deviceId probable data is not a Map (type: ${snapshotValue.runtimeType}), returning empty list');
+        }
         
         // Sort by RUL days (soonest failures first)
         failures.sort((a, b) => (a['rulDays'] as int).compareTo(b['rulDays'] as int));

@@ -1,0 +1,15 @@
+{
+  "name": "delete-device-auth-user",
+  "version": "1.0.0",
+  "description": "GitHub Actions script to delete device authentication users",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.0.0"
+  },
+  "author": "",
+  "license": "ISC"
+}
+

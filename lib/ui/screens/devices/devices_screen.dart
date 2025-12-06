@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/theme_utils.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../../../state/devices/device_provider.dart';
 import '../../../data/models/device_model.dart';
-import '../../../data/sources/rtdb_source.dart';
-import '../device_detail/device_detail_screen.dart';
-import '../device_config/device_configuration_screen.dart';
-import '../../widgets/device_image_widget.dart';
 import 'add_device_wizard_screen.dart';
+import 'device_comparison_screen.dart';
+import 'utils/devices_view_model.dart';
+import 'widgets/device_list_view.dart';
 
 class DevicesScreen extends StatefulWidget {
   const DevicesScreen({super.key});
@@ -25,24 +25,24 @@ class _DevicesScreenState extends State<DevicesScreen> {
       appBar: AppBar(
         title: const Text('Devices'),
         actions: [
-          Consumer<AuthProvider>(
-            builder: (context, authProvider, child) {
-              final user = authProvider.user;
-              if (user?.role == AppConstants.roleOwner || 
-                  user?.role == AppConstants.roleAdmin || 
-                  user?.role == AppConstants.roleTech) {
-                return IconButton(
-                  icon: const Icon(Icons.refresh),
-                  onPressed: () {
-                    // Refresh device data
-                    setState(() {});
-                  },
-                  tooltip: 'Refresh Devices',
-                );
-              }
-              return const SizedBox.shrink();
+          IconButton(
+            icon: const Icon(Icons.compare_arrows),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const DeviceComparisonScreen(),
+                ),
+              );
             },
+            tooltip: 'Compare Devices',
           ),
+          if (DevicesViewModel.canConfigureDevice(context))
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              onPressed: () => setState(() {}),
+              tooltip: 'Refresh Devices',
+            ),
         ],
       ),
       body: Consumer<DeviceProvider>(
@@ -124,55 +124,49 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   if (!deviceProvider.isLoading && devices.isEmpty)
                     _buildEmptyState(),
                   if (!deviceProvider.isLoading && devices.isNotEmpty)
-                    _buildDevicesList(devices),
+                    DeviceListView(
+                      devices: devices,
+                      showDeleteButton: DevicesViewModel.canAddDevice(context),
+                    ),
                   
                   const SizedBox(height: 32),
                   
                   // Add Device Section
-                  Consumer<AuthProvider>(
-                    builder: (context, authProvider, child) {
-                      final user = authProvider.user;
-                      // Use isOwner/isAdmin properties which handle special cases (like owner UID)
-                      final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
-                      if (canAddDevice) {
-                        return Column(
-                          children: [
-                            // Expandable Manual Section
-                            _AddDeviceManualSection(),
-                            const SizedBox(height: 16),
-                            // Add Device Button
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) => const AddDeviceWizardScreen(),
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(Icons.add_circle_outline, size: 24),
-                                label: const Text(
-                                  'Add New Device',
-                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  if (DevicesViewModel.canAddDevice(context))
+                    Column(
+                      children: [
+                        // Expandable Manual Section
+                        _AddDeviceManualSection(),
+                        const SizedBox(height: 16),
+                        // Add Device Button
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => const AddDeviceWizardScreen(),
                                 ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primary,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(vertical: 16),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.add_circle_outline, size: 24),
+                            label: const Text(
+                              'Add New Device',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                          ],
-                        );
-                      }
-                      return const SizedBox.shrink();
-                    },
-                  ),
+                          ),
+                        ),
+                      ],
+                    ),
                   
                   const SizedBox(height: 32),
                 ],
@@ -216,656 +210,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
   }
 
-  Widget _buildDevicesList(List<DeviceModel> devices) {
-    return Column(
-      children: devices.map((device) {
-        final liveData = device.liveData;
-        final deviceType = device.type?.toLowerCase() ?? 'unknown';
-        
-        // Build device-specific controls based on type
-        List<Widget> controls = [];
-        
-        // Common controls for all devices
-        controls.add(_buildControlRow('Status', liveData?.status ?? 'offline', 'status'));
-        
-        // Type-specific controls
-        if (deviceType == 'incubator' || deviceType == 'oven' || deviceType.contains('incubator')) {
-          final humidity = liveData?.humidity;
-          final co2 = liveData?.co2;
-          final o2 = liveData?.o2;
-          
-          controls.addAll([
-            _buildControlRow('Temperature', '${(liveData?.temperatureC ?? 0.0).toStringAsFixed(1)}°C', 'temp'),
-            if (humidity != null)
-              _buildControlRow('Humidity', '${humidity.toStringAsFixed(1)}%', 'humidity'),
-            if (co2 != null)
-              _buildControlRow('CO₂ Concentration', '${co2.toStringAsFixed(1)}%', 'co2'),
-            if (o2 != null)
-              _buildControlRow('O₂ Concentration', '${o2.toStringAsFixed(1)}%', 'o2'),
-            _buildControlRow('Door Status', liveData?.doorStatus ?? 'Unknown', 'door'),
-          ]);
-        } else if (deviceType == 'freezer' || deviceType.contains('freezer')) {
-          final serviceStatus = liveData?.serviceStatus;
-          final vibRms = liveData?.vibRms;
-          
-          controls.addAll([
-            _buildControlRow('Temperature', '${(liveData?.temperatureC ?? 0.0).toStringAsFixed(1)}°C', 'temp'),
-            _buildControlRow('Door Status', liveData?.doorStatus ?? 'Unknown', 'door'),
-            if (serviceStatus != null && serviceStatus.isNotEmpty)
-              _buildControlRow('Service Status', serviceStatus, 'service'),
-            if (vibRms != null)
-              _buildControlRow('Vibration (RMS)', '${vibRms.toStringAsFixed(3)}g', 'vibration'),
-          ]);
-        } else {
-          // Generic device controls
-          final temperatureC = liveData?.temperatureC;
-          final doorStatus = liveData?.doorStatus;
-          
-          if (temperatureC != null) {
-            controls.add(_buildControlRow('Temperature', '${temperatureC.toStringAsFixed(1)}°C', 'temp'));
-          }
-          if (doorStatus != null) {
-            controls.add(_buildControlRow('Door Status', doorStatus, 'door'));
-          }
-        }
-        
-        // Get icon based on device type
-        IconData icon = _getDeviceIcon(deviceType);
-        
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: _buildDeviceCard(
-            deviceType,
-            {
-              'name': device.displayName,
-              'model': device.model ?? 'Unknown Model',
-              'location': device.location ?? 'Unknown Location',
-            },
-            icon,
-            controls,
-            device,
-          ),
-        );
-      }).toList(),
-    );
-  }
 
-  IconData _getDeviceIcon(String deviceType) {
-    if (deviceType.contains('incubator') || deviceType == 'oven') {
-      return Icons.science;
-    } else if (deviceType.contains('freezer')) {
-      return Icons.ac_unit;
-    } else if (deviceType.contains('centrifuge')) {
-      return Icons.sync;
-    } else if (deviceType.contains('microscope')) {
-      return Icons.microwave;
-    } else {
-      return Icons.devices;
-    }
-  }
-
-  Widget _buildDeviceCard(String deviceType, Map<String, dynamic> data, IconData icon, List<Widget> controls, DeviceModel device) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Device Header
-            Row(
-              children: [
-                DeviceCardImage(
-                  imageUrl: device.imageUrl,
-                  deviceType: device.type ?? deviceType,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        data['name'] ?? 'Unknown Device',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (data['location'] != null && data['location'] != 'Unknown Location')
-                        Text(
-                          '${data['model'] ?? 'Unknown Model'} • ${data['location']}',
-                          style: TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 14,
-                          ),
-                        )
-                      else
-                        Text(
-                          data['model'] ?? 'Unknown Model',
-                          style: TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 14,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: device.statusColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(
-                    device.statusText,
-                    style: TextStyle(
-                      color: device.statusColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            
-            // Device Controls or Offline Message
-            Consumer<AuthProvider>(
-              builder: (context, authProvider, child) {
-                final user = authProvider.user;
-                final isViewer = user?.role == AppConstants.roleViewer;
-                
-                if (device.isDeviceOnline) {
-                  // Show live controls for online devices (only for non-viewers)
-                  if (!isViewer) {
-                    return Column(children: controls);
-                  } else {
-                    // Show read-only readings for viewers
-                    return Column(
-                      children: controls.map((control) => _buildReadOnlyControl(control)).toList(),
-                    );
-                  }
-                } else {
-                  // Show offline message for offline devices
-                  return Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: AppColors.error.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.error.withOpacity(0.3)),
-                        ),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Icons.cloud_off_rounded,
-                              color: AppColors.error,
-                              size: 32,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Device Offline',
-                              style: TextStyle(
-                                color: AppColors.error,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Last readings shown below',
-                              style: TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      // Show last known readings
-                      ...controls.map((control) => _buildLastReadingControl(control)),
-                    ],
-                  );
-                }
-              },
-            ),
-            const SizedBox(height: 16),
-            
-            // Action Buttons
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => DeviceDetailScreen(
-                            device: device,
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.info_outline),
-                    label: const Text('View Details'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Consumer<AuthProvider>(
-                  builder: (context, authProvider, child) {
-                    final user = authProvider.user;
-                    if (user?.role == AppConstants.roleOwner || 
-                        user?.role == AppConstants.roleAdmin || 
-                        user?.role == AppConstants.roleTech) {
-                      return Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => DeviceConfigurationScreen(
-                                  device: device,
-                                ),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.settings),
-                          label: const Text('Configure'),
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
-              ],
-            ),
-            
-            // Delete Button (for owners and admins only)
-            Consumer<AuthProvider>(
-              builder: (context, authProvider, child) {
-                final user = authProvider.user;
-                if (user?.role == AppConstants.roleOwner || 
-                    user?.role == AppConstants.roleAdmin) {
-                  return Column(
-                    children: [
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: () => _showDeleteDeviceDialog(context, device),
-                          icon: const Icon(Icons.delete_outline, color: Colors.red),
-                          label: const Text('Delete Device', style: TextStyle(color: Colors.red)),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Colors.red, width: 1.5),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                }
-                return const SizedBox.shrink();
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-  
-  void _showDeleteDeviceDialog(BuildContext context, DeviceModel device) {
-    bool deleteTimeseries = false;
-    
-    showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) {
-          return AlertDialog(
-            title: Row(
-              children: [
-                Icon(Icons.warning, color: Colors.red),
-                const SizedBox(width: 12),
-                const Text('Delete Device'),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Are you sure you want to delete "${device.displayName}"?',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.blue.shade200),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.info_outline, color: Colors.blue.shade700, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Device Backup',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: Colors.blue.shade700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'This device will be backed up to "device_backup" in the database. It can be restored later from the restore area.',
-                        style: TextStyle(color: Colors.blue.shade900, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                CheckboxListTile(
-                  value: deleteTimeseries,
-                  onChanged: (value) => setState(() => deleteTimeseries = value ?? false),
-                  title: const Text(
-                    'Delete Timeseries Data',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  subtitle: const Text(
-                    '⚠️ This action cannot be undone. Historical data will be permanently lost.',
-                    style: TextStyle(color: Colors.red),
-                  ),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  Navigator.pop(context);
-                  await _deleteDevice(device, deleteTimeseries);
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Delete'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-  
-  Future<void> _deleteDevice(DeviceModel device, bool deleteTimeseries) async {
-    if (!mounted) return;
-    
-    try {
-      // Show loading
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Row(
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(width: 16),
-                Text('Deleting device...'),
-              ],
-            ),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-      
-      // Delete device (with backup)
-      final rtdbSource = RTDBSource();
-      await rtdbSource.deleteDevice(
-        device.id,
-        deleteTimeseries: deleteTimeseries,
-      );
-      
-      // Also delete device_setup if it exists
-      try {
-        await rtdbSource.deleteDeviceSetupRequest(device.id);
-      } catch (e) {
-        // Ignore if device_setup doesn't exist - it's optional
-        print('Note: device_setup not found for ${device.id} (may not exist)');
-      }
-      
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(deleteTimeseries
-                ? 'Device deleted successfully (timeseries data permanently removed)'
-                : 'Device deleted successfully (backed up and can be restored)'),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to delete device: $e'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    }
-  }
-  
-  Widget _buildContextualControlButton(String controlType, String label, String value, BuildContext context) {
-    ButtonStyle? buttonStyle;
-    String buttonText;
-    IconData buttonIcon;
-    
-    switch (controlType) {
-      case 'door':
-        final isOpen = value.toLowerCase().contains('open');
-        buttonText = isOpen ? 'Close' : 'Open';
-        buttonIcon = isOpen ? Icons.lock : Icons.lock_open;
-        buttonStyle = ButtonStyle(
-          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
-          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
-          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
-        );
-        break;
-      case 'temp':
-        buttonText = 'Adjust';
-        buttonIcon = Icons.tune;
-        buttonStyle = ButtonStyle(
-          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
-          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
-          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
-        );
-        break;
-      case 'co2':
-      case 'o2':
-        buttonText = 'Set Point';
-        buttonIcon = Icons.radio_button_checked;
-        buttonStyle = ButtonStyle(
-          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
-          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
-          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
-        );
-        break;
-      case 'humidity':
-        buttonText = 'Adjust';
-        buttonIcon = Icons.water_drop;
-        buttonStyle = ButtonStyle(
-          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
-          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
-          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
-        );
-        break;
-      case 'service':
-        buttonText = 'Reset';
-        buttonIcon = Icons.refresh;
-        buttonStyle = ButtonStyle(
-          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
-          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
-          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
-        );
-        break;
-      default:
-        buttonText = 'Control';
-        buttonIcon = Icons.settings;
-        buttonStyle = ButtonStyle(
-          backgroundColor: WidgetStateProperty.all(AppColors.border.withOpacity(0.3)),
-          foregroundColor: WidgetStateProperty.all(AppColors.textSecondary),
-          side: WidgetStateProperty.all(BorderSide(color: AppColors.border)),
-        );
-    }
-    
-    return ElevatedButton.icon(
-      onPressed: () => _showFeatureNotImplemented(context, label),
-      style: buttonStyle,
-      icon: Icon(buttonIcon, size: 16),
-      label: Text(buttonText, style: const TextStyle(fontSize: 12)),
-    );
-  }
-  
-  void _showFeatureNotImplemented(BuildContext context, String featureName) {
-    final scaffoldMessenger = ScaffoldMessenger.of(context);
-    scaffoldMessenger.clearSnackBars();
-    scaffoldMessenger.showSnackBar(
-      SnackBar(
-        content: Text('$featureName control feature not implemented yet'),
-        backgroundColor: AppColors.info,
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.all(16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-    );
-  }
-
-  Widget _buildControlRow(String label, String value, String controlType) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                const SizedBox(height: 4),
-                Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.primary)),
-              ],
-            ),
-          ),
-          Consumer<AuthProvider>(
-            builder: (context, authProvider, child) {
-              final user = authProvider.user;
-              if (user?.role == AppConstants.roleOwner || user?.role == AppConstants.roleAdmin || user?.role == AppConstants.roleTech) {
-                return _buildContextualControlButton(controlType, label, value, context);
-              }
-              return const SizedBox.shrink();
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLastReadingControl(Widget control) {
-    if (control is Row) {
-      final children = control.children;
-      if (children.length >= 2) {
-        final labelWidget = children[0];
-        final valueWidget = children[1];
-        String label = '';
-        String value = '';
-        if (labelWidget is Text) label = labelWidget.data ?? '';
-        if (valueWidget is Text) value = valueWidget.data ?? '';
-        return Container(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.border.withOpacity(0.3)),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Last read $label', style: TextStyle(color: AppColors.textSecondary, fontSize: 14, fontWeight: FontWeight.w500)),
-              Text(value, style: TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.bold)),
-            ],
-          ),
-        );
-      }
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border.withOpacity(0.3)),
-      ),
-      child: control,
-    );
-  }
-
-  Widget _buildReadOnlyControl(Widget control) {
-    if (control is Row) {
-      final children = control.children;
-      if (children.length >= 2) {
-        final labelWidget = children[0];
-        final valueWidget = children[1];
-        String label = '';
-        String value = '';
-        if (labelWidget is Text) label = labelWidget.data ?? '';
-        if (valueWidget is Text) value = valueWidget.data ?? '';
-        return Container(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.border.withOpacity(0.3)),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(label, style: TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.w500)),
-              Text(value, style: TextStyle(color: AppColors.textPrimary, fontSize: 14, fontWeight: FontWeight.bold)),
-            ],
-          ),
-        );
-      }
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border.withOpacity(0.3)),
-      ),
-      child: control,
-    );
-  }
 }
 
 // Manual Section Widget
@@ -927,7 +272,7 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
               margin: const EdgeInsets.only(top: 12),
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.themeCardBackground,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: Colors.orange.shade200, width: 1),
                 boxShadow: [
@@ -972,7 +317,7 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
             'Open the sections you need. You don\'t have to read everything every time.',
             style: TextStyle(
               fontSize: 12,
-              color: Colors.grey.shade700,
+              color: context.themeTextSecondary,
             ),
           ),
           const SizedBox(height: 16),
@@ -1207,7 +552,7 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
-            color: AppColors.primary,
+            color: context.themeTextPrimary,
           ),
         ),
         children: [
@@ -1244,7 +589,7 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
           content,
           style: TextStyle(
             fontSize: 14,
-            color: Colors.grey.shade700,
+            color: context.themeTextSecondary,
             height: 1.5,
           ),
         ),
@@ -1282,7 +627,7 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
                     item,
                     style: TextStyle(
                       fontSize: 13,
-                      color: Colors.grey.shade700,
+                      color: context.themeTextSecondary,
                       height: 1.4,
                     ),
                   ),
@@ -1298,9 +643,9 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.grey.shade50,
+              color: context.themeSurface,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(color: context.themeBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1318,7 +663,7 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
                   subsection['description'] ?? '',
                   style: TextStyle(
                     fontSize: 13,
-                    color: Colors.grey.shade700,
+                    color: context.themeTextSecondary,
                     height: 1.4,
                   ),
                 ),
@@ -1336,7 +681,7 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
                             item,
                             style: TextStyle(
                               fontSize: 12,
-                              color: Colors.grey.shade700,
+                              color: context.themeTextSecondary,
                               height: 1.4,
                             ),
                           ),
@@ -1351,7 +696,7 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
         ],
         
         const SizedBox(height: 24),
-        Divider(color: Colors.grey.shade300),
+        Divider(color: context.themeBorder),
         const SizedBox(height: 24),
       ],
     );
@@ -1399,7 +744,7 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.themeCardBackground,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: Colors.blue.shade300),
       ),
@@ -1412,7 +757,7 @@ class _AddDeviceManualSectionState extends State<_AddDeviceManualSection> {
             label,
             style: TextStyle(
               fontSize: 12,
-              color: Colors.blue.shade900,
+              color: context.themeTextPrimary,
               fontWeight: FontWeight.w500,
             ),
           ),

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/theme_utils.dart';
 import '../../../state/auth/auth_provider.dart' as app_auth;
 import '../../../state/devices/device_provider.dart';
 import '../../../services/settings_service.dart';
+import '../../../services/theme_service.dart';
 import '../../../services/maintenance_service.dart';
 import '../../../services/real_notification_service.dart';
 import '../../../services/global_interval_service.dart';
@@ -91,7 +94,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text(
           'Settings',
@@ -163,7 +166,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        border: Border.all(color: context.themeBorder.withOpacity(0.3)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -181,12 +184,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Icon(Icons.person, color: AppColors.primary, size: 20),
                 ),
                 const SizedBox(width: 12),
-                const Text(
+                Text(
                   'User Profile',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: context.themeTextPrimary,
                   ),
                 ),
               ],
@@ -235,17 +238,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       Text(
                         user.displayName.isNotEmpty ? user.displayName : 'User',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
+                          color: context.themeTextPrimary,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         user.email,
                         style: TextStyle(
-                          color: AppColors.textSecondary,
+                          color: context.themeTextSecondary,
                           fontSize: 14,
                           fontWeight: FontWeight.w500,
                         ),
@@ -284,7 +287,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildAppSettingsSection() {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.themeSurface,
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
@@ -310,12 +313,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Icon(Icons.settings, color: AppColors.primary, size: 20),
                 ),
                 const SizedBox(width: 12),
-                const Text(
+                Text(
                   'App Settings',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: context.themeTextPrimary,
                   ),
                 ),
               ],
@@ -352,9 +355,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _buildNotificationIntervalSetting(),
             const SizedBox(height: 12),
             _buildAutoRefreshCombinedSetting(),
+            const SizedBox(height: 12),
+            Consumer<ThemeService>(
+              builder: (context, themeService, child) {
+                return _buildSettingItem(
+                  'Dark Mode',
+                  'Switch between light and dark theme',
+                  Icons.dark_mode,
+                  themeService.isDarkMode,
+                  (value) async {
+                    await themeService.toggleTheme();
+                  },
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            _buildTutorialVideoSetting(),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildTutorialVideoSetting() {
+    return Container(
+      decoration: BoxDecoration(
+        color: context.themeBackground,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.themeBorder.withOpacity(0.3)),
+      ),
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: AppColors.primary.withOpacity(0.1),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(Icons.play_circle_outline, color: AppColors.primary, size: 20),
+        ),
+        title: Text(
+          'Watch Tutorial',
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 16,
+            color: context.themeTextPrimary,
+          ),
+        ),
+        subtitle: Text(
+          'View the app tutorial video',
+          style: TextStyle(
+            color: context.themeTextSecondary,
+            fontSize: 13,
+          ),
+        ),
+        trailing: Icon(Icons.arrow_forward_ios, size: 16, color: context.themeTextSecondary),
+        onTap: () {
+          _showTutorialVideo(context);
+        },
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      ),
+    );
+  }
+
+  void _showTutorialVideo(BuildContext context) {
+    showDialog(
+      context: context,
+      barrierColor: Colors.black87,
+      barrierDismissible: false,
+      builder: (context) => const _TutorialVideoDialog(),
     );
   }
 
@@ -416,6 +484,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildAccountActionsSection(BuildContext context, user) {
     return Card(
+      color: context.themeCardBackground,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -425,11 +494,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Icon(Icons.account_circle, color: AppColors.primary),
                 const SizedBox(width: 8),
-                const Text(
+                Text(
                   'Account Actions',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
+                    color: context.themeTextPrimary,
                   ),
                 ),
               ],
@@ -469,9 +539,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildSettingItem(String title, String subtitle, IconData icon, bool value, Function(bool) onChanged) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: context.themeBackground,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        border: Border.all(color: context.themeBorder.withOpacity(0.3)),
       ),
       child: ListTile(
         leading: Container(
@@ -484,15 +554,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         title: Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontWeight: FontWeight.w600,
             fontSize: 16,
+            color: context.themeTextPrimary,
           ),
         ),
         subtitle: Text(
           subtitle,
           style: TextStyle(
-            color: AppColors.textSecondary,
+            color: context.themeTextSecondary,
             fontSize: 13,
           ),
         ),
@@ -514,9 +585,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildAdminSettingItem(String title, String subtitle, IconData icon, VoidCallback onTap) {
     return ListTile(
       leading: Icon(icon, color: AppColors.warning),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+      title: Text(title, style: TextStyle(color: context.themeTextPrimary)),
+      subtitle: Text(subtitle, style: TextStyle(color: context.themeTextSecondary)),
+      trailing: Icon(Icons.arrow_forward_ios, size: 16, color: context.themeTextSecondary),
       onTap: onTap,
     );
   }
@@ -527,11 +598,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       title: Text(
         title,
         style: TextStyle(
-          color: isDestructive ? AppColors.error : null,
+          color: isDestructive ? AppColors.error : context.themeTextPrimary,
         ),
       ),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+      subtitle: Text(subtitle, style: TextStyle(color: context.themeTextSecondary)),
+      trailing: Icon(Icons.arrow_forward_ios, size: 16, color: context.themeTextSecondary),
       onTap: onTap,
     );
   }
@@ -556,9 +627,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildAutoRefreshCombinedSetting() {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: context.themeBackground,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        border: Border.all(color: context.themeBorder.withOpacity(0.3)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -581,17 +652,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Auto Refresh',
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 16,
+                          color: context.themeTextPrimary,
                         ),
                       ),
                       Text(
                         'Automatically refresh device data',
                         style: TextStyle(
-                          color: AppColors.textSecondary,
+                          color: context.themeTextSecondary,
                           fontSize: 13,
                         ),
                       ),
@@ -620,7 +692,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 16),
               Container(
                 height: 1,
-                color: AppColors.border.withOpacity(0.3),
+                color: context.themeBorder.withOpacity(0.3),
               ),
               const SizedBox(height: 16),
               Row(
@@ -638,14 +710,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Refresh Interval',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             fontSize: 16,
+                            color: context.themeTextPrimary,
                           ),
                         ),
-                        Text('Auto refresh every $_refreshInterval seconds'),
+                        Text(
+                          'Auto refresh every $_refreshInterval seconds',
+                          style: TextStyle(color: context.themeTextSecondary),
+                        ),
                       ],
                     ),
                   ),
@@ -671,7 +747,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: Text(
                             '${seconds}s',
                             style: TextStyle(
-                              color: AppColors.textPrimary,
+                              color: context.themeTextPrimary,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -699,9 +775,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildNotificationIntervalSetting() {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: context.themeBackground,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        border: Border.all(color: context.themeBorder.withOpacity(0.3)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -719,11 +795,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Icon(Icons.notifications_active, color: AppColors.primary, size: 20),
                 ),
                 const SizedBox(width: 12),
-                const Text(
+                Text(
                   'Notification Check Interval',
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 16,
+                    color: context.themeTextPrimary,
                   ),
                 ),
               ],
@@ -734,7 +811,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ? 'Check alerts every ${_customNotificationInterval}s' 
                   : 'Using device default (customizable)',
               style: TextStyle(
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
                 fontSize: 14,
               ),
             ),
@@ -790,10 +867,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       isExpanded: true,
                       underline: const SizedBox(),
                       icon: Icon(Icons.arrow_drop_down, color: AppColors.primary, size: 20),
+                      style: TextStyle(
+                        color: context.themeTextPrimary,
+                        fontSize: 14,
+                      ),
                       hint: Text(
                         'Select interval',
                         style: TextStyle(
-                          color: AppColors.textSecondary,
+                          color: context.themeTextSecondary,
                           fontSize: 14,
                         ),
                       ),
@@ -803,7 +884,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: Text(
                             'Device Default',
                             style: TextStyle(
-                              color: AppColors.textPrimary,
+                              color: context.themeTextPrimary,
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
                             ),
@@ -815,7 +896,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             child: Text(
                               '${seconds} seconds',
                               style: TextStyle(
-                                color: AppColors.textPrimary,
+                                color: context.themeTextPrimary,
                                 fontSize: 14,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -1587,7 +1668,7 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+          child: Text('Cancel', style: TextStyle(color: context.themeTextSecondary)),
         ),
         ElevatedButton(
           onPressed: _isLoading ? null : _scheduleMaintenance,
@@ -1747,7 +1828,7 @@ class _BackupDialogState extends State<_BackupDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+          child: Text('Cancel', style: TextStyle(color: context.themeTextSecondary)),
         ),
         ElevatedButton(
           onPressed: _isCreatingBackup ? null : _createBackup,
@@ -2228,3 +2309,179 @@ class StringBuilder {
   @override
   String toString() => _buffer.toString();
 }
+
+// Tutorial Video Dialog
+class _TutorialVideoDialog extends StatefulWidget {
+  const _TutorialVideoDialog();
+
+  @override
+  State<_TutorialVideoDialog> createState() => _TutorialVideoDialogState();
+}
+
+class _TutorialVideoDialogState extends State<_TutorialVideoDialog> {
+  YoutubePlayerController? _controller;
+  bool _isLoading = true;
+  static const String _youtubeVideoUrl = 'https://www.youtube.com/watch?v=rWnG_lsKEm0';
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeVideo();
+  }
+
+  Future<void> _initializeVideo() async {
+    try {
+      // Extract video ID from YouTube URL
+      final videoId = YoutubePlayer.convertUrlToId(_youtubeVideoUrl);
+      
+      if (videoId == null) {
+        throw Exception('Invalid YouTube URL: $_youtubeVideoUrl');
+      }
+      
+      print('🎬 Initializing YouTube video: $videoId');
+      
+      _controller = YoutubePlayerController(
+        initialVideoId: videoId,
+        flags: const YoutubePlayerFlags(
+          autoPlay: true,
+          mute: false,
+          enableCaption: false,
+          loop: false,
+        ),
+      );
+      
+      print('✅ YouTube player initialized');
+      
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+        
+        // Listen for video completion
+        _controller!.addListener(_videoListener);
+      }
+    } catch (e) {
+      print('❌ Error initializing YouTube video: $e');
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error loading video: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  void _videoListener() {
+    if (_controller != null) {
+      final playerState = _controller!.value.playerState;
+      // Video completed
+      if (playerState == PlayerState.ended) {
+        _closeDialog();
+      }
+    }
+  }
+
+  void _closeDialog() {
+    if (_controller != null) {
+      _controller!.removeListener(_videoListener);
+      _controller!.pause();
+      _controller!.dispose();
+      _controller = null;
+    }
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.removeListener(_videoListener);
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.black,
+      insetPadding: EdgeInsets.zero,
+      child: Stack(
+        children: [
+          // YouTube video player
+          if (_isLoading)
+            Container(
+              color: Colors.black,
+              child: const Center(
+                child: CircularProgressIndicator(
+                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                ),
+              ),
+            )
+          else if (_controller != null)
+            Container(
+              color: Colors.black,
+              child: Center(
+                child: YoutubePlayer(
+                  controller: _controller!,
+                  showVideoProgressIndicator: true,
+                  progressIndicatorColor: AppColors.primary,
+                  progressColors: ProgressBarColors(
+                    playedColor: AppColors.primary,
+                    handleColor: AppColors.primary,
+                    bufferedColor: AppColors.primary.withOpacity(0.3),
+                    backgroundColor: Colors.grey.withOpacity(0.3),
+                  ),
+                ),
+              ),
+            ),
+          
+          // Close button
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 16,
+            right: 16,
+            child: SafeArea(
+              child: Material(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(20),
+                child: InkWell(
+                  onTap: _closeDialog,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Close',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.close,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          
+          // YouTube player has built-in controls, no need for custom controls
+        ],
+      ),
+    );
+  }
+}
+

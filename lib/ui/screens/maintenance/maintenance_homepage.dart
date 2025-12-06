@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:animations/animations.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/theme_utils.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../../../services/maintenance_service.dart';
 import 'maintenance_screen.dart';
@@ -116,7 +117,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('Maintenance Center'),
         backgroundColor: AppColors.primary,
@@ -158,16 +159,8 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
           return FadeTransition(
             opacity: _fadeAnimation,
             child: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0xFFF8F9FA),
-                    Colors.white,
-                    Color(0xFFF1F3F4),
-                  ],
-                ),
+              decoration: BoxDecoration(
+                color: context.themeBackground,
               ),
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
@@ -179,6 +172,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                       scale: _scaleAnimation,
                       child: Card(
                         elevation: 8,
+                        color: context.themeCardBackground,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(24),
                         ),
@@ -272,7 +266,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
+                          color: context.themeTextPrimary,
                           letterSpacing: 1.0,
                         ),
                       ),
@@ -353,7 +347,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
+                                color: context.themeTextPrimary,
                                 letterSpacing: 1.0,
                               ),
                             ),
@@ -423,14 +417,9 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(20),
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.white.withOpacity(0.8),
-                              Colors.white.withOpacity(0.6),
-                            ],
-                          ),
+                          color: context.themeSurface,
                           border: Border.all(
-                            color: Colors.grey.shade300,
+                            color: context.themeBorder,
                           ),
                           boxShadow: [
                             BoxShadow(
@@ -460,7 +449,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.bold,
-                                    color: AppColors.textPrimary,
+                                    color: context.themeTextPrimary,
                                   ),
                                 ),
                               ],
@@ -497,28 +486,26 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
     required VoidCallback onTap,
   }) {
     return OpenContainer(
+      closedColor: context.themeCardBackground,
+      openColor: context.themeCardBackground,
+      middleColor: context.themeCardBackground,
+      transitionDuration: const Duration(milliseconds: 600),
       closedBuilder: (context, action) {
         return MouseRegion(
           onEnter: (_) => _animationController.forward(),
           onExit: (_) => _animationController.reverse(),
           child: Card(
             elevation: 0,
+            color: context.themeCardBackground,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
             ),
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Colors.white.withOpacity(0.8),
-                    Colors.white.withOpacity(0.6),
-                  ],
-                ),
+                color: context.themeSurface,
                 border: Border.all(
-                  color: Colors.grey.shade300,
+                  color: context.themeBorder,
                 ),
                 boxShadow: [
                   BoxShadow(
@@ -564,7 +551,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
+                                color: context.themeTextPrimary,
                               ),
                             ),
                             const SizedBox(height: 6),
@@ -572,7 +559,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                               description,
                               style: TextStyle(
                                 fontSize: 14,
-                                color: AppColors.textSecondary,
+                                color: context.themeTextSecondary,
                                 height: 1.4,
                               ),
                             ),
@@ -582,12 +569,12 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.1),
+                          color: context.themeSurface.withOpacity(0.3),
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
                           Icons.arrow_forward_ios_rounded,
-                          color: AppColors.textSecondary,
+                          color: context.themeTextSecondary,
                           size: 16,
                         ),
                       ),
@@ -604,7 +591,6 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
         if (title.contains('Abnormal')) return const AbnormalBehaviorScreen();
         return const ProbableFailuresScreen();
       },
-      transitionDuration: const Duration(milliseconds: 600),
     );
   }
 
@@ -619,22 +605,16 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
       scale: _scaleAnimation,
       child: Card(
         elevation: 4,
+        color: context.themeCardBackground,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Colors.white.withOpacity(0.9),
-                Colors.white.withOpacity(0.7),
-              ],
-            ),
+            color: context.themeSurface,
             border: Border.all(
-              color: Colors.grey.shade300,
+              color: context.themeBorder,
             ),
             boxShadow: [
               BoxShadow(
@@ -684,7 +664,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                      color: context.themeTextPrimary,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -694,7 +674,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
+                    color: context.themeTextSecondary,
                     letterSpacing: 0.5,
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -719,7 +699,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
+              color: context.themeTextPrimary,
             ),
           ),
           const SizedBox(width: 8),
@@ -728,7 +708,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
               description,
               style: TextStyle(
                 fontSize: 11,
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
                 height: 1.3,
               ),
             ),

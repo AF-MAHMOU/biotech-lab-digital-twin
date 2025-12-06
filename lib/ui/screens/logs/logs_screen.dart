@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/theme_utils.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../../../state/devices/device_provider.dart';
 import '../../../data/models/log_model.dart';
@@ -25,12 +26,14 @@ class _LogsScreenState extends State<LogsScreen> {
   @override
   void initState() {
     super.initState();
+    print('🔄 LogsScreen: initState() called');
     // Set filter from arguments if provided
     if (widget.arguments != null && widget.arguments!['filter'] == 'alerts') {
       _selectedFilter = 'Alert Actions';
     }
     
     // Load device action logs from real Firebase data
+    print('🔄 LogsScreen: Calling _loadDeviceActionLogs()...');
     _loadDeviceActionLogs();
     // Load timeseries data
     _loadTimeseriesData();
@@ -64,15 +67,38 @@ class _LogsScreenState extends State<LogsScreen> {
   bool _isLoadingDeviceActions = false;
 
   Future<void> _loadDeviceActionLogs() async {
-    if (!mounted) return;
+    print('🔄 _loadDeviceActionLogs() called');
+    if (!mounted) {
+      print('⚠️ Widget not mounted, returning early');
+      return;
+    }
     
+    print('🔄 Setting loading state...');
     setState(() => _isLoadingDeviceActions = true);
 
     try {
       final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
       final devices = deviceProvider.devices; // Use getter instead of method
+      print('🔄 Got ${devices.length} devices from provider');
       
       final allActions = <LogModel>[];
+      int firebaseLogsCount = 0;
+      
+      // CRITICAL: Load logs from Firebase /logs path first
+      print('📋 Loading logs from Firebase /logs path...');
+      try {
+        final firebaseLogs = await deviceProvider.getLogs();
+        firebaseLogsCount = firebaseLogs.length;
+        print('📋 Firebase getLogs() returned ${firebaseLogs.length} logs');
+        if (firebaseLogs.isNotEmpty) {
+          print('📋 First log example: ${firebaseLogs.first.id} - ${firebaseLogs.first.message}');
+        }
+        allActions.addAll(firebaseLogs);
+        print('📋 Added ${firebaseLogs.length} logs from Firebase /logs path to allActions');
+      } catch (e, stackTrace) {
+        print('❌ Error loading Firebase logs: $e');
+        print('❌ Stack trace: $stackTrace');
+      }
       
       // Detect changes from timeseries data (read-only, not saved to Firebase)
       print('🔍 Detecting device actions from timeseries...');
@@ -95,16 +121,30 @@ class _LogsScreenState extends State<LogsScreen> {
       allActions.addAll(statusActions);
       print('📡 Added ${statusActions.length} status actions');
       
-      // Sort by timestamp (newest first) and take last 50
-      allActions.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      // Remove duplicates based on ID (Firebase logs take priority)
+      final uniqueActions = <String, LogModel>{};
+      for (final action in allActions) {
+        if (action.id != null && !uniqueActions.containsKey(action.id)) {
+          uniqueActions[action.id!] = action;
+        } else if (action.id == null) {
+          // For actions without IDs, use timestamp + message as key
+          final key = '${action.timestamp.millisecondsSinceEpoch}_${action.message}';
+          if (!uniqueActions.containsKey(key)) {
+            uniqueActions[key] = action;
+          }
+        }
+      }
+      
+      // Sort by timestamp (newest first)
+      final sortedActions = uniqueActions.values.toList()
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
       
       setState(() {
-        // Only use real detected actions from Firebase data
-        _deviceActionLogs = allActions.take(50).toList(); // Show last 50 actions
+        _deviceActionLogs = sortedActions;
         _isLoadingDeviceActions = false;
       });
       
-      print('✅ Device actions loaded: ${allActions.length} total, showing ${allActions.take(50).length}');
+      print('✅ Device actions loaded: ${sortedActions.length} unique logs ($firebaseLogsCount from Firebase, ${allActions.length - firebaseLogsCount} detected)');
       
     } catch (e) {
       print('❌ Error loading device action logs: $e');
@@ -346,22 +386,22 @@ class _LogsScreenState extends State<LogsScreen> {
             }
           } else if (device.liveData != null) {
             // If no timeseries data, use current liveData status (but only if it's a new status)
-            final status = device.liveData.status;
-            final timestamp = device.liveData.timestamp.millisecondsSinceEpoch;
-            final statusTime = DateTime.fromMillisecondsSinceEpoch(timestamp);
-            
+          final status = device.liveData.status;
+          final timestamp = device.liveData.timestamp.millisecondsSinceEpoch;
+          final statusTime = DateTime.fromMillisecondsSinceEpoch(timestamp);
+          
             // Only create log if this is a recent status change (within last hour)
             final timeDiff = now.difference(statusTime);
             if (timeDiff.inHours < 1) {
-              final statusMessage = status == 'online' ? 'Device came online' : 'Device went offline';
+          final statusMessage = status == 'online' ? 'Device came online' : 'Device went offline';
               final log = LogModel(
-                id: 'status_${device.id}_${timestamp}',
-                timestamp: statusTime,
-                message: statusMessage,
-                type: 'system_action',
-                userId: 'system',
-                userName: 'System',
-                deviceId: deviceName,
+            id: 'status_${device.id}_${timestamp}',
+            timestamp: statusTime,
+            message: statusMessage,
+            type: 'system_action',
+            userId: 'system',
+            userName: 'System',
+            deviceId: deviceName,
               );
         actions.add(log);
             }
@@ -464,7 +504,7 @@ class _LogsScreenState extends State<LogsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: context.themeBackground,
       appBar: AppBar(
         title: const Text(
           'System Logs',
@@ -505,18 +545,18 @@ class _LogsScreenState extends State<LogsScreen> {
               final filterType = _getLogTypeFromFilter(_selectedFilter);
               
               return Container(
-                margin: const EdgeInsets.only(right: 8),
-                decoration: BoxDecoration(
+            margin: const EdgeInsets.only(right: 8),
+            decoration: BoxDecoration(
                   color: AppColors.error.withOpacity(0.2),
-                  shape: BoxShape.circle,
-                ),
-                child: IconButton(
+              shape: BoxShape.circle,
+            ),
+            child: IconButton(
                   icon: const Icon(Icons.delete_sweep, color: Colors.white),
                   onPressed: () => isFiltered && filterType != null
                       ? _showClearFilteredLogsDialog(context, _selectedFilter, filterType)
                       : _showClearAllLogsDialog(context),
                   tooltip: isFiltered ? 'Clear $_selectedFilter Logs' : 'Clear All Logs',
-                ),
+            ),
               );
             },
           ),
@@ -596,7 +636,7 @@ class _LogsScreenState extends State<LogsScreen> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
+                  color: context.themeSurface,
                   borderRadius: const BorderRadius.only(
                     bottomLeft: Radius.circular(20),
                     bottomRight: Radius.circular(20),
@@ -614,9 +654,9 @@ class _LogsScreenState extends State<LogsScreen> {
                     Expanded(
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: context.themeCardBackground,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.border.withOpacity(0.3)),
+                          border: Border.all(color: context.themeBorder.withOpacity(0.3)),
                         ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -624,14 +664,18 @@ class _LogsScreenState extends State<LogsScreen> {
                             child: DropdownButton<String>(
                               value: _selectedFilter,
                               isExpanded: true,
-                              icon: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary),
+                              style: TextStyle(
+                                color: context.themeTextPrimary,
+                                fontSize: 14,
+                              ),
+                              icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.themeTextSecondary),
                               items: _getFilterOptions(user.role).map((filter) {
                                 return DropdownMenuItem(
                                   value: filter,
                                   child: Text(
                                     filter,
                                     style: TextStyle(
-                                      color: AppColors.textPrimary,
+                                      color: context.themeTextPrimary,
                                       fontSize: 14,
                                     ),
                                   ),
@@ -651,9 +695,9 @@ class _LogsScreenState extends State<LogsScreen> {
                     Expanded(
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: context.themeCardBackground,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.border.withOpacity(0.3)),
+                          border: Border.all(color: context.themeBorder.withOpacity(0.3)),
                         ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -661,14 +705,18 @@ class _LogsScreenState extends State<LogsScreen> {
                             child: DropdownButton<String>(
                               value: _selectedTimeRange,
                               isExpanded: true,
-                              icon: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary),
+                              style: TextStyle(
+                                color: context.themeTextPrimary,
+                                fontSize: 14,
+                              ),
+                              icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.themeTextSecondary),
                               items: ['Last 24 hours', 'Last 7 days', 'Last 30 days'].map((range) {
                                 return DropdownMenuItem(
                                   value: range,
                                   child: Text(
                                     range,
                                     style: TextStyle(
-                                      color: AppColors.textPrimary,
+                                      color: context.themeTextPrimary,
                                       fontSize: 14,
                                     ),
                                   ),
@@ -697,7 +745,7 @@ class _LogsScreenState extends State<LogsScreen> {
                       Text(
                         '${filteredLogs.length} ${filteredLogs.length == 1 ? 'log entry' : 'log entries'} found',
                         style: TextStyle(
-                          color: AppColors.textSecondary,
+                          color: context.themeTextSecondary,
                           fontSize: 14,
                           fontWeight: FontWeight.w500,
                         ),
@@ -718,7 +766,7 @@ class _LogsScreenState extends State<LogsScreen> {
                             Text(
                               'Loading data...',
                               style: TextStyle(
-                                color: AppColors.textSecondary,
+                                color: context.themeTextSecondary,
                                 fontSize: 12,
                               ),
                             ),
@@ -739,7 +787,7 @@ class _LogsScreenState extends State<LogsScreen> {
                               width: 120,
                               height: 120,
                               decoration: BoxDecoration(
-                                color: AppColors.surface,
+                                color: context.themeSurface,
                                 shape: BoxShape.circle,
                               ),
                               child: Icon(
@@ -763,7 +811,7 @@ class _LogsScreenState extends State<LogsScreen> {
                               child: Text(
                                 'Alerts and device data updates will appear here',
                                 style: TextStyle(
-                                  color: AppColors.textSecondary,
+                                  color: context.themeTextSecondary,
                                   fontSize: 14,
                                 ),
                                 textAlign: TextAlign.center,
@@ -794,6 +842,35 @@ class _LogsScreenState extends State<LogsScreen> {
 
   List<LogModel> _getFilteredLogsFromList(List<LogModel> allLogs, String userRole) {
     List<LogModel> logs = allLogs;
+    
+    // Apply time range filtering
+    final now = DateTime.now();
+    DateTime startTime;
+    switch (_selectedTimeRange) {
+      case 'Last 24 hours':
+        startTime = now.subtract(const Duration(hours: 24));
+        break;
+      case 'Last 7 days':
+        startTime = now.subtract(const Duration(days: 7));
+        break;
+      case 'Last 30 days':
+        startTime = now.subtract(const Duration(days: 30));
+        break;
+      default:
+        startTime = now.subtract(const Duration(hours: 24));
+    }
+    
+    // Filter by time range, but also include future timestamps (in case system clock is wrong)
+    // This handles cases where logs have timestamps in the future
+    final filteredByTime = logs.where((log) {
+      final isInRange = log.timestamp.isAfter(startTime);
+      final isFuture = log.timestamp.isAfter(now);
+      // Include if in range OR if it's a future timestamp (likely system clock issue)
+      return isInRange || isFuture;
+    }).toList();
+    
+    print('🕐 Time range filter: ${logs.length} logs before, ${filteredByTime.length} after (range: $startTime to $now)');
+    logs = filteredByTime;
     
     // Apply role-based filtering
     if (userRole == AppConstants.roleViewer || userRole == AppConstants.roleTech) {
@@ -865,7 +942,7 @@ class _LogsScreenState extends State<LogsScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.themeCardBackground,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -910,10 +987,11 @@ class _LogsScreenState extends State<LogsScreen> {
                           children: [
                             Text(
                               log.message,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 15,
                                 height: 1.3,
+                                color: context.themeTextPrimary,
                               ),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
@@ -922,7 +1000,7 @@ class _LogsScreenState extends State<LogsScreen> {
                             Text(
                               log.deviceId,
                               style: TextStyle(
-                                color: AppColors.textSecondary,
+                                color: context.themeTextSecondary,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -961,7 +1039,7 @@ class _LogsScreenState extends State<LogsScreen> {
                           log.userName,
                           style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.textSecondary,
+                            color: context.themeTextSecondary,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -1022,7 +1100,7 @@ class _LogsScreenState extends State<LogsScreen> {
                     tooltip: 'Delete alert',
                   );
                 },
-              ),
+            ),
           ],
         ),
       ),
@@ -1262,7 +1340,7 @@ class _LogsScreenState extends State<LogsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Row(
-          children: [
+            children: [
             Icon(Icons.warning, color: AppColors.error, size: 28),
             const SizedBox(width: 12),
             Expanded(
@@ -1277,15 +1355,15 @@ class _LogsScreenState extends State<LogsScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+              const Text(
               '⚠️ WARNING: This action cannot be undone!',
-              style: TextStyle(
+                style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 16,
+                ),
               ),
-            ),
             const SizedBox(height: 16),
-            Text(
+              Text(
               'This will permanently delete all $filterName logs from Firebase.',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
@@ -1302,7 +1380,7 @@ class _LogsScreenState extends State<LogsScreen> {
               child: const Text(
                 'This action is irreversible. Only logs of this type will be deleted. Other log types will remain.',
                 style: TextStyle(fontSize: 13),
-              ),
+                ),
             ),
           ],
         ),
@@ -1369,7 +1447,7 @@ class _LogsScreenState extends State<LogsScreen> {
                 }
               }
             },
-            style: ElevatedButton.styleFrom(
+                  style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.error,
               foregroundColor: Colors.white,
             ),
@@ -1402,7 +1480,7 @@ class _LogsScreenState extends State<LogsScreen> {
           children: [
             const Text(
               '⚠️ WARNING: This action cannot be undone!',
-              style: TextStyle(
+                    style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 16,
               ),
@@ -1411,7 +1489,7 @@ class _LogsScreenState extends State<LogsScreen> {
             const Text(
               'This will permanently delete:',
               style: TextStyle(fontWeight: FontWeight.w600),
-            ),
+                    ),
             const SizedBox(height: 8),
             const Text('• All system alerts'),
             const Text('• All timeseries data'),
@@ -1428,10 +1506,10 @@ class _LogsScreenState extends State<LogsScreen> {
               child: const Text(
                 'This action is irreversible and will permanently remove all historical data. Are you absolutely sure you want to proceed?',
                 style: TextStyle(fontSize: 13),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),

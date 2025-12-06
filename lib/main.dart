@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'core/constants/app_constants.dart';
+import 'core/utils/debug_logger.dart';
 import 'services/real_notification_service.dart';
 import 'services/background_monitoring_service.dart';
 import 'services/app_error_handler.dart';
@@ -23,15 +24,15 @@ void main() async {
 
 Future<void> _initializeFirebaseSync() async {
   try {
-    print('🔥 Initializing Firebase synchronously...');
+    DebugLogger.log('🔥 Initializing Firebase synchronously...');
     
     // Check if Firebase is already initialized
     try {
       Firebase.app();
-      print('✅ Firebase already initialized');
+      DebugLogger.success('Firebase already initialized');
       return;
     } catch (e) {
-      print('Firebase not initialized, proceeding...');
+      DebugLogger.log('Firebase not initialized, proceeding...');
     }
     
     await Firebase.initializeApp(
@@ -52,27 +53,27 @@ Future<void> _initializeFirebaseSync() async {
       await FirebaseAuth.instance.setSettings(
         appVerificationDisabledForTesting: true,
       );
-      print('✅ App verification disabled for testing');
+      DebugLogger.success('App verification disabled for testing');
     } catch (e) {
-      print('Could not disable app verification: $e');
+      DebugLogger.warning('Could not disable app verification: $e');
     }
     
-    print('✅ Firebase initialized successfully');
+    DebugLogger.success('Firebase initialized successfully');
   } catch (e) {
-    print('❌ Firebase initialization failed: $e');
+    DebugLogger.error('Firebase initialization failed', e);
   }
 }
 
 Future<void> _initializeAppInBackground() async {
   try {
-    print('🚀 Starting background initialization...');
+    DebugLogger.log('🚀 Starting background initialization...');
     
     // Initialize services in background
     await _initializeServicesInBackground();
     
-    print('✅ Background initialization completed');
+    DebugLogger.success('Background initialization completed');
   } catch (e) {
-    print('❌ Background initialization failed: $e');
+    DebugLogger.error('Background initialization failed', e);
   }
 }
 
@@ -88,8 +89,8 @@ Future<void> _initializeServicesInBackground() async {
     // Alert generation is handled by GitHub Actions only
     await BackgroundMonitoringService().startBackgroundMonitoring();
     
-    print('✅ Services initialized in background');
+    DebugLogger.success('Services initialized in background');
   } catch (e) {
-    print('❌ Service initialization failed: $e');
+    DebugLogger.error('Service initialization failed', e);
   }
 }

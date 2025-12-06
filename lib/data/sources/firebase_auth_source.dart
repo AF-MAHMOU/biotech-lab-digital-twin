@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/utils/debug_logger.dart';
 import '../models/user_model.dart';
 
 class FirebaseAuthSource {
@@ -8,7 +9,7 @@ class FirebaseAuthSource {
   DatabaseReference? _database;
 
   FirebaseAuthSource() {
-    print('🔥 FirebaseAuthSource constructor called - NEW VERSION');
+    DebugLogger.log('🔥 FirebaseAuthSource constructor called - NEW VERSION');
     _initializeFirebase();
   }
 
@@ -17,7 +18,7 @@ class FirebaseAuthSource {
       _auth = FirebaseAuth.instance;
       _database = FirebaseDatabase.instance.ref();
     } catch (e) {
-      print('❌ Failed to initialize Firebase in AuthSource: $e');
+      DebugLogger.error('Failed to initialize Firebase in AuthSource', e);
       // Retry after a delay
       Future.delayed(const Duration(seconds: 1), () {
         _initializeFirebase();

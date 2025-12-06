@@ -6,11 +6,13 @@ import 'package:fl_chart/fl_chart.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/theme_utils.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../../../state/devices/device_provider.dart';
 import '../../../data/models/device_model.dart';
 import '../../../data/models/alert_model.dart';
 import '../../../services/global_interval_service.dart';
+import '../../../data/sources/rtdb_source.dart';
 import '../auth/login_screen.dart';
 import '../owner/owner_management_screen.dart';
 import '../device_detail/device_detail_screen.dart';
@@ -416,7 +418,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
             children: [
               if (deviceProvider.isLoading) const Center(child: CircularProgressIndicator()),
               if (!deviceProvider.isLoading && deviceProvider.alerts.isEmpty)
-                const Text('No active alerts.', style: TextStyle(color: AppColors.textSecondary)),
+                Text('No active alerts.', style: TextStyle(color: context.themeTextSecondary)),
               if (!deviceProvider.isLoading && deviceProvider.alerts.isNotEmpty) ...[
                 ...deviceProvider.alerts.take(3).map((alert) {
                   deviceProvider.markAlertAsViewed(alert.id);
@@ -493,9 +495,9 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
           Container(
             height: 200,
             decoration: BoxDecoration(
-              color: AppColors.background,
+              color: context.themeBackground,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: context.themeBorder),
             ),
             child: _isLoadingTimeseries ? _buildLoadingIndicator() : _buildTemperatureChart(),
           ),
@@ -544,7 +546,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
                 Expanded(
                   child: Text(
                     'No devices with live data available',
-                    style: TextStyle(color: AppColors.textSecondary),
+                    style: TextStyle(color: context.themeTextSecondary),
                   ),
                 ),
               ],
@@ -620,7 +622,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
                     padding: const EdgeInsets.all(16),
                     child: Text(
                       'No devices with live data available',
-                      style: TextStyle(color: AppColors.textSecondary),
+                      style: TextStyle(color: context.themeTextSecondary),
                     ),
                   ),
                 ),
@@ -681,9 +683,9 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
         children: [
           CircularProgressIndicator(valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary)),
           const SizedBox(height: 8),
-          Text('Loading live data...', style: TextStyle(color: AppColors.textSecondary)),
+          Text('Loading live data...', style: TextStyle(color: context.themeTextSecondary)),
           const SizedBox(height: 4),
-          Text('Fetching last hour performance', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+          Text('Fetching last hour performance', style: TextStyle(color: context.themeTextSecondary, fontSize: 12)),
         ],
       ),
     );
@@ -732,7 +734,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     final spots = _prepareChartSpots(deviceData, metricConfig.key);
     
     if (spots.isEmpty) {
-      return Center(child: Text('No ${_selectedMetric.toLowerCase()} data available', style: TextStyle(color: AppColors.textSecondary)));
+      return Center(child: Text('No ${_selectedMetric.toLowerCase()} data available', style: TextStyle(color: context.themeTextSecondary)));
     }
 
     final yAxisRange = _calculateYAxisRange(spots);
@@ -779,8 +781,8 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
                     borderData: FlBorderData(
                       show: true,
                       border: Border(
-                        left: BorderSide(color: AppColors.border.withOpacity(0.3)),
-                        bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+                        left: BorderSide(color: context.themeBorder.withOpacity(0.3)),
+                        bottom: BorderSide(color: context.themeBorder.withOpacity(0.3)),
                         top: BorderSide.none,
                         right: BorderSide.none,
                       ),
@@ -839,7 +841,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
             '$dataPoints data points • $description',
             style: TextStyle(
               fontSize: 12,
-              color: AppColors.textSecondary,
+              color: context.themeTextSecondary,
             ),
             overflow: TextOverflow.ellipsis,
           ),
@@ -912,7 +914,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
             '$dataPoints points • $description',
             style: TextStyle(
               fontSize: 12,
-              color: AppColors.textSecondary,
+              color: context.themeTextSecondary,
             ),
             overflow: TextOverflow.ellipsis,
           ),
@@ -976,7 +978,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
-                color: AppColors.textSecondary.withOpacity(0.8),
+                color: context.themeTextSecondary.withOpacity(0.8),
               ),
             ),
           ],
@@ -993,14 +995,14 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.auto_graph_rounded, size: 40, color: AppColors.textSecondary.withOpacity(0.5)),
+            Icon(Icons.auto_graph_rounded, size: 40, color: context.themeTextSecondary.withOpacity(0.5)),
             const SizedBox(height: 10),
             Text(
               'Awaiting Live Data',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
               ),
             ),
             const SizedBox(height: 6),
@@ -1009,7 +1011,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
-                color: AppColors.textSecondary.withOpacity(0.8),
+                color: context.themeTextSecondary.withOpacity(0.8),
               ),
             ),
             const SizedBox(height: 12),
@@ -1123,13 +1125,13 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       drawHorizontalLine: true,
       getDrawingHorizontalLine: (value) {
         return FlLine(
-          color: AppColors.border.withOpacity(0.1),
+          color: context.themeBorder.withOpacity(0.1),
           strokeWidth: 1,
         );
       },
       getDrawingVerticalLine: (value) {
         return FlLine(
-          color: AppColors.border.withOpacity(0.1),
+          color: context.themeBorder.withOpacity(0.1),
           strokeWidth: 1,
         );
       },
@@ -1148,7 +1150,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
             return Text(
               '${value.toStringAsFixed(1)}${metricConfig.unit}',
               style: TextStyle(
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
               ),
@@ -1178,7 +1180,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
                 return Text(
                   '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}',
                   style: TextStyle(
-                    color: AppColors.textSecondary,
+                    color: context.themeTextSecondary,
                     fontSize: 10,
                   ),
                 );
@@ -1466,14 +1468,14 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       verticalInterval: _calculateVerticalInterval(maxX),
       getDrawingHorizontalLine: (value) {
         return FlLine(
-          color: AppColors.border.withOpacity(0.15),
+          color: context.themeBorder.withOpacity(0.15),
           strokeWidth: 0.8,
           dashArray: [3, 3], // Dashed lines for less visual noise
         );
       },
       getDrawingVerticalLine: (value) {
         return FlLine(
-          color: AppColors.border.withOpacity(0.1),
+          color: context.themeBorder.withOpacity(0.1),
           strokeWidth: 0.5,
           dashArray: [2, 2],
         );
@@ -1510,7 +1512,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       bottomTitles: AxisTitles(
         axisNameWidget: Text(
           'Time Ago',
-          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 12, color: context.themeTextSecondary),
         ),
         sideTitles: SideTitles(
           showTitles: true,
@@ -1533,7 +1535,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
               text,
               style: TextStyle(
                 fontSize: 10,
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
                 fontWeight: value == 0 ? FontWeight.bold : FontWeight.normal,
               ),
             );
@@ -1543,7 +1545,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       leftTitles: AxisTitles(
         axisNameWidget: Text(
           unit,
-          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 12, color: context.themeTextSecondary),
         ),
         sideTitles: SideTitles(
           showTitles: true,
@@ -1554,7 +1556,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
               value.toInt().toString(),
               style: TextStyle(
                 fontSize: 10,
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
               ),
             );
           },
@@ -1721,7 +1723,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
           width: MediaQuery.of(context).size.width * 0.95,
           height: MediaQuery.of(context).size.height * 0.8,
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: context.themeSurface,
             borderRadius: BorderRadius.circular(16),
             boxShadow: [
               BoxShadow(
@@ -1796,9 +1798,9 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
                 child: Container(
                   margin: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: AppColors.background,
+                    color: context.themeBackground,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: context.themeBorder),
                   ),
                   child: _isLoadingTimeseries ? _buildLoadingIndicator() : _buildExpandedChart(),
                 ),
@@ -1827,7 +1829,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     final spots = _prepareChartSpots(deviceData, metricConfig.key);
     
     if (spots.isEmpty) {
-      return Center(child: Text('No ${_selectedMetric.toLowerCase()} data available', style: TextStyle(color: AppColors.textSecondary)));
+      return Center(child: Text('No ${_selectedMetric.toLowerCase()} data available', style: TextStyle(color: context.themeTextSecondary)));
     }
 
     final yAxisRange = _calculateYAxisRange(spots);
@@ -1845,8 +1847,8 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
             borderData: FlBorderData(
               show: true,
               border: Border(
-                left: BorderSide(color: AppColors.border.withOpacity(0.3)),
-                bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+                left: BorderSide(color: context.themeBorder.withOpacity(0.3)),
+                bottom: BorderSide(color: context.themeBorder.withOpacity(0.3)),
                 top: BorderSide.none,
                 right: BorderSide.none,
               ),
@@ -1873,7 +1875,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
             return Text(
               '${value.toStringAsFixed(1)}${metricConfig.unit}',
               style: TextStyle(
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
               ),
@@ -1895,7 +1897,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
               return Text(
                 '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}',
                 style: TextStyle(
-                  color: AppColors.textSecondary,
+                  color: context.themeTextSecondary,
                   fontSize: 10,
                 ),
               );
@@ -1958,7 +1960,7 @@ class _AlertItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _getAlertColor(alert.severity);
+    final color = _getAlertColor(context, alert.severity);
     
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1987,7 +1989,7 @@ class _AlertItem extends StatelessWidget {
                           final deviceName = device?.name ?? device?.model ?? 'Unknown Device';
                           return Text(
                             'Device: $deviceName',
-                            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            style: TextStyle(fontSize: 12, color: context.themeTextSecondary),
                             overflow: TextOverflow.ellipsis,
                             maxLines: 1,
                           );
@@ -1998,7 +2000,7 @@ class _AlertItem extends StatelessWidget {
                     Flexible(
                       child: Text(
                         _formatTimeAgo(alert.timestamp),
-                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        style: TextStyle(fontSize: 12, color: context.themeTextSecondary),
                         overflow: TextOverflow.ellipsis,
                         maxLines: 1,
                       ),
@@ -2078,12 +2080,12 @@ class _AlertItem extends StatelessWidget {
     );
   }
 
-  Color _getAlertColor(String severity) {
+  Color _getAlertColor(BuildContext context, String severity) {
     return switch (severity.toLowerCase()) {
       'critical' => AppColors.alertCritical,
       'warning' => AppColors.alertWarning,
       'info' => AppColors.alertInfo,
-      _ => AppColors.textSecondary,
+      _ => context.themeTextSecondary,
     };
   }
 
@@ -2098,29 +2100,113 @@ class _AlertItem extends StatelessWidget {
   }
 }
 
-class _DeviceCard extends StatelessWidget {
+class _DeviceCard extends StatefulWidget {
   final DeviceModel device;
   final bool compact;
 
   const _DeviceCard({required this.device, this.compact = false});
 
   @override
-  Widget build(BuildContext context) {
-    final liveData = device.liveData;
-    final statusColor = device.statusColor;
-    final icon = device.type == 'incubator' ? Icons.science : 
-                device.type == 'freezer' ? Icons.ac_unit : Icons.devices;
+  State<_DeviceCard> createState() => _DeviceCardState();
+}
+
+class _DeviceCardState extends State<_DeviceCard> {
+  Map<String, dynamic>? _latestTimeseriesEntry;
+  bool _isLoadingLatest = false;
+  final RTDBSource _rtdbSource = RTDBSource();
+
+  @override
+  void initState() {
+    super.initState();
+    // Load latest timeseries data if liveData is not available
+    if (widget.device.liveData == null) {
+      _loadLatestTimeseriesData();
+    }
+  }
+
+  Future<void> _loadLatestTimeseriesData() async {
+    if (widget.device.id == null) return;
     
-    final temperature = liveData != null ? '${liveData.temperatureC.toStringAsFixed(1)}°C' : 'N/A';
-    final additionalInfo = _getAdditionalInfo(device, liveData);
-    final displayName = compact 
-        ? '${device.name ?? device.model ?? "Unknown"} (${device.location ?? "N/A"})'
-        : '${device.name ?? device.model ?? "Unknown Device"}';
+    setState(() => _isLoadingLatest = true);
+    
+    try {
+      final latestEntry = await _rtdbSource.getLatestTimeseriesEntry(widget.device.id!);
+      
+      if (latestEntry != null) {
+        final timestamp = latestEntry['timestamp'] as int?;
+        if (timestamp != null) {
+          final dataTime = DateTime.fromMillisecondsSinceEpoch(timestamp);
+          final oneHourAgo = DateTime.now().subtract(const Duration(hours: 1));
+          
+          // Only use if data is less than 1 hour old
+          if (dataTime.isAfter(oneHourAgo)) {
+            if (mounted) {
+              setState(() {
+                _latestTimeseriesEntry = latestEntry;
+                _isLoadingLatest = false;
+              });
+            }
+            return;
+          }
+        }
+      }
+      
+      if (mounted) {
+        setState(() {
+          _latestTimeseriesEntry = null;
+          _isLoadingLatest = false;
+        });
+      }
+    } catch (e) {
+      print('❌ Error loading latest timeseries for ${widget.device.id}: $e');
+      if (mounted) {
+        setState(() {
+          _latestTimeseriesEntry = null;
+          _isLoadingLatest = false;
+        });
+      }
+    }
+  }
+
+  dynamic _getDisplayData() {
+    // Priority: 1) device.liveData, 2) _latestTimeseriesEntry (if < 1 hour old), 3) null
+    final liveData = widget.device.liveData;
+    if (liveData != null) return liveData;
+    
+    if (_latestTimeseriesEntry != null) {
+      // Convert timeseries entry to DeviceData-like format
+      return _TimeseriesDataWrapper(
+        temperatureC: (_latestTimeseriesEntry!['temperatureC'] as num?)?.toDouble(),
+        humidity: (_latestTimeseriesEntry!['humidity'] as num?)?.toDouble(),
+        co2: (_latestTimeseriesEntry!['co2'] as num?)?.toDouble(),
+        o2: (_latestTimeseriesEntry!['o2'] as num?)?.toDouble(),
+        door: (_latestTimeseriesEntry!['door'] as num?)?.toInt(),
+        doorStatus: _latestTimeseriesEntry!['doorStatus'] as String?,
+        status: _latestTimeseriesEntry!['status'] as String?,
+        timestamp: (_latestTimeseriesEntry!['timestamp'] as int?),
+      );
+    }
+    
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final displayData = _getDisplayData();
+    final statusColor = widget.device.statusColor;
+    final icon = widget.device.type == 'incubator' ? Icons.science : 
+                widget.device.type == 'freezer' ? Icons.ac_unit : Icons.devices;
+    
+    final temperature = displayData != null ? '${displayData.temperatureC.toStringAsFixed(1)}°C' : 'N/A';
+    final additionalInfo = _getAdditionalInfo(widget.device, displayData);
+    final displayName = widget.compact 
+        ? '${widget.device.name ?? widget.device.model ?? "Unknown"} (${widget.device.location ?? "N/A"})'
+        : '${widget.device.name ?? widget.device.model ?? "Unknown Device"}';
     
     return GestureDetector(
-      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => DeviceDetailScreen(device: device))),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => DeviceDetailScreen(device: widget.device))),
       child: Container(
-        padding: EdgeInsets.all(compact ? 12 : 16),
+        padding: EdgeInsets.all(widget.compact ? 12 : 16),
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(12),
@@ -2129,47 +2215,54 @@ class _DeviceCard extends StatelessWidget {
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+          mainAxisSize: widget.compact ? MainAxisSize.min : MainAxisSize.max,
           children: [
             Row(
               children: [
-                Icon(icon, size: compact ? 20 : 24, color: AppColors.primary),
+                Icon(icon, size: widget.compact ? 20 : 24, color: AppColors.primary),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     displayName,
                     style: TextStyle(
-                      fontSize: compact ? 12 : 14,
+                      fontSize: widget.compact ? 12 : 14,
                       fontWeight: FontWeight.bold,
                     ),
                     overflow: TextOverflow.ellipsis,
-                    maxLines: compact ? 1 : 2,
+                    maxLines: widget.compact ? 1 : 2,
                   ),
                 ),
-                if (!compact)
+                if (!widget.compact) ...[
+                  if (_latestTimeseriesEntry != null && widget.device.liveData == null)
+                    Tooltip(
+                      message: 'Data from timeseries (latest entry)',
+                      child: Icon(Icons.history, color: AppColors.textSecondary, size: 14),
+                    ),
+                  const SizedBox(width: 4),
                   Flexible(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(color: statusColor.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
-                      child: Text(device.statusText, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor), overflow: TextOverflow.ellipsis),
+                      child: Text(widget.device.statusText, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor), overflow: TextOverflow.ellipsis),
                     ),
                   ),
+                ],
               ],
             ),
-            SizedBox(height: compact ? 6 : 12),
+            SizedBox(height: widget.compact ? 6 : 12),
             Text(
               temperature,
-              style: TextStyle(fontSize: compact ? 16 : 20, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+              style: TextStyle(fontSize: widget.compact ? 16 : 20, fontWeight: FontWeight.bold, color: context.themeTextPrimary),
             ),
-            if (!compact) ...[
+            if (!widget.compact) ...[
               const SizedBox(height: 4),
-              Text(additionalInfo, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              Text(additionalInfo, style: TextStyle(fontSize: 12, color: context.themeTextSecondary)),
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Icon(liveData?.doorStatus == 'open' ? Icons.open_in_new : Icons.lock, size: 14, color: liveData?.doorStatus == 'open' ? AppColors.warning : AppColors.success),
+                  Icon(displayData?.doorStatus == 'open' ? Icons.open_in_new : Icons.lock, size: 14, color: displayData?.doorStatus == 'open' ? AppColors.warning : AppColors.success),
                   const SizedBox(width: 4),
-                  Text('Door: ${liveData?.doorStatus ?? 'Unknown'}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  Text('Door: ${displayData?.doorStatus ?? 'Unknown'}', style: TextStyle(fontSize: 12, color: context.themeTextSecondary)),
                 ],
               ),
             ],
@@ -2188,6 +2281,29 @@ class _DeviceCard extends StatelessWidget {
       _ => '',
     };
   }
+}
+
+/// Wrapper class to convert timeseries data to DeviceData-like format for dashboard
+class _TimeseriesDataWrapper {
+  final double? temperatureC;
+  final double? humidity;
+  final double? co2;
+  final double? o2;
+  final int? door;
+  final String? doorStatus;
+  final String? status;
+  final int? timestamp;
+
+  _TimeseriesDataWrapper({
+    this.temperatureC,
+    this.humidity,
+    this.co2,
+    this.o2,
+    this.door,
+    this.doorStatus,
+    this.status,
+    this.timestamp,
+  });
 }
 
 // Extension for string capitalization

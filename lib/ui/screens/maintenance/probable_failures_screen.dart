@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'dart:async';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/utils/theme_utils.dart';
 
 class ProbableFailuresScreen extends StatefulWidget {
   const ProbableFailuresScreen({super.key});
@@ -44,6 +45,7 @@ enum AnimationType {
 class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
   Map<String, Map<String, dynamic>> _devicePredictions = {};
   Map<String, String> _deviceNames = {};
+  Map<String, Map<String, dynamic>> _availableDevices = {}; // Store device info for empty state
   bool _isLoading = true;
   
   StreamSubscription<DatabaseEvent>? _analyticsSubscription;
@@ -60,46 +62,97 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
   
   void _loadDeviceNames() {
     final database = FirebaseDatabase.instance.ref();
-    database.child('devices').once().then((snapshot) {
+    
+    // Cancel existing subscription if any
+    _devicesSubscription?.cancel();
+    
+    // Use stream listener to keep devices updated in real-time
+    _devicesSubscription = database.child('devices').onValue.listen((event) {
       if (!mounted) return;
       
-      final devicesData = snapshot.snapshot.value;
+      final devicesData = event.snapshot.value;
       
       if (devicesData == null || devicesData is! Map) {
+        if (mounted) {
+          setState(() {
+            _deviceNames.clear();
+            _availableDevices.clear();
+          });
+        }
         return;
       }
       
       final devices = devicesData as Map<dynamic, dynamic>;
       final newDeviceNames = <String, String>{};
+      final newAvailableDevices = <String, Map<String, dynamic>>{};
       
-      Future.microtask(() {
-        devices.forEach((deviceId, deviceData) {
-          if (deviceData is Map) {
-            final device = Map<String, dynamic>.from(deviceData);
-            final profile = device['profile'];
-            
-            String? name;
-            
-            if (profile is Map) {
-              final profileData = Map<String, dynamic>.from(profile);
-              name = profileData['name'] as String? ?? profileData['model'] as String?;
-            }
-            
-            name ??= device['name'] as String?;
-            name ??= 'Device $deviceId';
-            
-            newDeviceNames[deviceId.toString()] = name;
+      devices.forEach((deviceId, deviceData) {
+        if (deviceData is Map) {
+          final device = Map<String, dynamic>.from(deviceData);
+          final profile = device['profile'];
+          
+          String? name;
+          String? model;
+          String? type;
+          
+          if (profile is Map) {
+            final profileData = Map<String, dynamic>.from(profile);
+            name = profileData['name'] as String? ?? profileData['model'] as String?;
+            model = profileData['model'] as String?;
+            type = profileData['type'] as String?;
           }
-        });
-        
-        if (mounted) {
-        setState(() {
-            _deviceNames = newDeviceNames;
-          });
+          
+          name ??= device['name'] as String?;
+          name ??= 'Device $deviceId';
+          model ??= device['model'] as String? ?? 'Unknown Model';
+          type ??= device['type'] as String? ?? 'unknown';
+          
+          newDeviceNames[deviceId.toString()] = name;
+          newAvailableDevices[deviceId.toString()] = {
+            'name': name,
+            'model': model,
+            'type': type,
+          };
         }
       });
-    }).catchError((error) {
+      
+      print('📱 ProbableFailures: Loaded ${newAvailableDevices.length} devices: ${newAvailableDevices.keys.toList()}');
+      print('📱 ProbableFailures: Device types: ${newAvailableDevices.values.map((d) => d['type']).toList()}');
+      
+      if (mounted) {
+        setState(() {
+          _deviceNames = newDeviceNames;
+          _availableDevices = newAvailableDevices;
+          
+          // STRICT FILTER: Remove predictions for devices that no longer exist in the database
+          // Also check normalized IDs to catch format differences
+          final availableIds = Set<String>.from(newAvailableDevices.keys);
+          final availableNames = Set<String>.from(newDeviceNames.keys);
+          final normalizedAvailableIds = availableIds.map((id) => id.padLeft(14, '0')).toSet();
+          final normalizedAvailableNames = availableNames.map((id) => id.padLeft(14, '0')).toSet();
+          
+          _devicePredictions.removeWhere((deviceId, _) {
+            final normalizedId = deviceId.padLeft(14, '0');
+            final exists = availableIds.contains(deviceId) ||
+                          availableNames.contains(deviceId) ||
+                          normalizedAvailableIds.contains(normalizedId) ||
+                          normalizedAvailableNames.contains(normalizedId);
+            
+            if (!exists) {
+              print('🗑️ ProbableFailures: Removing prediction for deleted device: $deviceId');
+            }
+            return !exists;
+          });
+        });
+      }
+    }, onError: (error) {
       print('⚠️ ProbableFailures: Error loading device names: $error');
+      if (mounted) {
+        setState(() {
+          _deviceNames.clear();
+          _availableDevices.clear();
+        });
+      }
     });
   }
 
@@ -145,25 +198,87 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           
           final newPredictions = <String, Map<String, dynamic>>{};
           
+          // Get current available devices (source of truth)
+          final availableDeviceIds = Set<String>.from(_availableDevices.keys);
+          final availableDeviceNames = Set<String>.from(_deviceNames.keys);
+          
+          // Also create normalized sets for comparison
+          final normalizedAvailableIds = availableDeviceIds.map((id) => id.padLeft(14, '0')).toSet();
+          final normalizedAvailableNames = availableDeviceNames.map((id) => id.padLeft(14, '0')).toSet();
+          
           data.forEach((deviceId, deviceAnalytics) {
+            final deviceIdStr = deviceId.toString();
+            
+            // STRICT CHECK: Only include predictions for devices that exist in the database
+            // Check exact match first, then normalized match
+            final normalizedDeviceId = deviceIdStr.padLeft(14, '0');
+            
+            final deviceExists = availableDeviceIds.contains(deviceIdStr) ||
+                               availableDeviceNames.contains(deviceIdStr) ||
+                               normalizedAvailableIds.contains(normalizedDeviceId) ||
+                               normalizedAvailableNames.contains(normalizedDeviceId) ||
+                               // Also check if any available device ID normalizes to the same value
+                               availableDeviceIds.any((id) => id.padLeft(14, '0') == normalizedDeviceId) ||
+                               availableDeviceNames.any((id) => id.padLeft(14, '0') == normalizedDeviceId);
+            
+            if (!deviceExists) {
+              print('⚠️ ProbableFailures: Skipping analytics for device NOT in database: $deviceIdStr');
+              print('⚠️ ProbableFailures: Available device IDs: ${availableDeviceIds.toList()}');
+              print('⚠️ ProbableFailures: Available device names: ${availableDeviceNames.toList()}');
+              return; // Skip this device - it doesn't exist in the database
+            }
+            
             if (deviceAnalytics is Map) {
               final deviceData = Map<String, dynamic>.from(deviceAnalytics);
               final probableData = deviceData['probable'];
               
               if (probableData != null && probableData is Map) {
                 final probable = Map<String, dynamic>.from(probableData);
-                newPredictions[deviceId.toString()] = {
-                  'deviceId': deviceId.toString(),
+                
+                // Handle healthIndex conversion
+                // healthIndex can be: 0-100 (int, needs /100), 0.0-1.0 (double), or null
+                // IMPORTANT: healthIndex = 0 is a valid value (0% health), not null!
+                final healthIndex = probable['healthIndex'];
+                double? healthIndexValue;
+                if (healthIndex != null) {
+                  if (healthIndex is int) {
+                    // If it's an int, check if it's in 0-100 range or already 0-1 range
+                    // If > 1, assume it's 0-100 scale, otherwise assume it's already 0-1
+                    // Note: healthIndex = 0 means 0% health, which is valid!
+                    healthIndexValue = healthIndex > 1 
+                      ? (healthIndex / 100.0).clamp(0.0, 1.0)
+                      : healthIndex.toDouble().clamp(0.0, 1.0);
+                  } else if (healthIndex is double) {
+                    // If it's a double, check if it's in 0-100 range or already 0-1 range
+                    healthIndexValue = healthIndex > 1.0
+                      ? (healthIndex / 100.0).clamp(0.0, 1.0)
+                      : healthIndex.clamp(0.0, 1.0);
+                  }
+                }
+                // healthIndexValue can be 0.0 (valid) or null (missing), both are handled correctly
+                // Always include healthIndex if it was present in the data (even if 0.0)
+                final finalPrediction = <String, dynamic>{
+                  'deviceId': deviceIdStr,
                   ...probable,
                 };
+                // Overwrite healthIndex with normalized value if we converted it
+                if (healthIndexValue != null) {
+                  finalPrediction['healthIndex'] = healthIndexValue;
+                }
+                newPredictions[deviceIdStr] = finalPrediction;
               }
             }
           });
           
+          print('📊 ProbableFailures: Filtered predictions - showing ${newPredictions.length} devices (filtered out devices not in database)');
+          print('📊 ProbableFailures: Available devices in DB: ${availableDeviceIds.toList()}');
+          print('📊 ProbableFailures: Predictions for existing devices: ${newPredictions.keys.toList()}');
+          
           if (mounted) {
-    setState(() {
+            setState(() {
+              // Only set predictions for devices that exist
               _devicePredictions = newPredictions;
-      _isLoading = false;
+              _isLoading = false;
             });
           }
         });
@@ -322,7 +437,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     return issues;
   }
   
-  Widget _buildMaintenanceRecommendation(String riskLevel, double healthIndex, int rulDays, List<String> predictions) {
+  Widget _buildMaintenanceRecommendation(String riskLevel, double? healthIndex, int rulDays, List<String> predictions) {
     final isCritical = riskLevel.toLowerCase() == 'critical';
     final isHigh = riskLevel.toLowerCase() == 'high';
     
@@ -960,28 +1075,111 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           ),
           const SizedBox(height: 32),
           
-          Row(
-            children: [
-              Expanded(
-                child: _buildStatusCard(
-                  'ULT Freezer',
-                  'BINDER UF V 500',
-                  Icons.ac_unit,
-                  Colors.blue,
+          // Show available devices dynamically
+          if (_availableDevices.isNotEmpty) ...[
+            Text(
+              'Available Devices',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Show devices in rows of 2
+            ...List.generate(
+              (_availableDevices.length / 2).ceil(),
+              (rowIndex) {
+                final startIndex = rowIndex * 2;
+                final endIndex = (startIndex + 2 < _availableDevices.length)
+                    ? startIndex + 2
+                    : _availableDevices.length;
+                final deviceEntries = _availableDevices.entries.toList().sublist(startIndex, endIndex);
+                
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    children: [
+                      ...deviceEntries.map((entry) {
+                        final deviceId = entry.key;
+                        final deviceInfo = entry.value;
+                        final deviceType = (deviceInfo['type'] as String? ?? 'unknown').toLowerCase();
+                        final deviceModel = deviceInfo['model'] as String? ?? 'Unknown';
+                        
+                        // Get icon and color based on device type
+                        IconData icon;
+                        Color color;
+                        if (deviceType.contains('freezer')) {
+                          icon = Icons.ac_unit;
+                          color = Colors.blue;
+                        } else if (deviceType.contains('incubator') || deviceType.contains('oven')) {
+                          icon = Icons.science;
+                          color = Colors.green;
+                        } else if (deviceType.contains('centrifuge')) {
+                          icon = Icons.sync;
+                          color = Colors.purple;
+                        } else if (deviceType.contains('microscope')) {
+                          icon = Icons.microwave;
+                          color = Colors.orange;
+                        } else {
+                          icon = Icons.devices;
+                          color = AppColors.primary;
+                        }
+                        
+                        return Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              right: deviceEntries.indexOf(entry) == 0 && deviceEntries.length == 2 ? 8 : 0,
+                              left: deviceEntries.indexOf(entry) == 1 ? 8 : 0,
+                            ),
+                            child: _buildStatusCard(
+                              deviceInfo['name'] as String? ?? 'Device $deviceId',
+                              deviceModel,
+                              icon,
+                              color,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                      // Fill remaining space if odd number of devices
+                      if (deviceEntries.length == 1)
+                        const Expanded(child: SizedBox()),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 24),
+          ] else ...[
+            // Generic message if no devices found
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppColors.primary.withOpacity(0.3),
+                  width: 1,
                 ),
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildStatusCard(
-                  'CO₂ Incubator',
-                  'BINDER CB 170',
-                  Icons.science,
-                  Colors.green,
-                ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.devices, color: AppColors.primary, size: 24),
+                  const SizedBox(width: 12),
+                  Text(
+                    'No devices found in system',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 24),
+            ),
+            const SizedBox(height: 24),
+          ],
           
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1100,7 +1298,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
         final deviceId = _devicePredictions.keys.elementAt(index);
         final prediction = _devicePredictions[deviceId]!;
 
-        final healthIndex = (prediction['healthIndex'] as num?)?.toDouble() ?? 0.0;
+        final healthIndex = (prediction['healthIndex'] as num?)?.toDouble();
         final rulDays = (prediction['rulDays'] as num?)?.toInt() ?? 0;
         final confidence = (prediction['confidence'] as num?)?.toDouble() ?? 0.0;
         final predictions = (prediction['predictions'] as List<dynamic>?)?.cast<String>() ?? [];
@@ -1111,6 +1309,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           child: Card(
           margin: const EdgeInsets.only(bottom: 16),
           elevation: 2,
+          color: context.themeCardBackground,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -1128,9 +1327,10 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                     Expanded(
                       child: Text(
                         _deviceNames[deviceId] ?? 'Device $deviceId',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
+                          color: context.themeTextPrimary,
                         ),
                       ),
                     ),
@@ -1156,10 +1356,16 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                 if (riskLevel.toLowerCase() != 'unknown') ...[
                   _buildMetricCard(
                     'Health Index',
-                    '${(healthIndex * 100).toStringAsFixed(1)}%',
+                    healthIndex != null
+                        ? '${(healthIndex * 100).toStringAsFixed(1)}%'
+                        : 'N/A',
                     Icons.favorite,
-                    _getHealthIndexColor(healthIndex),
-                    'Overall device health score',
+                    healthIndex != null
+                        ? _getHealthIndexColor(healthIndex)
+                        : AppColors.textSecondary,
+                    healthIndex != null
+                        ? 'Overall device health score'
+                        : 'Insufficient data for health analysis',
                   ),
                   const SizedBox(height: 12),
 
@@ -1185,13 +1391,13 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: context.themeSurface,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: context.themeBorder),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.info_outline, color: AppColors.textSecondary, size: 20),
+                        Icon(Icons.info_outline, color: context.themeTextSecondary, size: 20),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -1201,7 +1407,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                                 'Insufficient Data',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.textPrimary,
+                                  color: context.themeTextPrimary,
                                 ),
                               ),
                               const SizedBox(height: 4),
@@ -1209,7 +1415,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                                 'Need at least 3 recent samples for reliable analysis',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: AppColors.textSecondary,
+                                  color: context.themeTextSecondary,
                                 ),
                               ),
                             ],
@@ -1239,7 +1445,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                     'Last analysis: ${_formatTimestamp(lastAnalysis)}',
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.textSecondary,
+                    color: context.themeTextSecondary,
                   ),
                 ),
               ],
@@ -1272,14 +1478,14 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
-                    color: AppColors.textPrimary,
+                    color: context.themeTextPrimary,
                   ),
                 ),
                 Text(
                   subtitle,
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.textSecondary,
+                    color: context.themeTextSecondary,
                   ),
                 ),
               ],

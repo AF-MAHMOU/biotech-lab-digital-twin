@@ -54,4 +54,14 @@ class AppColors {
   static const Color roleAdmin = Color(0xFFFFA000); // Amber for admin
   static const Color roleTech = Color(0xFF26A69A); // Teal for tech
   static const Color roleViewer = Color(0xFF757575); // Grey for viewer
+
+  // Dark Theme Colors
+  static const Color darkBackground = Color(0xFF121212);
+  static const Color darkSurface = Color(0xFF1E1E1E);
+  static const Color darkCardBackground = Color(0xFF2D2D2D);
+  static const Color darkTextPrimary = Color(0xFFFFFFFF);
+  static const Color darkTextSecondary = Color(0xFFB0B0B0);
+  static const Color darkTextHint = Color(0xFF808080);
+  static const Color darkBorder = Color(0xFF3A3A3A);
+  static const Color darkDivider = Color(0xFF3A3A3A);
 }

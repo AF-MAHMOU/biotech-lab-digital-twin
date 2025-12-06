@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'dart:async';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_text.dart';
@@ -8,8 +9,11 @@ import '../../../data/models/device_model.dart';
 import '../../../data/sources/rtdb_source.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../../../state/devices/device_provider.dart';
+import '../../../services/maintenance_service.dart';
 import '../device_config/device_configuration_screen.dart';
 import '../../widgets/device_image_widget.dart';
+import '../maintenance/probable_failures_screen.dart';
+import '../maintenance/abnormal_behavior_screen.dart';
 
 class DeviceDetailScreen extends StatefulWidget {
   final DeviceModel device;
@@ -26,6 +30,8 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   String _selectedTimeRange = 'Last 24h';
   List<Map<String, dynamic>> _timeseriesData = [];
   bool _isLoadingTimeseries = false;
+  Map<String, dynamic>? _latestTimeseriesEntry; // Latest data from timeseries for live display
+  bool _isLoadingLatestData = false;
   
   // Graph control states
   String _selectedChartHeight = 'Medium';
@@ -36,10 +42,78 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   final Map<String, bool> _timeRangeAvailability = {};
   final List<String> _availableTimeRanges = ['Last 24h'];
 
+  // Health metrics data
+  List<Map<String, dynamic>> _probableFailures = [];
+  List<Map<String, dynamic>> _abnormalBehaviors = [];
+  bool _isLoadingHealthMetrics = false;
+  StreamSubscription? _probableFailuresSubscription;
+  StreamSubscription? _abnormalBehaviorsSubscription;
+
   @override
   void initState() {
     super.initState();
     _loadTimeseriesData();
+    _loadLatestTimeseriesData(); // Load latest entry for live data display
+    _loadHealthMetrics();
+  }
+
+  @override
+  void dispose() {
+    _probableFailuresSubscription?.cancel();
+    _abnormalBehaviorsSubscription?.cancel();
+    super.dispose();
+  }
+
+  void _loadHealthMetrics() {
+    setState(() => _isLoadingHealthMetrics = true);
+
+    // Load probable failures for this device
+    _probableFailuresSubscription?.cancel();
+    _probableFailuresSubscription = MaintenanceService.getProbableFailures(deviceId: widget.device.id).listen(
+      (failures) {
+        if (mounted) {
+          setState(() {
+            // Handle both list and single object formats
+            if (failures.isNotEmpty) {
+              // If it's a list of failures, use it directly
+              _probableFailures = failures;
+            } else {
+              _probableFailures = [];
+            }
+            _isLoadingHealthMetrics = false;
+          });
+        }
+      },
+      onError: (error) {
+        print('❌ Error loading probable failures: $error');
+        if (mounted) {
+          setState(() {
+            _probableFailures = [];
+            _isLoadingHealthMetrics = false;
+          });
+        }
+      },
+    );
+
+    // Load abnormal behaviors for this device
+    _abnormalBehaviorsSubscription?.cancel();
+    _abnormalBehaviorsSubscription = MaintenanceService.getAbnormalEvents(deviceId: widget.device.id).listen(
+      (events) {
+        if (mounted) {
+          setState(() {
+            _abnormalBehaviors = events;
+          });
+        }
+      },
+      onError: (error) {
+        print('❌ Error loading abnormal behaviors: $error');
+        if (mounted) {
+          setState(() {
+            _abnormalBehaviors = [];
+          });
+        }
+      },
+    );
   }
 
   Future<void> _loadTimeseriesData() async {
@@ -64,6 +138,30 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     } finally {
       if (mounted) {
         setState(() => _isLoadingTimeseries = false);
+      }
+    }
+  }
+
+  /// Load the latest timeseries entry for live data display
+  Future<void> _loadLatestTimeseriesData() async {
+    setState(() => _isLoadingLatestData = true);
+
+    try {
+      final latestEntry = await _rtdbSource.getLatestTimeseriesEntry(widget.device.id!);
+      
+      if (mounted) {
+        setState(() {
+          _latestTimeseriesEntry = latestEntry;
+          _isLoadingLatestData = false;
+        });
+      }
+    } catch (e) {
+      print('❌ Error loading latest timeseries data: $e');
+      if (mounted) {
+        setState(() {
+          _latestTimeseriesEntry = null;
+          _isLoadingLatestData = false;
+        });
       }
     }
   }
@@ -499,19 +597,41 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   // _buildDeviceChart, _buildRealStats methods as they are well-structured)
 
   Widget _buildLiveData() {
+    // Priority: 1) widget.device.liveData, 2) _latestTimeseriesEntry, 3) null
     final liveData = widget.device.liveData;
+    final timeseriesData = _latestTimeseriesEntry;
     
-    if (liveData == null) {
+    // Use timeseries data if liveData is not available
+    final displayData = liveData ?? (timeseriesData != null ? _convertTimeseriesToDeviceData(timeseriesData) : null);
+    
+    if (displayData == null) {
       return _InfoCard(
         icon: Icons.sensors_off_rounded,
         title: AppText.liveTelemetry,
+        trailing: IconButton(
+          icon: Icon(Icons.refresh, color: AppColors.primary),
+          onPressed: () {
+            _loadLatestTimeseriesData();
+            // Device data refreshes automatically via stream
+          },
+          tooltip: 'Refresh Live Data',
+        ),
         children: [
           Center(
             child: Column(
               children: [
-                Icon(Icons.sensors_off_rounded, size: 48, color: AppColors.textSecondary.withOpacity(0.5)),
-                const SizedBox(height: 12),
-                Text(AppText.noLiveDataAvailable, style: TextStyle(color: AppColors.textSecondary)),
+                if (_isLoadingLatestData)
+                  const CircularProgressIndicator()
+                else ...[
+                  Icon(Icons.sensors_off_rounded, size: 48, color: AppColors.textSecondary.withOpacity(0.5)),
+                  const SizedBox(height: 12),
+                  Text(AppText.noLiveDataAvailable, style: TextStyle(color: AppColors.textSecondary)),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Checking timeseries data...',
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                  ),
+                ],
               ],
             ),
           ),
@@ -522,11 +642,47 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     return _InfoCard(
       icon: Icons.sensors_rounded,
       title: AppText.liveTelemetry,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (timeseriesData != null && liveData == null)
+            Tooltip(
+              message: 'Data from timeseries (latest entry)',
+              child: Icon(Icons.history, color: AppColors.textSecondary, size: 18),
+            ),
+          const SizedBox(width: 8),
+          IconButton(
+            icon: Icon(Icons.refresh, color: AppColors.primary),
+            onPressed: () {
+              _loadLatestTimeseriesData();
+              // Also refresh device data
+              // Trigger device data refresh by notifying listeners
+              Provider.of<DeviceProvider>(context, listen: false);
+            },
+            tooltip: 'Refresh Live Data',
+          ),
+        ],
+      ),
       children: [
         const SizedBox(height: 20),
-        _buildTelemetryGrid(liveData),
+        _buildTelemetryGrid(displayData),
         const SizedBox(height: 20),
       ],
+    );
+  }
+
+  /// Convert timeseries entry to DeviceData-like format for display
+  dynamic _convertTimeseriesToDeviceData(Map<String, dynamic> timeseriesEntry) {
+    // Create a simple object that mimics DeviceData structure
+    return _TimeseriesDataWrapper(
+      temperatureC: (timeseriesEntry['temperatureC'] as num?)?.toDouble(),
+      humidity: (timeseriesEntry['humidity'] as num?)?.toDouble(),
+      co2: (timeseriesEntry['co2'] as num?)?.toDouble(),
+      o2: (timeseriesEntry['o2'] as num?)?.toDouble(),
+      door: (timeseriesEntry['door'] as num?)?.toInt(),
+      doorStatus: timeseriesEntry['doorStatus'] as String?,
+      status: timeseriesEntry['status'] as String?,
+      timestamp: (timeseriesEntry['timestamp'] as int?),
     );
   }
 
@@ -595,6 +751,24 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   Widget _buildHealthMetrics() {
+    // Get healthIndex and RUL from probable failures (analytics data)
+    double? healthIndex;
+    int? rulDays;
+    
+    if (_probableFailures.isNotEmpty) {
+      final failure = _probableFailures.first;
+      healthIndex = (failure['healthIndex'] as num?)?.toDouble();
+      rulDays = failure['rulDays'] is int 
+        ? failure['rulDays'] as int
+        : failure['rulDays'] is double 
+          ? (failure['rulDays'] as double).toInt()
+          : null;
+    }
+    
+    // Fallback to device model if not in analytics
+    healthIndex ??= widget.device.healthIndex;
+    rulDays ??= widget.device.remainingUsefulLife;
+    
     return _InfoCard(
       icon: Icons.health_and_safety_rounded,
       title: AppText.healthMetrics,
@@ -603,24 +777,503 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         Row(
           children: [
             Expanded(child: _buildHealthCard(
-              AppText.healthIndex,
-              widget.device.healthIndex?.toStringAsFixed(2) ?? 'N/A',
+              'General calculated health index',
+              healthIndex != null
+                  ? '${(healthIndex * 100).toStringAsFixed(1)}%'
+                  : 'N/A',
               Icons.favorite_rounded,
-              _getHealthColor(widget.device.healthIndex, goodThreshold: 0.8, fairThreshold: 0.6),
+              _getHealthColor(healthIndex, goodThreshold: 0.8, fairThreshold: 0.6),
             )),
             const SizedBox(width: 12),
             Expanded(child: _buildHealthCard(
-              AppText.remainingUsefulLife,
-              widget.device.remainingUsefulLife != null 
-                  ? '${widget.device.remainingUsefulLife} ${AppText.daysRemaining}'
+              'RUL',
+              rulDays != null 
+                  ? '$rulDays days'
                   : 'N/A',
               Icons.schedule_rounded,
-              _getHealthColor(widget.device.remainingUsefulLife?.toDouble(), goodThreshold: 30, fairThreshold: 7),
+              _getHealthColor(rulDays?.toDouble(), goodThreshold: 30, fairThreshold: 7),
             )),
+          ],
+        ),
+        const SizedBox(height: 20),
+        // Navigation buttons
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const ProbableFailuresScreen(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.warning_amber_rounded, size: 18),
+                label: const Text('Probable Failures'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.orange.shade50,
+                  foregroundColor: Colors.orange.shade900,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: BorderSide(color: Colors.orange.shade200),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const AbnormalBehaviorScreen(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.insights, size: 18),
+                label: const Text('Abnormal Behavior'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue.shade50,
+                  foregroundColor: Colors.blue.shade900,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: BorderSide(color: Colors.blue.shade200),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ],
     );
+  }
+
+  Widget _buildProbableFailuresSection() {
+    if (_isLoadingHealthMetrics) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(16.0),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    // Extract predictions from probable failures
+    final allPredictions = <Map<String, dynamic>>[];
+    for (final failure in _probableFailures) {
+      final predictions = failure['predictions'];
+      if (predictions is List && predictions.isNotEmpty) {
+        for (final prediction in predictions) {
+          allPredictions.add({
+            'prediction': prediction.toString(),
+            'rulDays': failure['rulDays'] as int? ?? 0,
+            'confidence': (failure['confidence'] as num?)?.toDouble() ?? 0.0,
+            'riskLevel': failure['riskLevel']?.toString() ?? 'medium',
+          });
+        }
+      } else if (failure.containsKey('prediction') || failure.containsKey('component')) {
+        // Handle single prediction format
+        allPredictions.add({
+          'prediction': failure['prediction']?.toString() ?? 
+                       failure['component']?.toString() ?? 
+                       'Unknown failure',
+          'rulDays': failure['rulDays'] as int? ?? 0,
+          'confidence': (failure['confidence'] as num?)?.toDouble() ?? 0.0,
+          'riskLevel': failure['riskLevel']?.toString() ?? 'medium',
+        });
+      }
+    }
+    
+    // If we have a single failure object with healthIndex but no predictions list, show summary
+    if (allPredictions.isEmpty && _probableFailures.isNotEmpty) {
+      final failure = _probableFailures.first;
+      final healthIndex = (failure['healthIndex'] as num?)?.toDouble() ?? 0.0;
+      final rulDays = failure['rulDays'] as int? ?? 0;
+      final riskLevel = failure['riskLevel']?.toString() ?? 'unknown';
+      
+      // Only show if there's actual data (not just empty/default values)
+      if (healthIndex > 0 || rulDays > 0 || riskLevel != 'unknown') {
+        allPredictions.add({
+          'prediction': 'Device health analysis available',
+          'rulDays': rulDays,
+          'confidence': (failure['confidence'] as num?)?.toDouble() ?? 0.0,
+          'riskLevel': riskLevel,
+          'healthIndex': healthIndex,
+        });
+      }
+    }
+
+    if (allPredictions.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.green.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.green.shade200),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.check_circle, color: Colors.green.shade700, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'No probable failures detected',
+                style: TextStyle(
+                  color: Colors.green.shade700,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange.shade700, size: 18),
+            const SizedBox(width: 6),
+            Text(
+              'Probable Failures',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade100,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '${allPredictions.length}',
+                style: TextStyle(
+                  color: Colors.orange.shade700,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ...allPredictions.take(3).map((prediction) {
+          final predictionText = prediction['prediction']?.toString() ?? 'Unknown';
+          final rulDays = prediction['rulDays'] as int? ?? 0;
+          final confidence = (prediction['confidence'] as num?)?.toDouble() ?? 0.0;
+          final riskLevel = prediction['riskLevel']?.toString() ?? 'medium';
+          final healthIndex = (prediction['healthIndex'] as num?)?.toDouble();
+          
+          // Determine color based on risk level
+          Color cardColor;
+          Color borderColor;
+          Color textColor;
+          
+          switch (riskLevel.toLowerCase()) {
+            case 'critical':
+              cardColor = Colors.red.shade50;
+              borderColor = Colors.red.shade200;
+              textColor = Colors.red.shade900;
+              break;
+            case 'high':
+              cardColor = Colors.orange.shade50;
+              borderColor = Colors.orange.shade200;
+              textColor = Colors.orange.shade900;
+              break;
+            default:
+              cardColor = Colors.orange.shade50;
+              borderColor = Colors.orange.shade200;
+              textColor = Colors.orange.shade900;
+          }
+          
+          return Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: borderColor),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        predictionText,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: textColor,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (riskLevel != 'unknown' && riskLevel != 'low')
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: borderColor,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          riskLevel.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: textColor,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    if (healthIndex != null && healthIndex > 0) ...[
+                      Icon(Icons.favorite, size: 14, color: textColor),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Health: ${(healthIndex * 100).toStringAsFixed(0)}%',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: textColor,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Icon(Icons.schedule, size: 14, color: textColor),
+                    const SizedBox(width: 4),
+                    Text(
+                      'RUL: $rulDays days',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: textColor,
+                      ),
+                    ),
+                    if (confidence > 0) ...[
+                      const SizedBox(width: 12),
+                      Icon(Icons.analytics, size: 14, color: textColor),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${(confidence * 100).toStringAsFixed(0)}%',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: textColor,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+        if (allPredictions.length > 3)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              '+ ${allPredictions.length - 3} more',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildAbnormalBehaviorsSection() {
+    if (_abnormalBehaviors.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.blue.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.blue.shade200),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline, color: Colors.blue.shade700, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'No abnormal behaviors detected',
+                style: TextStyle(
+                  color: Colors.blue.shade700,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.insights, color: Colors.blue.shade700, size: 18),
+            const SizedBox(width: 6),
+            Text(
+              'Abnormal Behaviors',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade100,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '${_abnormalBehaviors.length}',
+                style: TextStyle(
+                  color: Colors.blue.shade700,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ..._abnormalBehaviors.take(3).map((behavior) {
+          final eventType = behavior['eventType']?.toString() ?? 'Unknown';
+          final severity = behavior['severity']?.toString() ?? 'medium';
+          final timestamp = behavior['timestamp'] is DateTime
+              ? behavior['timestamp'] as DateTime
+              : DateTime.now();
+          
+          return Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.blue.shade200),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  eventType,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.blue.shade900,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Icon(
+                      _getSeverityIcon(severity),
+                      size: 14,
+                      color: _getSeverityColor(severity),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      severity.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _getSeverityColor(severity),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Icon(Icons.access_time, size: 14, color: Colors.blue.shade700),
+                    const SizedBox(width: 4),
+                    Text(
+                      _formatTimestamp(timestamp),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.blue.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+        if (_abnormalBehaviors.length > 3)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              '+ ${_abnormalBehaviors.length - 3} more',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  IconData _getSeverityIcon(String severity) {
+    switch (severity.toLowerCase()) {
+      case 'high':
+      case 'critical':
+        return Icons.error;
+      case 'medium':
+        return Icons.warning;
+      default:
+        return Icons.info;
+    }
+  }
+
+  Color _getSeverityColor(String severity) {
+    switch (severity.toLowerCase()) {
+      case 'high':
+      case 'critical':
+        return Colors.red.shade700;
+      case 'medium':
+        return Colors.orange.shade700;
+      default:
+        return Colors.blue.shade700;
+    }
+  }
+
+  String _formatTimestamp(DateTime timestamp) {
+    final now = DateTime.now();
+    final difference = now.difference(timestamp);
+    
+    if (difference.inDays > 0) {
+      return '${difference.inDays}d ago';
+    } else if (difference.inHours > 0) {
+      return '${difference.inHours}h ago';
+    } else if (difference.inMinutes > 0) {
+      return '${difference.inMinutes}m ago';
+    } else {
+      return 'Just now';
+    }
   }
 
   Color _getHealthColor(double? value, {required double goodThreshold, required double fairThreshold}) {
@@ -1447,12 +2100,16 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             children: [
               Icon(icon, color: color, size: 20),
               const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w500,
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -1465,6 +2122,8 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
               color: color,
               fontWeight: FontWeight.w600,
             ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -1912,4 +2571,27 @@ class _DropdownItem {
             ),
     );
   }
+}
+
+/// Wrapper class to convert timeseries data to DeviceData-like format
+class _TimeseriesDataWrapper {
+  final double? temperatureC;
+  final double? humidity;
+  final double? co2;
+  final double? o2;
+  final int? door;
+  final String? doorStatus;
+  final String? status;
+  final int? timestamp;
+
+  _TimeseriesDataWrapper({
+    this.temperatureC,
+    this.humidity,
+    this.co2,
+    this.o2,
+    this.door,
+    this.doorStatus,
+    this.status,
+    this.timestamp,
+  });
 }

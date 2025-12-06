@@ -1,0 +1,35 @@
+name: Delete Device Auth User (Test)
+
+on:
+  workflow_dispatch: # Manual trigger only (this is a callable function, not scheduled)
+    inputs:
+      device_email:
+        description: 'Device email to delete (e.g., 20220000007549@lab.local)'
+        required: true
+        type: string
+
+jobs:
+  delete-auth-user:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '18'
+    
+    - name: Install dependencies
+      working-directory: ./github-actions/delete-device-auth-user
+      run: npm install
+    
+    - name: Delete device auth user
+      working-directory: ./github-actions/delete-device-auth-user
+      env:
+        FIREBASE_SERVICE_ACCOUNT: ${{ secrets.DEVICE_AUTH_BOT }}
+        FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+        DEVICE_EMAIL: ${{ github.event.inputs.device_email }}
+      run: node index.js
+

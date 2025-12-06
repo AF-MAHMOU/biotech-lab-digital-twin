@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import '../core/utils/debug_logger.dart';
 import 'app_error_handler.dart';
 
 class NetworkService {
@@ -49,18 +50,18 @@ class NetworkService {
         _notifyListeners();
         
         if (!isConnected) {
-          print('🌐 Network disconnected');
+          DebugLogger.warning('Network disconnected');
           // Only clear auth state after extended network outage (30 seconds)
           _handleNetworkDisconnection();
         } else {
-          print('🌐 Network reconnected');
+          DebugLogger.success('Network reconnected');
         }
       }
     } catch (e) {
       if (_isConnected) {
         _isConnected = false;
         _notifyListeners();
-        print('🌐 Network error: $e');
+        DebugLogger.error('Network error', e);
         // Only start the disconnection timer, don't clear auth immediately
         _handleNetworkDisconnection();
       }
@@ -72,14 +73,14 @@ class NetworkService {
       try {
         listener();
       } catch (e) {
-        print('Error notifying network listener: $e');
+        DebugLogger.error('Error notifying network listener', e);
       }
     }
   }
 
   void _handleNetworkDisconnection() {
     // Just log the disconnection, don't clear auth state
-    print('🌐 Network disconnected - monitoring...');
+    DebugLogger.info('Network disconnected - monitoring...');
     // Removed auth state clearing to prevent unwanted logouts
   }
 

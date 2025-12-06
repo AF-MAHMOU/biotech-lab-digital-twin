@@ -6,6 +6,7 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/theme_utils.dart';
 import '../../../state/auth/auth_provider.dart' as app_auth;
 import '../../../state/devices/device_provider.dart';
 import '../../../services/maintenance_service.dart';
@@ -86,7 +87,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: context.themeBackground,
       appBar: AppBar(
         title: const Text('Maintenance'),
         backgroundColor: AppColors.primary,
@@ -158,7 +159,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                       Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          color: AppColors.textSecondary,
+                          color: context.themeTextSecondary,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.list_alt, size: 16, color: Colors.white),
@@ -285,8 +286,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
       body: FadeTransition(
         opacity: _fadeAnimation,
         child: Container(
-          decoration: const BoxDecoration(
-            color: AppColors.background,
+          decoration: BoxDecoration(
+            color: context.themeBackground,
           ),
           child: RefreshIndicator(
             onRefresh: () async {
@@ -309,6 +310,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                       position: _slideAnimation,
                       child: Card(
                         elevation: 8,
+                        color: context.themeCardBackground,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(24),
                         ),
@@ -377,7 +379,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                                   child: Container(
                                     height: 45,
                                   decoration: BoxDecoration(
-                                    color: AppColors.surface,
+                                    color: context.themeSurface,
                                     borderRadius: BorderRadius.circular(12),
                                     boxShadow: [
                                       BoxShadow(
@@ -449,7 +451,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
+                color: context.themeTextPrimary,
                 letterSpacing: 1.0,
               ),
             ),
@@ -528,6 +530,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 1,
+      color: context.themeCardBackground,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -548,7 +551,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       fontSize: 16,
-                      color: AppColors.textPrimary,
+                      color: context.themeTextPrimary,
                     ),
                   ),
                 ),
@@ -575,7 +578,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
               maintenance.type,
               style: TextStyle(
                 fontSize: 14,
-                color: AppColors.textPrimary,
+                color: context.themeTextPrimary,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -584,13 +587,13 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
               maintenance.reason,
               style: TextStyle(
                 fontSize: 13,
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
               ),
             ),
             const SizedBox(height: 4),
             Text(
               'Due: ${_formatDate(maintenance.dueDate)}',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+              style: TextStyle(color: context.themeTextSecondary, fontSize: 14),
             ),
             const SizedBox(height: 8),
             Text(
@@ -598,7 +601,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
               ),
             ),
             const SizedBox(height: 8),
@@ -694,8 +697,8 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
       height: 200,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        color: AppColors.surface,
-        border: Border.all(color: AppColors.border),
+        color: context.themeSurface,
+        border: Border.all(color: context.themeBorder),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
@@ -723,7 +726,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
             Text(
               'Loading maintenance data...',
               style: TextStyle(
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
                 fontSize: 16,
               ),
             ),
@@ -784,14 +787,15 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
   Widget _buildEmptyState() {
     return Card(
       elevation: 0,
+      color: context.themeCardBackground,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
       ),
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          color: AppColors.surface,
-          border: Border.all(color: AppColors.border),
+          color: context.themeSurface,
+          border: Border.all(color: context.themeBorder),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.05),
@@ -813,7 +817,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                 child: Icon(
                   _statusFilter == 'completed' ? Icons.check_circle_outline : Icons.build_outlined, 
                   size: 48, 
-                  color: AppColors.textSecondary,
+                  color: context.themeTextSecondary,
                 ),
               ),
               const SizedBox(height: 24),
@@ -824,7 +828,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+                  color: context.themeTextPrimary,
                 ),
               ),
               const SizedBox(height: 12),
@@ -833,7 +837,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
                 _statusFilter == 'all' ? 'No maintenance records exist' :
                 'No maintenance has been completed yet',
                 style: TextStyle(
-                  color: AppColors.textSecondary,
+                  color: context.themeTextSecondary,
                   fontSize: 14,
                 ),
                 textAlign: TextAlign.center,
@@ -1035,6 +1039,7 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
         opacity: _fadeAnimation,
         child: Card(
           elevation: 4,
+          color: context.themeCardBackground,
           margin: const EdgeInsets.only(bottom: 16),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
@@ -1042,8 +1047,8 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
-              color: AppColors.surface,
-              border: Border.all(color: AppColors.border),
+              color: context.themeSurface,
+              border: Border.all(color: context.themeBorder),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withOpacity(0.05),
@@ -1071,7 +1076,7 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 18,
-                            color: AppColors.textPrimary,
+                            color: context.themeTextPrimary,
                           ),
                         ),
                       ),
@@ -1287,7 +1292,7 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
                   label,
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.textSecondary,
+                    color: context.themeTextSecondary,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -1296,7 +1301,7 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
                   value,
                   style: TextStyle(
                     fontSize: 14,
-                    color: AppColors.textPrimary,
+                    color: context.themeTextPrimary,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -1416,6 +1421,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      backgroundColor: context.themeCardBackground,
       title: Row(
         children: [
           Container(
@@ -1427,8 +1433,11 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
             child: const Icon(Icons.build, color: Colors.white, size: 24),
           ),
           const SizedBox(width: 12),
-          const Expanded(
-            child: Text('Schedule Maintenance'),
+          Expanded(
+            child: Text(
+              'Schedule Maintenance',
+              style: TextStyle(color: context.themeTextPrimary),
+            ),
           ),
         ],
       ),
@@ -1462,7 +1471,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                             Expanded(
                               child: Text(
                                 'No devices available. Please add devices first.',
-                                style: TextStyle(color: AppColors.textSecondary),
+                                style: TextStyle(color: context.themeTextSecondary),
                               ),
                             ),
                           ],
@@ -1472,10 +1481,12 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                     
                     return DropdownButtonFormField<String>(
                       value: _selectedDeviceId,
+                      style: TextStyle(color: context.themeTextPrimary, fontSize: 14),
                       decoration: InputDecoration(
                         labelText: 'Device',
+                        labelStyle: TextStyle(color: context.themeTextSecondary),
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                        prefixIcon: const Icon(Icons.devices),
+                        prefixIcon: Icon(Icons.devices, color: context.themeTextSecondary),
                       ),
                       items: devices.map((device) {
                         final displayName = device.name ?? device.model ?? 'Unknown Device';
@@ -1488,7 +1499,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                           child: Text(
                             displayText,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14),
+                            style: TextStyle(fontSize: 14, color: context.themeTextPrimary),
                           ),
                         );
                       }).toList(),
@@ -1503,10 +1514,12 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                 // Maintenance Type
                 DropdownButtonFormField<String>(
                   value: _selectedType,
+                  style: TextStyle(color: context.themeTextPrimary, fontSize: 14),
                   decoration: InputDecoration(
                     labelText: 'Maintenance Type',
+                    labelStyle: TextStyle(color: context.themeTextSecondary),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    prefixIcon: const Icon(Icons.category),
+                    prefixIcon: Icon(Icons.category, color: context.themeTextSecondary),
                   ),
                   items: _maintenanceTypes.map((type) {
                     final isCustom = type == 'custom';
@@ -1539,7 +1552,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: isCustom ? FontWeight.bold : FontWeight.normal,
-                                  color: isCustom ? AppColors.warning : null,
+                                  color: isCustom ? AppColors.warning : context.themeTextPrimary,
                                 ),
                               ),
                             ),
@@ -1596,10 +1609,12 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                 // Priority Selection
                 DropdownButtonFormField<String>(
                   value: _selectedPriority,
+                  style: TextStyle(color: context.themeTextPrimary, fontSize: 14),
                   decoration: InputDecoration(
                     labelText: 'Priority',
+                    labelStyle: TextStyle(color: context.themeTextSecondary),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    prefixIcon: const Icon(Icons.flag),
+                    prefixIcon: Icon(Icons.flag, color: context.themeTextSecondary),
                   ),
                   items: _priorities.map((priority) {
                     return DropdownMenuItem(
@@ -1695,11 +1710,14 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                         ),
                       )
                     : DropdownButtonFormField<String>(
+                        style: TextStyle(color: context.themeTextPrimary, fontSize: 14),
                         decoration: InputDecoration(
                           labelText: 'Assigned To (Optional)',
+                          labelStyle: TextStyle(color: context.themeTextSecondary),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                          prefixIcon: const Icon(Icons.person),
+                          prefixIcon: Icon(Icons.person, color: context.themeTextSecondary),
                           hintText: _techUsers.isEmpty ? 'No tech users available' : 'Select a tech user',
+                          hintStyle: TextStyle(color: context.themeTextHint),
                         ),
                         value: _assignedTo.isNotEmpty ? _assignedTo : null,
                         items: [
@@ -1718,7 +1736,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                                       child: Icon(Icons.person, size: 16, color: AppColors.primary),
                                     ),
                                     const SizedBox(width: 8),
-                                    Flexible(child: Text(tech, overflow: TextOverflow.ellipsis)),
+                                    Flexible(child: Text(tech, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.themeTextPrimary))),
                                   ],
                                 ),
                               )),
@@ -1778,11 +1796,14 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                 if (_assignedTo == 'custom') ...[
                   const SizedBox(height: 16),
                   TextFormField(
+                    style: TextStyle(color: context.themeTextPrimary),
                     decoration: InputDecoration(
                       labelText: 'Enter Name/Email',
+                      labelStyle: TextStyle(color: context.themeTextSecondary),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      prefixIcon: const Icon(Icons.edit),
+                      prefixIcon: Icon(Icons.edit, color: context.themeTextSecondary),
                       hintText: 'e.g., John Doe, john@company.com',
+                      hintStyle: TextStyle(color: context.themeTextHint),
                     ),
                     onChanged: (value) => _customAssignedTo = value,
                     validator: (value) {
@@ -1798,11 +1819,14 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                 
                 // Reason
                 TextFormField(
+                  style: TextStyle(color: context.themeTextPrimary),
                   decoration: InputDecoration(
                     labelText: 'Reason/Notes',
+                    labelStyle: TextStyle(color: context.themeTextSecondary),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    prefixIcon: const Icon(Icons.note),
+                    prefixIcon: Icon(Icons.note, color: context.themeTextSecondary),
                     hintText: 'e.g., High vibration detected, Routine check',
+                    hintStyle: TextStyle(color: context.themeTextHint),
                   ),
                   maxLines: 3,
                   onChanged: (value) => _reason = value,
@@ -2096,7 +2120,7 @@ class _CompletionDialogState extends State<_CompletionDialog> {
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: isCustom ? FontWeight.bold : FontWeight.normal,
-                                  color: isCustom ? AppColors.warning : null,
+                                  color: isCustom ? AppColors.warning : context.themeTextPrimary,
                                 ),
                               ),
                             ),
@@ -2133,11 +2157,14 @@ class _CompletionDialogState extends State<_CompletionDialog> {
                 // Custom Completion Type (only show if "custom" is selected)
                 if (_selectedCompletionType == 'custom') ...[
                   TextFormField(
+                    style: TextStyle(color: context.themeTextPrimary),
                     decoration: InputDecoration(
                       labelText: 'Custom Completion Type',
+                      labelStyle: TextStyle(color: context.themeTextSecondary),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      prefixIcon: const Icon(Icons.edit),
+                      prefixIcon: Icon(Icons.edit, color: context.themeTextSecondary),
                       hintText: 'e.g., Completed with modifications, Completed early',
+                      hintStyle: TextStyle(color: context.themeTextHint),
                     ),
                     onChanged: (value) => _customCompletionType = value,
                     validator: (value) {
@@ -2152,11 +2179,14 @@ class _CompletionDialogState extends State<_CompletionDialog> {
                 
                 // Completion Notes
                 TextFormField(
+                  style: TextStyle(color: context.themeTextPrimary),
                   decoration: InputDecoration(
                     labelText: 'Completion Notes (Optional)',
+                    labelStyle: TextStyle(color: context.themeTextSecondary),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    prefixIcon: const Icon(Icons.note_add),
+                    prefixIcon: Icon(Icons.note_add, color: context.themeTextSecondary),
                     hintText: 'Add any notes about the completion...',
+                    hintStyle: TextStyle(color: context.themeTextHint),
                   ),
                   maxLines: 3,
                   onChanged: (value) => _completionNotes = value,

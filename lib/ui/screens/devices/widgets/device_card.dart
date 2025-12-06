@@ -1,0 +1,320 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/app_constants.dart';
+import '../../../../data/models/device_model.dart';
+import '../../../../state/auth/auth_provider.dart';
+import '../../../widgets/device_image_widget.dart';
+import '../../device_detail/device_detail_screen.dart';
+import '../../device_config/device_configuration_screen.dart';
+import '../utils/device_control_builder.dart';
+import '../utils/device_extensions.dart';
+
+class DeviceCard extends StatelessWidget {
+  final DeviceModel device;
+  final VoidCallback? onDelete;
+
+  const DeviceCard({
+    super.key,
+    required this.device,
+    this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: device.isDeviceOnline 
+              ? Colors.green.shade100 
+              : Colors.grey.shade200,
+          width: 2,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildHeader(context),
+            const SizedBox(height: 16),
+            _buildStatusSection(),
+            const SizedBox(height: 16),
+            _buildControls(context),
+            const SizedBox(height: 16),
+            _buildActionButtons(context),
+            if (onDelete != null) ...[
+              const SizedBox(height: 12),
+              _buildDeleteButton(context),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Device image with status badge
+        Stack(
+          children: [
+            DeviceCardImage(
+              imageUrl: device.imageUrl,
+              deviceType: device.type ?? 'unknown',
+            ),
+            if (!device.isDeviceOnline)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.1),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    Icons.cloud_off,
+                    size: 14,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                device.displayName,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                device.model ?? 'Unknown Model',
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Row(
+                children: [
+                  Icon(
+                    Icons.location_on_outlined,
+                    size: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    device.location ?? 'No location',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatusSection() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: device.isDeviceOnline 
+            ? Colors.green.shade50 
+            : Colors.red.shade50.withOpacity(0.8),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: device.isDeviceOnline 
+              ? Colors.green.shade200 
+              : Colors.red.shade200,
+        ),
+      ),
+      child: Row(
+        children: [
+          if (device.isDeviceOnline)
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.green,
+              ),
+            )
+          else
+            Icon(
+              Icons.cloud_off_rounded,
+              size: 16,
+              color: Colors.red.shade700,
+            ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  device.isDeviceOnline ? 'Device Online' : 'Device Offline',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: device.isDeviceOnline 
+                        ? Colors.green.shade800 
+                        : Colors.red.shade700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  device.isDeviceOnline 
+                      ? 'Sending live data'
+                      : 'Last connection: ${device.formattedLastSeen}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: device.isDeviceOnline 
+                        ? Colors.green.shade600 
+                        : Colors.red.shade600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildControls(BuildContext context) {
+    final controls = DeviceControlBuilder.buildControlsForGrid(device);
+    
+    if (controls.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Center(
+          child: Text(
+            'No sensor data available',
+            style: TextStyle(
+              color: Colors.grey.shade600,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 2.5,
+      ),
+      itemCount: controls.length,
+      itemBuilder: (context, index) => controls[index],
+    );
+  }
+
+  Widget _buildActionButtons(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: ElevatedButton(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => DeviceDetailScreen(device: device),
+                ),
+              );
+            },
+            style: ElevatedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              backgroundColor: AppColors.primary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.visibility, size: 18),
+                SizedBox(width: 8),
+                Text('View Details'),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        if (device.canBeConfiguredByUser(context))
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => DeviceConfigurationScreen(device: device),
+                  ),
+                );
+              },
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.settings, size: 18),
+                  SizedBox(width: 8),
+                  Text('Configure'),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildDeleteButton(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: onDelete,
+        icon: const Icon(Icons.delete_outline, color: Colors.red),
+        label: const Text('Delete Device', style: TextStyle(color: Colors.red)),
+        style: OutlinedButton.styleFrom(
+          side: const BorderSide(color: Colors.red, width: 1.5),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../state/auth/auth_provider.dart' as app_auth;
 import '../../../services/auth_storage_service.dart';
+import '../../widgets/tutorial_video_overlay.dart';
 import '../main/main_navigation_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -175,8 +177,11 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      body: Stack(
+        children: [
+          // Login form content
+          SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Form(
@@ -237,6 +242,17 @@ class _LoginScreenState extends State<LoginScreen> {
                           fontWeight: FontWeight.w400,
                         ),
                         textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      // Watch Tutorial Button
+                      TextButton.icon(
+                        onPressed: () => _showTutorialVideo(context),
+                        icon: const Icon(Icons.play_circle_outline, size: 18),
+                        label: const Text('Watch Tutorial'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.primary,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        ),
                       ),
                     ],
                   ),
@@ -613,6 +629,18 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ),
+          ), // Closes SafeArea
+          // Tutorial Video Overlay (on top of login screen)
+          TutorialVideoOverlay(
+            videoUrl: 'https://www.youtube.com/watch?v=rWnG_lsKEm0',
+            onSkip: () {
+              setState(() {});
+            },
+            onComplete: () {
+              setState(() {});
+            },
+          ),
+        ],
       ),
     );
   }
@@ -872,6 +900,190 @@ class _LoginScreenState extends State<LoginScreen> {
           },
         );
       },
+    );
+  }
+
+  void _showTutorialVideo(BuildContext context) {
+    showDialog(
+      context: context,
+      barrierColor: Colors.black87,
+      barrierDismissible: false,
+      builder: (context) => const _TutorialVideoDialog(),
+    );
+  }
+}
+
+// Tutorial Video Dialog
+class _TutorialVideoDialog extends StatefulWidget {
+  const _TutorialVideoDialog();
+
+  @override
+  State<_TutorialVideoDialog> createState() => _TutorialVideoDialogState();
+}
+
+class _TutorialVideoDialogState extends State<_TutorialVideoDialog> {
+  YoutubePlayerController? _controller;
+  bool _isLoading = true;
+  static const String _youtubeVideoUrl = 'https://www.youtube.com/watch?v=rWnG_lsKEm0';
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeVideo();
+  }
+
+  Future<void> _initializeVideo() async {
+    try {
+      // Extract video ID from YouTube URL
+      final videoId = YoutubePlayer.convertUrlToId(_youtubeVideoUrl);
+      
+      if (videoId == null) {
+        throw Exception('Invalid YouTube URL: $_youtubeVideoUrl');
+      }
+      
+      print('🎬 Initializing YouTube video: $videoId');
+      
+      _controller = YoutubePlayerController(
+        initialVideoId: videoId,
+        flags: const YoutubePlayerFlags(
+          autoPlay: true,
+          mute: false,
+          enableCaption: false,
+          loop: false,
+        ),
+      );
+      
+      print('✅ YouTube player initialized');
+      
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+        
+        // Listen for video completion
+        _controller!.addListener(_videoListener);
+      }
+    } catch (e) {
+      print('❌ Error initializing YouTube video: $e');
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error loading video: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
+  void _videoListener() {
+    if (_controller != null) {
+      final playerState = _controller!.value.playerState;
+      // Video completed
+      if (playerState == PlayerState.ended) {
+        _closeDialog();
+      }
+    }
+  }
+
+  void _closeDialog() {
+    if (_controller != null) {
+      _controller!.removeListener(_videoListener);
+      _controller!.pause();
+      _controller!.dispose();
+      _controller = null;
+    }
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.removeListener(_videoListener);
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.black,
+      insetPadding: EdgeInsets.zero,
+      child: Stack(
+        children: [
+          // YouTube video player
+          if (_isLoading)
+            Container(
+              color: Colors.black,
+              child: const Center(
+                child: CircularProgressIndicator(
+                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                ),
+              ),
+            )
+          else if (_controller != null)
+            Container(
+              color: Colors.black,
+              child: Center(
+                child: YoutubePlayer(
+                  controller: _controller!,
+                  showVideoProgressIndicator: true,
+                  progressIndicatorColor: AppColors.primary,
+                  progressColors: ProgressBarColors(
+                    playedColor: AppColors.primary,
+                    handleColor: AppColors.primary,
+                    bufferedColor: AppColors.primary.withOpacity(0.3),
+                    backgroundColor: Colors.grey.withOpacity(0.3),
+                  ),
+                ),
+              ),
+            ),
+          
+          // Close button
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 16,
+            right: 16,
+            child: SafeArea(
+              child: Material(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(20),
+                child: InkWell(
+                  onTap: _closeDialog,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Close',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.close,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          
+          // YouTube player has built-in controls, no need for custom controls
+        ],
+      ),
     );
   }
 }

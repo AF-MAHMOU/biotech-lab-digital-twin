@@ -60,9 +60,23 @@ class FreezerSimulator:
         """Initialize Firebase connection"""
         try:
             # Use the Firebase Admin SDK key
-            cred_path = "../Firebase Data/biotech-lab-digital-twin-firebase-adminsdk-fbsvc-57ce8388fe.json"
-            if not os.path.exists(cred_path):
-                print(f"❌ Firebase credentials not found at: {cred_path}")
+            # Try multiple possible paths
+            possible_paths = [
+                "../biotech-lab-digital-twin-d9ea04e91554.json",  # From Freezer/ directory
+                "biotech-lab-digital-twin-d9ea04e91554.json",  # From root
+                "../Firebase Data/biotech-lab-digital-twin-firebase-adminsdk-fbsvc-57ce8388fe.json",  # Original path
+            ]
+            
+            cred_path = None
+            for path in possible_paths:
+                if os.path.exists(path):
+                    cred_path = path
+                    break
+            
+            if not cred_path:
+                print(f"❌ Firebase credentials not found. Tried:")
+                for path in possible_paths:
+                    print(f"   - {path}")
                 print("Please ensure the Firebase Admin SDK key is in the correct location.")
                 sys.exit(1)
                 

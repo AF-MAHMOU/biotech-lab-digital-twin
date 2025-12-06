@@ -5,6 +5,7 @@ import '../../data/models/user_model.dart';
 import '../../data/sources/firebase_auth_source.dart';
 import '../../data/sources/user_role_source.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/utils/debug_logger.dart';
 import '../../services/auth_storage_service.dart';
 import '../../services/real_notification_service.dart';
 
@@ -25,25 +26,25 @@ class AuthProvider with ChangeNotifier {
   bool get isInitialized => _isInitialized;
 
   AuthProvider() {
-    print('🚀 AuthProvider: Constructor called');
+    DebugLogger.log('🚀 AuthProvider: Constructor called');
     // Don't auto-initialize, let the app call initialize() explicitly
   }
 
   /// Initialize the auth provider - should be called from app startup
   Future<void> initialize() async {
     if (_isInitialized) {
-      print('ℹ️ AuthProvider already initialized');
+      DebugLogger.info('AuthProvider already initialized');
       return;
     }
 
     try {
-      print('🔧 AuthProvider: Initializing...');
+      DebugLogger.log('🔧 AuthProvider: Initializing...');
       _initializeAuthSource(); // Sync initialization - no await needed
       await _checkAutoLogin();
       _isInitialized = true;
-      print('✅ AuthProvider: Initialization complete');
+      DebugLogger.success('AuthProvider: Initialization complete');
     } catch (e) {
-      debugPrint('❌ AuthProvider initialization failed: $e');
+      DebugLogger.error('AuthProvider initialization failed', e);
       // Don't block app startup on auth init failure
       _isInitialized = true;
     }
@@ -69,7 +70,7 @@ class AuthProvider with ChangeNotifier {
         final shouldAutoLogin = await AuthStorageService.shouldAutoLogin();
         final credentials = await AuthStorageService.getSavedCredentials();
         
-        print('🔍 Auto-login check: shouldAutoLogin=$shouldAutoLogin, rememberMe=${credentials['rememberMe']}, email=${credentials['email']}');
+        DebugLogger.log('🔍 Auto-login check: shouldAutoLogin=$shouldAutoLogin, rememberMe=${credentials['rememberMe']}, email=${credentials['email']}');
         
         // Only auto-login if:
         // 1. shouldAutoLogin is true
@@ -94,7 +95,7 @@ class AuthProvider with ChangeNotifier {
               print('âŒ Auto-login failed: ${_error}');
             }
         } else {
-          print('ℹ️ Skipping auto-login - shouldAutoLogin: $shouldAutoLogin, rememberMe: ${credentials['rememberMe']}');
+          DebugLogger.info('Skipping auto-login - shouldAutoLogin: $shouldAutoLogin, rememberMe: ${credentials['rememberMe']}');
         }
       } catch (e) {
         debugPrint('❌ Auto-login failed: $e');
@@ -155,7 +156,7 @@ class AuthProvider with ChangeNotifier {
         notifyListeners();
       }
     } else {
-      print('🔍 Firebase auth state changed: No user');
+      DebugLogger.log('🔍 Firebase auth state changed: No user');
       _user = null;
       _isManualLogin = false; // Reset flag on logout
       notifyListeners();

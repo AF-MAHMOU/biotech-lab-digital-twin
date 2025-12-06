@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../core/utils/debug_logger.dart';
 import 'real_notification_service.dart';
 import 'alert_state_service.dart';
 import '../data/models/alert_model.dart';
@@ -24,7 +25,7 @@ class BackgroundMonitoringService {
   Future<void> startBackgroundMonitoring() async {
     if (_isMonitoring) return;
 
-    print('🔄 Starting background monitoring service...');
+    DebugLogger.log('🔄 Starting background monitoring service...');
     
     try {
       // Initialize Firebase if not already done
@@ -33,11 +34,11 @@ class BackgroundMonitoringService {
       // Check if user is authenticated before starting monitoring
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) {
-        print('⚠️ No authenticated user - skipping background monitoring');
+        DebugLogger.warning('No authenticated user - skipping background monitoring');
         return;
       }
       
-      print('✅ User authenticated (${user.email}) - starting background monitoring');
+      DebugLogger.success('User authenticated (${user.email}) - starting background monitoring');
       
       // Initialize notification service
       await _notificationService.initialize();
@@ -49,13 +50,13 @@ class BackgroundMonitoringService {
       });
       
       _isMonitoring = true;
-      print('✅ Background monitoring started successfully');
+      DebugLogger.success('Background monitoring started successfully');
       
       // Do an immediate check
       _checkForNewAlerts();
       
     } catch (e) {
-      print('❌ Failed to start background monitoring: $e');
+      DebugLogger.error('Failed to start background monitoring', e);
     }
   }
 
@@ -78,12 +79,12 @@ class BackgroundMonitoringService {
       // Check if user is still authenticated before checking alerts
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) {
-        print('⚠️ User not authenticated - stopping background monitoring');
+        DebugLogger.warning('User not authenticated - stopping background monitoring');
         stopBackgroundMonitoring();
         return;
       }
       
-      print('🔍 Checking for new alerts in background...');
+      DebugLogger.log('🔍 Checking for new alerts in background...');
       
       // Get alerts from Firebase
       final database = FirebaseDatabase.instance;

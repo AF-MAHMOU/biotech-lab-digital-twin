@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../core/utils/debug_logger.dart';
 import '../../data/models/device_model.dart';
 import '../../data/models/alert_model.dart';
 import '../../data/models/log_model.dart';
@@ -37,19 +38,19 @@ class DeviceProvider with ChangeNotifier {
     // Check if user is authenticated before starting services
     final user = FirebaseAuth.instance.currentUser;
     if (user != null) {
-      print('✅ DeviceProvider: User authenticated (${user.email}) - starting services');
+      DebugLogger.log('✅ DeviceProvider: User authenticated (${user.email}) - starting services');
       _listenToDevices();
       _listenToAlerts();
       _listenToSetupRequests();
       _startNotificationTimer();
     } else {
-      print('⚠️ DeviceProvider: No authenticated user - skipping initialization');
+      DebugLogger.warning('DeviceProvider: No authenticated user - skipping initialization');
     }
   }
 
   /// Restart services when user logs in
   void restartServices() {
-    print('🔄 DeviceProvider: Restarting services for authenticated user');
+    DebugLogger.log('🔄 DeviceProvider: Restarting services for authenticated user');
     _listenToDevices();
     _listenToAlerts();
     _listenToSetupRequests();
@@ -59,7 +60,7 @@ class DeviceProvider with ChangeNotifier {
 
   /// Stop services when user logs out
   void stopServices() {
-    print('🛑 DeviceProvider: Stopping services - user logged out');
+    DebugLogger.log('🛑 DeviceProvider: Stopping services - user logged out');
     _notificationTimer?.cancel();
     _notificationTimer = null;
     _devices.clear();
@@ -82,7 +83,7 @@ class DeviceProvider with ChangeNotifier {
     // Check if user is still authenticated before checking notifications
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
-      print('⚠️ DeviceProvider: User not authenticated - stopping notification timer');
+      DebugLogger.log('⚠️ DeviceProvider: User not authenticated - stopping notification timer');
       _notificationTimer?.cancel();
       _notificationTimer = null;
       return;
@@ -117,7 +118,7 @@ class DeviceProvider with ChangeNotifier {
           final isViewed = await alertStateService.isAlertViewed(alert.id);
           
           if (!isViewed) {
-            print('🚨 TIMER TRIGGERED ALERT: ${alert.deviceName}: ${alert.message}');
+            DebugLogger.log('🚨 TIMER TRIGGERED ALERT: ${alert.deviceName}: ${alert.message}');
             
             // Mark this alert as notified
             _notifiedAlerts.add(alert.id);
@@ -129,7 +130,7 @@ class DeviceProvider with ChangeNotifier {
             alertId: alert.id,
           );
           } else {
-            print('✅ Alert ${alert.id} already viewed - skipping timer notification');
+            DebugLogger.log('✅ Alert ${alert.id} already viewed - skipping timer notification');
           }
         }
       }
@@ -138,8 +139,8 @@ class DeviceProvider with ChangeNotifier {
 
   void _listenToDevices() {
     _rtdbSource.getDevicesStream().listen((devices) {
-      print('DeviceProvider: Received ${devices.length} devices');
-      print('DeviceProvider: Device IDs: ${devices.map((d) => d.id).toList()}');
+      DebugLogger.log('DeviceProvider: Received ${devices.length} devices');
+      DebugLogger.log('DeviceProvider: Device IDs: ${devices.map((d) => d.id).toList()}');
       
       // Update devices immediately for UI responsiveness
       _devices = devices;
@@ -155,23 +156,23 @@ class DeviceProvider with ChangeNotifier {
           await _globalIntervalService.refreshDeviceIntervals();
           
           // Restart timer with new global intervals
-          print('🔄 DeviceProvider: Device configuration changed - restarting timer with global intervals');
+          DebugLogger.log('🔄 DeviceProvider: Device configuration changed - restarting timer with global intervals');
           _restartNotificationTimer();
           
           // Clear any previous errors when data loads successfully
           if (_error != null) {
             _error = null;
-            print('✅ DeviceProvider: Cleared previous error - data loading successfully');
+            DebugLogger.log('✅ DeviceProvider: Cleared previous error - data loading successfully');
           }
           notifyListeners();
         } catch (e) {
-          print('❌ Error in device processing: $e');
+          DebugLogger.log('❌ Error in device processing: $e');
           _error = e.toString();
           notifyListeners();
         }
       });
     }, onError: (error) {
-      print('DeviceProvider: Device stream error: $error');
+      DebugLogger.log('DeviceProvider: Device stream error: $error');
       _error = error.toString();
       notifyListeners();
     });
@@ -212,9 +213,9 @@ class DeviceProvider with ChangeNotifier {
                 ? now.difference(device.lastSeen!).inSeconds
                 : 999999;
             
-            print('⚠️ Device ${device.id} (${device.displayName}) is online but not sending telemetry');
-            print('   Last data received: $lastSeenText');
-            print('   Expected interval: ${expectedInterval}s, Time since: ${timeSinceLastData}s');
+            DebugLogger.log('⚠️ Device ${device.id} (${device.displayName}) is online but not sending telemetry');
+            DebugLogger.log('   Last data received: $lastSeenText');
+            DebugLogger.log('   Expected interval: ${expectedInterval}s, Time since: ${timeSinceLastData}s');
             
             // Local alert creation disabled - alerts are now generated by GitHub Actions only
             // Create alert for this issue
@@ -239,7 +240,7 @@ class DeviceProvider with ChangeNotifier {
         }
       }
     } catch (e) {
-      print('❌ Error checking for telemetry failures: $e');
+      DebugLogger.log('❌ Error checking for telemetry failures: $e');
     }
   }
 
@@ -257,7 +258,7 @@ class DeviceProvider with ChangeNotifier {
       
       await _rtdbSource.createAbnormalBehaviorRecord(device.id, abnormalData);
     } catch (e) {
-      print('❌ Error recording abnormal behavior: $e');
+      DebugLogger.log('❌ Error recording abnormal behavior: $e');
     }
   }
 
@@ -280,21 +281,21 @@ class DeviceProvider with ChangeNotifier {
   }
 
   void _listenToSetupRequests() {
-    print('🔗 DeviceProvider: Starting setup requests listener...');
+    DebugLogger.log('🔗 DeviceProvider: Starting setup requests listener...');
     _rtdbSource.getDeviceSetupRequestsStream().listen((requests) {
-      print('📡 DeviceProvider: Received ${requests.length} setup requests from Firebase');
+      DebugLogger.log('📡 DeviceProvider: Received ${requests.length} setup requests from Firebase');
       
       _setupRequests = requests;
       
       // Clear any previous errors when requests load successfully
       if (_error != null) {
         _error = null;
-        print('✅ DeviceProvider: Cleared previous error - setup requests loading successfully');
+        DebugLogger.log('✅ DeviceProvider: Cleared previous error - setup requests loading successfully');
       }
       notifyListeners();
-      print('✅ DeviceProvider: Setup requests updated, UI notified');
+      DebugLogger.log('✅ DeviceProvider: Setup requests updated, UI notified');
     }, onError: (error) {
-      print('❌ DeviceProvider: Setup requests stream error: $error');
+      DebugLogger.log('❌ DeviceProvider: Setup requests stream error: $error');
       _error = error.toString();
       notifyListeners();
     });
@@ -321,20 +322,20 @@ class DeviceProvider with ChangeNotifier {
   }
 
   void _listenToAlerts() {
-    print('🔗 DeviceProvider: Starting alerts listener...');
+    DebugLogger.log('🔗 DeviceProvider: Starting alerts listener...');
     _rtdbSource.getAlertsStream().listen((alerts) async {
-      print('📡 DeviceProvider: Received ${alerts.length} alerts from Firebase');
-      print('📡 DeviceProvider: Previous alerts count: ${_alerts.length}');
+      DebugLogger.log('📡 DeviceProvider: Received ${alerts.length} alerts from Firebase');
+      DebugLogger.log('📡 DeviceProvider: Previous alerts count: ${_alerts.length}');
       
       // Check if there are actually new alerts
       final hasNewAlerts = alerts.length > _alerts.length || 
           alerts.any((newAlert) => !_alerts.any((oldAlert) => oldAlert.id == newAlert.id));
       
       if (hasNewAlerts) {
-        print('🆕 DeviceProvider: New alerts detected, processing notifications...');
+        DebugLogger.log('🆕 DeviceProvider: New alerts detected, processing notifications...');
         // Debug: Print alert details
         for (AlertModel alert in alerts) {
-          print('📋 Alert: ${alert.id} - ${alert.severity} - ${alert.deviceName}: ${alert.message}');
+          DebugLogger.log('📋 Alert: ${alert.id} - ${alert.severity} - ${alert.deviceName}: ${alert.message}');
         }
         
         // Handle alert state properly
@@ -343,19 +344,19 @@ class DeviceProvider with ChangeNotifier {
         // Trigger notifications for new alerts
         _checkAndTriggerNotifications();
       } else {
-        print('📊 DeviceProvider: No new alerts, skipping notification processing');
+        DebugLogger.log('📊 DeviceProvider: No new alerts, skipping notification processing');
       }
       
       _alerts = alerts;
       // Clear any previous errors when alerts load successfully
       if (_error != null) {
         _error = null;
-        print('✅ DeviceProvider: Cleared previous error - alerts loading successfully');
+        DebugLogger.log('✅ DeviceProvider: Cleared previous error - alerts loading successfully');
       }
       notifyListeners();
-      print('✅ DeviceProvider: Alerts updated, UI notified');
+      DebugLogger.log('✅ DeviceProvider: Alerts updated, UI notified');
     }, onError: (error) {
-      print('❌ DeviceProvider: Alert stream error: $error');
+      DebugLogger.log('❌ DeviceProvider: Alert stream error: $error');
       _error = error.toString();
       notifyListeners();
     });
@@ -368,15 +369,15 @@ class DeviceProvider with ChangeNotifier {
     final lastLaunch = await alertStateService.getLastAppLaunch();
     if (lastLaunch == null) {
       await alertStateService.setLastAppLaunch(DateTime.now());
-      print('🆕 First app launch detected - NOT marking alerts as viewed yet');
+      DebugLogger.log('🆕 First app launch detected - NOT marking alerts as viewed yet');
     }
     
     if (newAlerts.isNotEmpty) {
       // Always check for new alerts that need notification
-      print('🔍 Checking alerts for notifications...');
+      DebugLogger.log('🔍 Checking alerts for notifications...');
       await _checkForNewAlertsWithState(newAlerts);
     } else {
-      print('🧹 No alerts currently active');
+      DebugLogger.log('🧹 No alerts currently active');
     }
   }
 
@@ -400,7 +401,7 @@ class DeviceProvider with ChangeNotifier {
       
       // Only notify if alert is truly new AND not viewed before
       if (!isViewed && isNewInCurrentSession) {
-        print('🚨 NEW ALERT DETECTED - SHOWING NOTIFICATION: ${newAlert.deviceName}: ${newAlert.message}');
+        DebugLogger.log('🚨 NEW ALERT DETECTED - SHOWING NOTIFICATION: ${newAlert.deviceName}: ${newAlert.message}');
         
         // Mark as notified (but NOT as viewed - that happens when user sees it)
         _notifiedAlerts.add(newAlert.id);
@@ -420,7 +421,7 @@ class DeviceProvider with ChangeNotifier {
     for (AlertModel newAlert in newAlerts) {
       bool isNew = !_alerts.any((existingAlert) => existingAlert.id == newAlert.id);
       
-      print('🔍 Alert ${newAlert.id}: isNew=$isNew, severity=${newAlert.severity}');
+      DebugLogger.log('🔍 Alert ${newAlert.id}: isNew=$isNew, severity=${newAlert.severity}');
       
       if (isNew && (newAlert.severity == 'critical' || newAlert.severity == 'warning')) {
         // Check if alert has been viewed before showing notification
@@ -428,10 +429,10 @@ class DeviceProvider with ChangeNotifier {
         final isViewed = await alertStateService.isAlertViewed(newAlert.id);
         
         if (!isViewed) {
-          print('🚨 NEW ALERT FOUND: ${newAlert.deviceName}: ${newAlert.message} (${newAlert.severity})');
+          DebugLogger.log('🚨 NEW ALERT FOUND: ${newAlert.deviceName}: ${newAlert.message} (${newAlert.severity})');
           _triggerAlertNotification(newAlert);
         } else {
-          print('✅ Alert ${newAlert.id} already viewed - skipping new alert notification');
+          DebugLogger.log('✅ Alert ${newAlert.id} already viewed - skipping new alert notification');
         }
       }
     }
@@ -448,7 +449,7 @@ class DeviceProvider with ChangeNotifier {
         final isViewed = await alertStateService.isAlertViewed(alert.id);
         
         if (!isViewed) {
-          print('🚨 SHOWING ALERT: ${alert.deviceName}: ${alert.message} (${alert.severity})');
+          DebugLogger.log('🚨 SHOWING ALERT: ${alert.deviceName}: ${alert.message} (${alert.severity})');
           
           // Mark this alert as notified
           _notifiedAlerts.add(alert.id);
@@ -460,7 +461,7 @@ class DeviceProvider with ChangeNotifier {
             alertId: alert.id,
           );
         } else {
-          print('✅ Alert ${alert.id} already viewed - skipping critical alert notification');
+          DebugLogger.log('✅ Alert ${alert.id} already viewed - skipping critical alert notification');
         }
       }
     }
@@ -471,7 +472,7 @@ class DeviceProvider with ChangeNotifier {
     final alertStateService = AlertStateService();
     
     // Print the alert
-    print('🚨 ALERT: ${alert.deviceName}: ${alert.message} (${alert.severity})');
+    DebugLogger.log('🚨 ALERT: ${alert.deviceName}: ${alert.message} (${alert.severity})');
     
     // Only notify if we haven't notified about this alert before
     if (!_notifiedAlerts.contains(alert.id)) {
@@ -479,7 +480,7 @@ class DeviceProvider with ChangeNotifier {
       final isViewed = await alertStateService.isAlertViewed(alert.id);
       
       if (!isViewed) {
-        print('📱 TRIGGERING NOTIFICATION for alert ${alert.id}');
+        DebugLogger.log('📱 TRIGGERING NOTIFICATION for alert ${alert.id}');
         
         // Mark this alert as notified
         _notifiedAlerts.add(alert.id);
@@ -491,12 +492,12 @@ class DeviceProvider with ChangeNotifier {
           alertId: alert.id,
         );
         
-        print('✅ Notification triggered successfully');
+        DebugLogger.log('✅ Notification triggered successfully');
       } else {
-        print('✅ Alert ${alert.id} already viewed - skipping trigger notification');
+        DebugLogger.log('✅ Alert ${alert.id} already viewed - skipping trigger notification');
       }
     } else {
-      print('⏭️ Alert ${alert.id} already notified, skipping');
+      DebugLogger.log('⏭️ Alert ${alert.id} already notified, skipping');
     }
   }
 
@@ -598,9 +599,28 @@ class DeviceProvider with ChangeNotifier {
 
   Future<List<LogModel>> getLogs() async {
     try {
+      print('🔄 DeviceProvider: Fetching logs from Firebase...');
       final logsData = await _rtdbSource.getLogs();
-      return logsData.map((data) => LogModel.fromMap(data)).toList();
-    } catch (e) {
+      print('✅ DeviceProvider: Received ${logsData.length} log entries from Firebase');
+      
+      final logs = logsData.map((data) {
+        try {
+          return LogModel.fromMap(data);
+        } catch (e) {
+          print('⚠️ DeviceProvider: Error parsing log entry: $e, data: $data');
+          return null;
+        }
+      }).where((log) => log != null).cast<LogModel>().toList();
+      
+      print('✅ DeviceProvider: Converted ${logs.length} logs to LogModel');
+      if (logs.isNotEmpty) {
+        print('📋 DeviceProvider: First log: ${logs.first.id} - ${logs.first.message}');
+      }
+      
+      return logs;
+    } catch (e, stackTrace) {
+      print('❌ DeviceProvider: Failed to get logs: $e');
+      print('❌ DeviceProvider: Stack trace: $stackTrace');
       _error = e.toString();
       notifyListeners();
       return [];
@@ -732,15 +752,15 @@ class DeviceProvider with ChangeNotifier {
   // Force refresh alerts from Firebase
   Future<void> refreshAlerts() async {
     try {
-      print('🔄 DeviceProvider: Force refreshing alerts...');
+      DebugLogger.log('🔄 DeviceProvider: Force refreshing alerts...');
       final alerts = await _rtdbSource.getAlerts();
-      print('🔄 DeviceProvider: Refreshed ${alerts.length} alerts');
+      DebugLogger.log('🔄 DeviceProvider: Refreshed ${alerts.length} alerts');
       
       _alerts = alerts;
       notifyListeners();
-      print('✅ DeviceProvider: Alerts refreshed and UI updated');
+      DebugLogger.log('✅ DeviceProvider: Alerts refreshed and UI updated');
     } catch (e) {
-      print('❌ DeviceProvider: Failed to refresh alerts: $e');
+      DebugLogger.log('❌ DeviceProvider: Failed to refresh alerts: $e');
       _error = e.toString();
       notifyListeners();
     }
@@ -749,7 +769,7 @@ class DeviceProvider with ChangeNotifier {
   /// Update a specific field of a device
   Future<void> updateDeviceField(String deviceId, String field, dynamic value) async {
     try {
-      print('🔄 DeviceProvider: Updating device $deviceId field $field to $value');
+      DebugLogger.log('🔄 DeviceProvider: Updating device $deviceId field $field to $value');
       
       // Update in Firebase
       await _rtdbSource.updateDeviceField(deviceId, field, value);
@@ -773,9 +793,9 @@ class DeviceProvider with ChangeNotifier {
         notifyListeners();
       }
       
-      print('✅ DeviceProvider: Device field updated successfully');
+      DebugLogger.log('✅ DeviceProvider: Device field updated successfully');
     } catch (e) {
-      print('❌ DeviceProvider: Failed to update device field: $e');
+      DebugLogger.log('❌ DeviceProvider: Failed to update device field: $e');
       _error = e.toString();
       notifyListeners();
       rethrow;
@@ -785,7 +805,7 @@ class DeviceProvider with ChangeNotifier {
   /// Update multiple fields of a device
   Future<void> updateDevice(String deviceId, Map<String, dynamic> updateData) async {
     try {
-      print('🔄 DeviceProvider: Updating device $deviceId with data: $updateData');
+      DebugLogger.log('🔄 DeviceProvider: Updating device $deviceId with data: $updateData');
       
       // Update in Firebase
       await _rtdbSource.updateDevice(deviceId, updateData);
@@ -818,9 +838,9 @@ class DeviceProvider with ChangeNotifier {
         notifyListeners();
       }
       
-      print('✅ DeviceProvider: Device updated successfully');
+      DebugLogger.log('✅ DeviceProvider: Device updated successfully');
     } catch (e) {
-      print('❌ DeviceProvider: Failed to update device: $e');
+      DebugLogger.log('❌ DeviceProvider: Failed to update device: $e');
       _error = e.toString();
       notifyListeners();
       rethrow;
@@ -830,7 +850,7 @@ class DeviceProvider with ChangeNotifier {
   /// Delete a device
   Future<void> deleteDevice(String deviceId) async {
     try {
-      print('🔄 DeviceProvider: Deleting device $deviceId');
+      DebugLogger.log('🔄 DeviceProvider: Deleting device $deviceId');
       
       // Delete from Firebase
       await _rtdbSource.deleteDevice(deviceId);
@@ -839,9 +859,9 @@ class DeviceProvider with ChangeNotifier {
       _devices.removeWhere((device) => device.id == deviceId);
       notifyListeners();
       
-      print('✅ DeviceProvider: Device deleted successfully');
+      DebugLogger.log('✅ DeviceProvider: Device deleted successfully');
     } catch (e) {
-      print('❌ DeviceProvider: Failed to delete device: $e');
+      DebugLogger.log('❌ DeviceProvider: Failed to delete device: $e');
       _error = e.toString();
       notifyListeners();
       rethrow;

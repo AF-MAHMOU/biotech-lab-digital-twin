@@ -94,9 +94,28 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
     _enableAlerts = widget.device.enableAlerts ?? true;
     _enableTimeseries = widget.device.enableTimeseries ?? true;
     _enableLiveData = widget.device.enableLiveData ?? true;
-    _dataIntervalSeconds = widget.device.dataIntervalSeconds ?? 30;
-    _heartbeatIntervalMinutes = widget.device.heartbeatIntervalMinutes ?? 5;
-    _alertThresholdMinutes = widget.device.alertThresholdMinutes ?? 60;
+    // Clamp values to valid ranges to prevent slider assertion errors
+    final originalDataInterval = widget.device.dataIntervalSeconds ?? 30;
+    final originalHeartbeat = widget.device.heartbeatIntervalMinutes ?? 5;
+    final originalAlert = widget.device.alertThresholdMinutes ?? 60;
+    
+    _dataIntervalSeconds = originalDataInterval.clamp(10, 300);
+    _heartbeatIntervalMinutes = originalHeartbeat.clamp(1, 60);
+    _alertThresholdMinutes = originalAlert.clamp(5, 180);
+    
+    // If values were clamped, update them in Firebase to prevent future errors
+    if (originalDataInterval != _dataIntervalSeconds || 
+        originalHeartbeat != _heartbeatIntervalMinutes || 
+        originalAlert != _alertThresholdMinutes) {
+      print('⚠️ DeviceConfig: Invalid values detected and clamped. Original: data=${originalDataInterval}s, heartbeat=${originalHeartbeat}m, alert=${originalAlert}m');
+      print('   Corrected to: data=${_dataIntervalSeconds}s, heartbeat=${_heartbeatIntervalMinutes}m, alert=${_alertThresholdMinutes}m');
+      // Update in background without blocking UI
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _saveCorrectedValues();
+        }
+      });
+    }
     
     _imageUrl = widget.device.imageUrl;
     
@@ -129,6 +148,21 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
       
     } catch (e) {
       print('❌ DeviceConfig: Error creating default config: $e');
+    }
+  }
+
+  /// Save corrected values to Firebase if they were invalid
+  Future<void> _saveCorrectedValues() async {
+    try {
+      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+      await deviceProvider.updateDevice(widget.device.id!, {
+        'dataIntervalSeconds': _dataIntervalSeconds,
+        'heartbeatIntervalMinutes': _heartbeatIntervalMinutes,
+        'alertThresholdMinutes': _alertThresholdMinutes,
+      });
+      print('✅ DeviceConfig: Corrected invalid values saved to Firebase');
+    } catch (e) {
+      print('⚠️ DeviceConfig: Failed to save corrected values: $e');
     }
   }
 
@@ -534,11 +568,16 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
           title: 'Data Collection Interval',
           subtitle: 'How often to collect data (seconds)',
           icon: Icons.timer_rounded,
-          value: _dataIntervalSeconds.toDouble(),
+          value: _dataIntervalSeconds.toDouble().clamp(10.0, 300.0),
           min: 10,
           max: 300,
           divisions: 29,
-          onChanged: (value) => setState(() => _dataIntervalSeconds = value.round()),
+          onChanged: (value) {
+            final clampedValue = value.clamp(10.0, 300.0).round();
+            if (_dataIntervalSeconds != clampedValue) {
+              setState(() => _dataIntervalSeconds = clampedValue);
+            }
+          },
           formatter: (value) => '${value.round()}s',
         ),
         const SizedBox(height: 16),
@@ -546,11 +585,16 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
           title: 'Heartbeat Interval',
           subtitle: 'How often to send heartbeat (minutes)',
           icon: Icons.favorite_rounded,
-          value: _heartbeatIntervalMinutes.toDouble(),
+          value: _heartbeatIntervalMinutes.toDouble().clamp(1.0, 60.0),
           min: 1,
           max: 60,
           divisions: 59,
-          onChanged: (value) => setState(() => _heartbeatIntervalMinutes = value.round()),
+          onChanged: (value) {
+            final clampedValue = value.clamp(1.0, 60.0).round();
+            if (_heartbeatIntervalMinutes != clampedValue) {
+              setState(() => _heartbeatIntervalMinutes = clampedValue);
+            }
+          },
           formatter: (value) => '${value.round()}m',
         ),
         const SizedBox(height: 16),
@@ -558,11 +602,16 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
           title: 'Alert Threshold',
           subtitle: 'Minutes before sending alerts',
           icon: Icons.warning_rounded,
-          value: _alertThresholdMinutes.toDouble(),
+          value: _alertThresholdMinutes.toDouble().clamp(5.0, 180.0),
           min: 5,
           max: 180,
           divisions: 35,
-          onChanged: (value) => setState(() => _alertThresholdMinutes = value.round()),
+          onChanged: (value) {
+            final clampedValue = value.clamp(5.0, 180.0).round();
+            if (_alertThresholdMinutes != clampedValue) {
+              setState(() => _alertThresholdMinutes = clampedValue);
+            }
+          },
           formatter: (value) => '${value.round()}m',
         ),
       ],
@@ -754,6 +803,9 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
     required Function(double) onChanged,
     required String Function(double) formatter,
   }) {
+    // Clamp value to be within min/max bounds to prevent assertion errors
+    final clampedValue = value.clamp(min, max);
+    
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -784,7 +836,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
               ),
             ),
             Text(
-              formatter(value),
+              formatter(clampedValue),
               style: TextStyle(
                 color: AppColors.primary,
                 fontSize: 14,
@@ -795,7 +847,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
         ),
         const SizedBox(height: 8),
         Slider(
-          value: value,
+          value: clampedValue,
           min: min,
           max: max,
           divisions: divisions,

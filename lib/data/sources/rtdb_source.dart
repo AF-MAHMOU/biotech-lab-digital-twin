@@ -1,6 +1,7 @@
 import 'package:firebase_database/firebase_database.dart';
 import '../models/device_model.dart';
 import '../models/alert_model.dart';
+import '../../services/device_auth_service.dart';
 
 class RTDBSource {
   final DatabaseReference _database = FirebaseDatabase.instance.ref();
@@ -242,19 +243,42 @@ class RTDBSource {
 
   Future<List<Map<String, dynamic>>> getLogs() async {
     try {
+      print('📋 RTDBSource: Fetching logs from /logs path...');
       final snapshot = await _database.child('logs').get();
       
       if (snapshot.exists) {
-        final data = Map<String, dynamic>.from(snapshot.value as Map);
-        return data.entries.map<Map<String, dynamic>>((entry) {
-          return {
-            'id': entry.key,
-            ...Map<String, dynamic>.from(entry.value),
-          };
-        }).toList();
+        final rawData = snapshot.value;
+        print('📋 RTDBSource: Logs snapshot exists, type: ${rawData.runtimeType}');
+        
+        if (rawData is Map) {
+          final data = Map<String, dynamic>.from(rawData);
+          print('📋 RTDBSource: Found ${data.length} log entries in /logs');
+          
+          final logs = data.entries.map<Map<String, dynamic>>((entry) {
+            final logData = Map<String, dynamic>.from(entry.value);
+            return {
+              'id': entry.key,
+              ...logData,
+            };
+          }).toList();
+          
+          print('📋 RTDBSource: Returning ${logs.length} logs');
+          if (logs.isNotEmpty) {
+            print('📋 RTDBSource: First log example: ${logs.first['id']} - ${logs.first['message']}');
+          }
+          
+          return logs;
+        } else {
+          print('⚠️ RTDBSource: Logs data is not a Map, type: ${rawData.runtimeType}');
+          return [];
+        }
+      } else {
+        print('⚠️ RTDBSource: /logs path does not exist in Firebase');
+        return [];
       }
-      return [];
-    } catch (e) {
+    } catch (e, stackTrace) {
+      print('❌ RTDBSource: Error fetching logs: $e');
+      print('❌ RTDBSource: Stack trace: $stackTrace');
       throw Exception('Failed to get logs: $e');
     }
   }
@@ -421,49 +445,91 @@ class RTDBSource {
           
           if (snapshot.exists) {
             final dayData = Map<String, dynamic>.from(snapshot.value as Map);
+            print('📊 RTDBSource: Found data for date $dateKey, ${dayData.length} time entries');
             
             dayData.forEach((timeKey, timeEntries) {
               if (timeEntries is Map) {
                 final timeData = Map<String, dynamic>.from(timeEntries);
                 
-                // timeData contains multiple entries (from push())
-                timeData.forEach((entryId, entryData) {
-                  if (entryData is Map) {
-                    final entry = Map<String, dynamic>.from(entryData);
-                    final timestamp = entry['timestamp'] as int?;
+                // Check if timeData has a 'timestamp' field directly (data is at timeKey level)
+                // OR if it contains nested entries (from push() - multiple entries per timeKey)
+                final hasDirectTimestamp = timeData.containsKey('timestamp') && 
+                                          timeData['timestamp'] is num;
+                
+                if (hasDirectTimestamp) {
+                  // Data is directly at the timeKey level: /timeseries/{deviceId}/{date}/{time}/
+                  final entry = timeData;
+                  final timestamp = entry['timestamp'] as int?;
+                  print('📊 RTDBSource: Found direct entry at $dateKey/$timeKey with timestamp $timestamp');
+                  
+                  if (timestamp != null) {
+                    // Check if timestamp is in seconds or milliseconds by looking at its magnitude
+                    int msTimestamp;
+                    bool isInSeconds = timestamp < 1000000000000; // Less than 1 trillion = seconds
                     
-                    if (timestamp != null) {
-                      // Check if timestamp is in seconds or milliseconds by looking at its magnitude
-                      int msTimestamp;
-                      bool isInSeconds = timestamp < 1000000000000; // Less than 1 trillion = seconds
-                      
-                      if (isInSeconds) {
-                        // In seconds, convert to milliseconds
-                        msTimestamp = timestamp * 1000;
-                      } else {
-                        // Already in milliseconds
-                        msTimestamp = timestamp;
-                      }
-                      
-                      
-                      final entryDate = DateTime.fromMillisecondsSinceEpoch(msTimestamp);
-                      
-                      // Check if entry is within the date range
-                      if (entryDate.isAfter(startDate.subtract(const Duration(minutes: 1))) && 
-                          entryDate.isBefore(endDate.add(const Duration(minutes: 1)))) {
-                        data.add({
-                          'id': entryId,
-                          'deviceId': deviceId,
-                          'timestamp': msTimestamp, // Already converted to milliseconds
-                          'dateKey': dateKey,
-                          'timeKey': timeKey,
-                          ...entry,
-                          'timestamp': msTimestamp, // Override the original timestamp with converted version
-                        });
-                      }
+                    if (isInSeconds) {
+                      // In seconds, convert to milliseconds
+                      msTimestamp = timestamp * 1000;
+                    } else {
+                      // Already in milliseconds
+                      msTimestamp = timestamp;
+                    }
+                    
+                    final entryDate = DateTime.fromMillisecondsSinceEpoch(msTimestamp);
+                    
+                    // Check if entry is within the date range
+                    if (entryDate.isAfter(startDate.subtract(const Duration(minutes: 1))) && 
+                        entryDate.isBefore(endDate.add(const Duration(minutes: 1)))) {
+                      data.add({
+                        'id': '${dateKey}_$timeKey',
+                        'deviceId': deviceId,
+                        'timestamp': msTimestamp,
+                        'dateKey': dateKey,
+                        'timeKey': timeKey,
+                        ...entry,
+                        'timestamp': msTimestamp, // Override with converted version
+                      });
                     }
                   }
-                });
+                } else {
+                  // timeData contains multiple entries (from push() - nested structure)
+                  timeData.forEach((entryId, entryData) {
+                    if (entryData is Map) {
+                      final entry = Map<String, dynamic>.from(entryData);
+                      final timestamp = entry['timestamp'] as int?;
+                      
+                      if (timestamp != null) {
+                        // Check if timestamp is in seconds or milliseconds by looking at its magnitude
+                        int msTimestamp;
+                        bool isInSeconds = timestamp < 1000000000000; // Less than 1 trillion = seconds
+                        
+                        if (isInSeconds) {
+                          // In seconds, convert to milliseconds
+                          msTimestamp = timestamp * 1000;
+                        } else {
+                          // Already in milliseconds
+                          msTimestamp = timestamp;
+                        }
+                        
+                        final entryDate = DateTime.fromMillisecondsSinceEpoch(msTimestamp);
+                        
+                        // Check if entry is within the date range
+                        if (entryDate.isAfter(startDate.subtract(const Duration(minutes: 1))) && 
+                            entryDate.isBefore(endDate.add(const Duration(minutes: 1)))) {
+                          data.add({
+                            'id': entryId,
+                            'deviceId': deviceId,
+                            'timestamp': msTimestamp, // Already converted to milliseconds
+                            'dateKey': dateKey,
+                            'timeKey': timeKey,
+                            ...entry,
+                            'timestamp': msTimestamp, // Override the original timestamp with converted version
+                          });
+                        }
+                      }
+                    }
+                  });
+                }
               }
             });
           }
@@ -476,10 +542,40 @@ class RTDBSource {
       // Sort by timestamp (newest first) - ensure all timestamps are in milliseconds
       data.sort((a, b) => (b['timestamp'] as int).compareTo(a['timestamp'] as int));
       
+      print('📊 RTDBSource: Returning ${data.length} timeseries entries for device $deviceId (range: $startDate to $endDate)');
+      
       return data;
     } catch (e) {
       print('❌ Error in getTimeseriesData: $e');
       throw Exception('Failed to get timeseries data: $e');;
+    }
+  }
+
+  /// Get the latest timeseries entry for a device (most recent data point)
+  /// This is useful for displaying "live" data when liveData is not available
+  Future<Map<String, dynamic>?> getLatestTimeseriesEntry(String deviceId) async {
+    try {
+      // Get data from the last 1 hour to find the most recent entry
+      final now = DateTime.now();
+      final oneHourAgo = now.subtract(const Duration(hours: 1));
+      
+      final data = await getTimeseriesData(deviceId, oneHourAgo, now);
+      
+      if (data.isEmpty) {
+        // Try last 24 hours if no recent data
+        final yesterday = now.subtract(const Duration(hours: 24));
+        final extendedData = await getTimeseriesData(deviceId, yesterday, now);
+        if (extendedData.isNotEmpty) {
+          return extendedData.first; // Most recent (already sorted)
+        }
+        return null;
+      }
+      
+      // Data is already sorted by timestamp (newest first)
+      return data.first;
+    } catch (e) {
+      print('❌ Error in getLatestTimeseriesEntry: $e');
+      return null;
     }
   }
 
@@ -695,6 +791,18 @@ class RTDBSource {
       if (deleteTimeseries) {
         await _database.child('timeseries').child(deviceId).remove();
         print('⚠️ RTDBSource: Timeseries data deleted (cannot be restored)');
+      }
+      
+      // CRITICAL: Delete the device's Firebase Authentication user
+      // This prevents stale auth entries when device is re-added with different password
+      try {
+        final deviceAuthService = DeviceAuthService();
+        await deviceAuthService.deleteDeviceAuthUser(deviceId);
+        print('✅ RTDBSource: Device auth user deletion attempted');
+      } catch (e) {
+        // Log but don't fail device deletion if auth deletion fails
+        print('⚠️ RTDBSource: Failed to delete device auth user (non-critical): $e');
+        print('⚠️ RTDBSource: Please manually delete user ${deviceId}@lab.local from Firebase Console');
       }
       
       print('✅ RTDBSource: Device soft-deleted successfully (backed up)');

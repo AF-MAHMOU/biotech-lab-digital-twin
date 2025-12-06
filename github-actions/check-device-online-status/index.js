@@ -1,0 +1,215 @@
+/**
+ * GitHub Actions script to check and update device online/offline status
+ * 
+ * This script runs every 5 minutes via GitHub Actions and checks if devices
+ * are actually sending data. If a device hasn't sent data for a certain period,
+ * it marks the device as offline.
+ * 
+ * This is an alternative to the Cloud Function approach - runs via GitHub Actions
+ * instead of Firebase Cloud Functions.
+ */
+
+const admin = require('firebase-admin');
+
+// Initialize Firebase Admin SDK from service account
+const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+const databaseURL = process.env.FIREBASE_DATABASE_URL;
+
+admin.initializeApp({
+  credential: admin.credential.cert(serviceAccount),
+  databaseURL: databaseURL
+});
+
+const db = admin.database();
+
+/**
+ * Main function to check device online status
+ */
+async function checkDeviceOnlineStatus() {
+  console.log('🔄 Starting device online status check...');
+  
+  try {
+    // Get all devices
+    const devicesSnapshot = await db.ref('devices').once('value');
+    
+    if (!devicesSnapshot.exists()) {
+      console.log('⚠️ No devices found in database');
+      return;
+    }
+    
+    const devices = devicesSnapshot.val();
+    const deviceIds = Object.keys(devices);
+    console.log(`📊 Found ${deviceIds.length} devices to check`);
+    
+    const now = Date.now();
+    let offlineCount = 0;
+    let onlineCount = 0;
+    const updates = {};
+    
+    // Check each device
+    for (const deviceId of deviceIds) {
+      try {
+        const device = devices[deviceId];
+        const profile = device.profile || {};
+        const liveData = device.liveData || {};
+        const config = device.config || {};
+        
+        // Get device configuration
+        const dataIntervalSeconds = config.dataIntervalSeconds || profile.dataIntervalSeconds || 30;
+        const heartbeatIntervalMinutes = config.heartbeatIntervalMinutes || profile.heartbeatIntervalMinutes || 5;
+        
+        // Calculate threshold: 3x the data interval, or 5 minutes, whichever is longer
+        // This accounts for network delays and occasional missed transmissions
+        const thresholdMs = Math.max(dataIntervalSeconds * 3 * 1000, heartbeatIntervalMinutes * 60 * 1000);
+        
+        // Check liveData timestamp
+        const liveDataTimestamp = liveData.timestamp || 0;
+        const timeSinceLiveData = now - liveDataTimestamp;
+        
+        // Check timeseries for recent data (last hour)
+        const timeseriesTimestamp = await getLatestTimeseriesTimestamp(deviceId);
+        const timeSinceTimeseries = timeseriesTimestamp ? now - timeseriesTimestamp : Infinity;
+        
+        // Use the most recent timestamp (either liveData or timeseries)
+        const mostRecentTimestamp = Math.max(liveDataTimestamp, timeseriesTimestamp || 0);
+        const timeSinceLastData = now - mostRecentTimestamp;
+        
+        const currentStatus = liveData.status || 'offline';
+        const isCurrentlyOnline = currentStatus === 'online';
+        
+        // Determine if device should be offline
+        const shouldBeOffline = timeSinceLastData > thresholdMs;
+        
+        if (shouldBeOffline && isCurrentlyOnline) {
+          // Device was online but hasn't sent data - mark as offline
+          console.log(`⚠️ Device ${deviceId} (${profile.name || 'Unknown'}) marked OFFLINE - No data for ${Math.round(timeSinceLastData / 1000)}s (threshold: ${Math.round(thresholdMs / 1000)}s)`);
+          
+          // Update liveData status to offline
+          updates[`devices/${deviceId}/liveData/status`] = 'offline';
+          updates[`devices/${deviceId}/liveData/timestamp`] = now;
+          
+          // Update profile isOnline flag
+          updates[`devices/${deviceId}/profile/isOnline`] = false;
+          
+          offlineCount++;
+        } else if (!shouldBeOffline && !isCurrentlyOnline && mostRecentTimestamp > 0) {
+          // Device was offline but is now sending data - mark as online
+          console.log(`✅ Device ${deviceId} (${profile.name || 'Unknown'}) marked ONLINE - Data received ${Math.round(timeSinceLastData / 1000)}s ago`);
+          
+          // Update liveData status to online (if liveData exists)
+          if (liveDataTimestamp > 0) {
+            updates[`devices/${deviceId}/liveData/status`] = 'online';
+          }
+          
+          // Update profile isOnline flag
+          updates[`devices/${deviceId}/profile/isOnline`] = true;
+          
+          onlineCount++;
+        } else {
+          // Status is correct, no update needed
+          if (isCurrentlyOnline) {
+            onlineCount++;
+          } else {
+            offlineCount++;
+          }
+        }
+      } catch (error) {
+        console.error(`❌ Error checking device ${deviceId}:`, error);
+      }
+    }
+    
+    // Apply all updates at once
+    if (Object.keys(updates).length > 0) {
+      console.log(`📝 Updating ${Object.keys(updates).length} device status changes...`);
+      await db.ref().update(updates);
+      console.log(`✅ Updated device statuses: ${onlineCount} online, ${offlineCount} offline`);
+    } else {
+      console.log(`✅ No status changes needed: ${onlineCount} online, ${offlineCount} offline`);
+    }
+    
+    process.exit(0);
+  } catch (error) {
+    console.error('❌ Error in checkDeviceOnlineStatus:', error);
+    process.exit(1);
+  }
+}
+
+/**
+ * Get the most recent timeseries timestamp for a device
+ * Checks the last hour of timeseries data
+ */
+async function getLatestTimeseriesTimestamp(deviceId) {
+  try {
+    const now = new Date();
+    const timeseriesRef = db.ref(`timeseries/${deviceId}`);
+    
+    // Check today's date
+    const today = now.toISOString().slice(0, 10).replace(/-/g, '');
+    const todayRef = timeseriesRef.child(today);
+    
+    // Get all minute keys for today
+    const todaySnapshot = await todayRef.once('value');
+    
+    if (!todaySnapshot.exists()) {
+      // Check yesterday as fallback
+      const yesterday = new Date(now);
+      yesterday.setDate(yesterday.getDate() - 1);
+      const yesterdayStr = yesterday.toISOString().slice(0, 10).replace(/-/g, '');
+      const yesterdayRef = timeseriesRef.child(yesterdayStr);
+      const yesterdaySnapshot = await yesterdayRef.once('value');
+      
+      if (!yesterdaySnapshot.exists()) {
+        return null;
+      }
+      
+      return getLatestTimestampFromDate(yesterdaySnapshot.val());
+    }
+    
+    return getLatestTimestampFromDate(todaySnapshot.val());
+  } catch (error) {
+    console.error(`Error getting timeseries timestamp for ${deviceId}:`, error);
+    return null;
+  }
+}
+
+/**
+ * Extract the latest timestamp from a date's timeseries data
+ */
+function getLatestTimestampFromDate(dateData) {
+  if (!dateData) return null;
+  
+  let latestTimestamp = 0;
+  
+  // Iterate through all minute keys (HHMM format)
+  for (const minuteKey in dateData) {
+    const minuteData = dateData[minuteKey];
+    
+    // Handle both formats:
+    // 1. Direct object: {timestamp: ..., ...}
+    // 2. Push-generated keys: {entryId: {timestamp: ..., ...}}
+    if (minuteData.timestamp) {
+      // Direct format
+      const ts = minuteData.timestamp;
+      if (ts > latestTimestamp) {
+        latestTimestamp = ts;
+      }
+    } else if (typeof minuteData === 'object') {
+      // Push-generated keys format
+      for (const entryKey in minuteData) {
+        const entry = minuteData[entryKey];
+        if (entry && entry.timestamp) {
+          const ts = entry.timestamp;
+          if (ts > latestTimestamp) {
+            latestTimestamp = ts;
+          }
+        }
+      }
+    }
+  }
+  
+  return latestTimestamp > 0 ? latestTimestamp : null;
+}
+
+// Run the check
+checkDeviceOnlineStatus();
+
