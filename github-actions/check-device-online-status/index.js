@@ -12,13 +12,52 @@
 const admin = require('firebase-admin');
 
 // Initialize Firebase Admin SDK from service account
-const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-const databaseURL = process.env.FIREBASE_DATABASE_URL;
+try {
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT environment variable is not set');
+  }
 
-admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount),
-  databaseURL: databaseURL
-});
+  const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+  
+  // Get database URL from environment or use default
+  let databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+  
+  // Clean up the URL - remove quotes, whitespace, trailing slashes, and newlines
+  databaseURL = databaseURL
+    .trim()
+    .replace(/^["']|["']$/g, '') // Remove surrounding quotes
+    .replace(/\/+$/, '') // Remove trailing slashes
+    .replace(/\s+/g, '') // Remove all whitespace/newlines
+    .replace(/[\n\r]/g, ''); // Remove newlines
+  
+  // Validate URL format
+  if (!databaseURL.startsWith('https://')) {
+    throw new Error(`Invalid database URL: must start with https://. Got: ${databaseURL}`);
+  }
+  
+  if (!databaseURL.includes('.firebasedatabase.app')) {
+    throw new Error(`Invalid database URL: must contain .firebasedatabase.app. Got: ${databaseURL}`);
+  }
+  
+  console.log(`📡 Using database URL: ${databaseURL}`);
+
+  if (!admin.apps.length) {
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      databaseURL: databaseURL,
+    });
+    console.log('✅ Firebase Admin initialized with service account: DEVICE_STATUS_BOT');
+  }
+} catch (error) {
+  console.error('❌ Failed to initialize Firebase Admin:', error.message);
+  if (error.message.includes('JSON')) {
+    console.error('   Make sure FIREBASE_SERVICE_ACCOUNT is valid JSON');
+  }
+  if (error.message.includes('not set')) {
+    console.error('   Make sure DEVICE_STATUS_BOT secret is configured in GitHub');
+  }
+  process.exit(1);
+}
 
 const db = admin.database();
 

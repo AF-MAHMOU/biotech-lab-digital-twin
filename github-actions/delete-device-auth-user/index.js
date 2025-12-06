@@ -14,13 +14,52 @@
 const admin = require('firebase-admin');
 
 // Initialize Firebase Admin SDK from service account
-const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-const databaseURL = process.env.FIREBASE_DATABASE_URL;
+try {
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT environment variable is not set');
+  }
 
-admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount),
-  databaseURL: databaseURL
-});
+  const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+  
+  // Get database URL from environment or use default
+  let databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+  
+  // Clean up the URL - remove quotes, whitespace, trailing slashes, and newlines
+  databaseURL = databaseURL
+    .trim()
+    .replace(/^["']|["']$/g, '') // Remove surrounding quotes
+    .replace(/\/+$/, '') // Remove trailing slashes
+    .replace(/\s+/g, '') // Remove all whitespace/newlines
+    .replace(/[\n\r]/g, ''); // Remove newlines
+  
+  // Validate URL format
+  if (!databaseURL.startsWith('https://')) {
+    throw new Error(`Invalid database URL: must start with https://. Got: ${databaseURL}`);
+  }
+  
+  if (!databaseURL.includes('.firebasedatabase.app')) {
+    throw new Error(`Invalid database URL: must contain .firebasedatabase.app. Got: ${databaseURL}`);
+  }
+  
+  console.log(`📡 Using database URL: ${databaseURL}`);
+
+  if (!admin.apps.length) {
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      databaseURL: databaseURL,
+    });
+    console.log('✅ Firebase Admin initialized with service account: DEVICE_AUTH_BOT');
+  }
+} catch (error) {
+  console.error('❌ Failed to initialize Firebase Admin:', error.message);
+  if (error.message.includes('JSON')) {
+    console.error('   Make sure FIREBASE_SERVICE_ACCOUNT is valid JSON');
+  }
+  if (error.message.includes('not set')) {
+    console.error('   Make sure DEVICE_AUTH_BOT secret is configured in GitHub');
+  }
+  process.exit(1);
+}
 
 const db = admin.database();
 
@@ -41,40 +80,80 @@ async function processDeletions() {
 
 /**
  * Process pending auth user deletions from the queue
+ * Also checks for deleted devices (in device_backup) that still have auth users
  */
 async function processPendingDeletions() {
-  console.log('🔄 Checking for pending auth user deletions...');
+  console.log('🔄 Checking for pending auth user deletions and deleted devices...');
   
   try {
-    const pendingRef = db.ref('admin_notifications/pending_auth_deletions');
-    const snapshot = await pendingRef.once('value');
+    const deviceIdsToDelete = new Set();
     
-    if (!snapshot.exists()) {
-      console.log('✅ No pending deletions found');
+    // 1. Check pending deletions queue
+    const pendingRef = db.ref('admin_notifications/pending_auth_deletions');
+    const pendingSnapshot = await pendingRef.once('value');
+    
+    if (pendingSnapshot.exists()) {
+      const pending = pendingSnapshot.val();
+      const pendingIds = Object.keys(pending);
+      console.log(`📋 Found ${pendingIds.length} pending deletions in queue`);
+      pendingIds.forEach(id => deviceIdsToDelete.add(id));
+    } else {
+      console.log('📋 No pending deletions in queue');
+    }
+    
+    // 2. Check for deleted devices (in device_backup) that still have auth users
+    console.log('🔄 Checking for deleted devices that still have auth users...');
+    const backupRef = db.ref('device_backup');
+    const backupSnapshot = await backupRef.once('value');
+    
+    if (backupSnapshot.exists()) {
+      const backups = backupSnapshot.val();
+      const backupDeviceIds = Object.keys(backups);
+      console.log(`📋 Found ${backupDeviceIds.length} deleted devices in backup`);
+      
+      // Check which ones still have auth users
+      for (const deviceId of backupDeviceIds) {
+        const deviceEmail = `${deviceId}@lab.local`;
+        try {
+          // Try to get the auth user - if it exists, add to deletion list
+          await admin.auth().getUserByEmail(deviceEmail);
+          console.log(`⚠️ Found deleted device ${deviceId} that still has auth user`);
+          deviceIdsToDelete.add(deviceId);
+        } catch (error) {
+          if (error.code !== 'auth/user-not-found') {
+            console.error(`❌ Error checking auth user for ${deviceId}:`, error);
+          }
+          // If user not found, it's already deleted - skip
+        }
+      }
+    } else {
+      console.log('📋 No deleted devices in backup');
+    }
+    
+    if (deviceIdsToDelete.size === 0) {
+      console.log('✅ No auth users to delete');
       process.exit(0);
     }
     
-    const pending = snapshot.val();
-    const deviceIds = Object.keys(pending);
-    console.log(`📋 Found ${deviceIds.length} pending deletions`);
+    console.log(`📋 Processing ${deviceIdsToDelete.size} auth user deletions...`);
     
     let successCount = 0;
     let failCount = 0;
     const updates = {};
     
-    for (const deviceId of deviceIds) {
+    for (const deviceId of deviceIdsToDelete) {
       try {
-        const pendingData = pending[deviceId];
-        const deviceEmail = pendingData.email || `${deviceId}@lab.local`;
-        
+        const deviceEmail = `${deviceId}@lab.local`;
         console.log(`🔄 Processing: ${deviceEmail}`);
         
         const deleted = await deleteDeviceAuthUser(deviceEmail, false);
         
         if (deleted) {
-          // Mark as completed
-          updates[`admin_notifications/pending_auth_deletions/${deviceId}/status`] = 'completed';
-          updates[`admin_notifications/pending_auth_deletions/${deviceId}/completedAt`] = new Date().toISOString();
+          // Mark as completed in pending queue (if it exists there)
+          if (pendingSnapshot.exists() && pendingSnapshot.val()[deviceId]) {
+            updates[`admin_notifications/pending_auth_deletions/${deviceId}/status`] = 'completed';
+            updates[`admin_notifications/pending_auth_deletions/${deviceId}/completedAt`] = new Date().toISOString();
+          }
           successCount++;
         } else {
           failCount++;
@@ -90,10 +169,10 @@ async function processPendingDeletions() {
       await db.ref().update(updates);
     }
     
-    console.log(`✅ Processed ${deviceIds.length} pending deletions: ${successCount} successful, ${failCount} failed`);
+    console.log(`✅ Processed ${deviceIdsToDelete.size} auth user deletions: ${successCount} successful, ${failCount} failed`);
     process.exit(0);
   } catch (error) {
-    console.error('❌ Error processing pending deletions:', error);
+    console.error('❌ Error processing deletions:', error);
     process.exit(1);
   }
 }
