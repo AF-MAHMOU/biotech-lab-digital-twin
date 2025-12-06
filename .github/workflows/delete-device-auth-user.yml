@@ -1,11 +1,14 @@
-name: Delete Device Auth User (Test)
+name: Delete Device Auth User
 
 on:
-  workflow_dispatch: # Manual trigger only (this is a callable function, not scheduled)
+  schedule:
+    # Run every 4 hours to clean up pending auth user deletions
+    - cron: '0 */4 * * *'
+  workflow_dispatch: # Also allow manual triggering
     inputs:
       device_email:
-        description: 'Device email to delete (e.g., 20220000007549@lab.local)'
-        required: true
+        description: 'Device email to delete (e.g., 20220000007549@lab.local) - Leave empty to process pending queue'
+        required: false
         type: string
 
 jobs:
