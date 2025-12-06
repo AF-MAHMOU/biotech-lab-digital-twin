@@ -30,6 +30,6 @@ jobs:
         FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
         GMAIL_USER: ${{ secrets.GMAIL_USER }}
         GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-        REPORT_RECIPIENTS: ${{ secrets.REPORT_RECIPIENTS }}
+        REPORT_RECIPIENTS: ${{ secrets.REPORT_RECIPIENTS || '' }}
       run: node index.js
 

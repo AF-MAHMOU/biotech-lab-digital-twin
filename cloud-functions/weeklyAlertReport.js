@@ -27,10 +27,9 @@ const db = admin.database();
 // Gmail configuration (store in environment variables or Firebase config)
 const GMAIL_USER = 'REMOVED_GMAIL_USER';
 const GMAIL_APP_PASSWORD = 'REMOVED_GMAIL_APP_PASSWORD'; // App password without spaces
-const REPORT_RECIPIENTS = [
-  'REMOVED_GMAIL_USER', // Add more recipients as needed
-  // 'admin@example.com',
-];
+// If you want to use custom recipients instead of all users, set this array
+// Otherwise, the function will fetch all users from Firebase
+const CUSTOM_RECIPIENTS = null; // Set to null to send to all users, or provide array like ['email1@example.com', 'email2@example.com']
 
 /**
  * Scheduled function that runs every Monday at 8 AM UTC
@@ -89,8 +88,12 @@ exports.weeklyAlertReport = functions.pubsub
       
       console.log(`📊 Found ${weeklyAlerts.length} alerts in the last week`);
       
+      // Get all users from Firebase to send report to
+      const recipients = await getAllUserEmails();
+      console.log(`📧 Sending report to ${recipients.length} users`);
+      
       // Generate and send email report
-      await sendEmailReport(weeklyAlerts, startTimestamp, endTimestamp);
+      await sendEmailReport(weeklyAlerts, startTimestamp, endTimestamp, recipients);
       
       console.log('✅ Weekly alert report sent successfully');
       return null;
@@ -101,9 +104,54 @@ exports.weeklyAlertReport = functions.pubsub
   });
 
 /**
+ * Get all user emails from Firebase
+ */
+async function getAllUserEmails() {
+  try {
+    // If custom recipients are set, use those
+    if (CUSTOM_RECIPIENTS && Array.isArray(CUSTOM_RECIPIENTS) && CUSTOM_RECIPIENTS.length > 0) {
+      console.log(`📋 Using custom recipients: ${CUSTOM_RECIPIENTS.length} emails`);
+      return CUSTOM_RECIPIENTS;
+    }
+    
+    // Otherwise, fetch all users from Firebase
+    console.log('📋 Fetching all users from Firebase...');
+    const usersRef = db.ref('users');
+    const usersSnapshot = await usersRef.once('value');
+    
+    if (!usersSnapshot.exists()) {
+      console.log('⚠️ No users found in database, using default email');
+      return [GMAIL_USER];
+    }
+    
+    const users = usersSnapshot.val();
+    const userEmails = [];
+    
+    for (const userId in users) {
+      const user = users[userId];
+      const email = user.email;
+      
+      if (email && email.trim() !== '') {
+        userEmails.push(email.trim());
+      }
+    }
+    
+    // Remove duplicates
+    const uniqueEmails = [...new Set(userEmails)];
+    console.log(`📋 Found ${uniqueEmails.length} unique user emails`);
+    
+    return uniqueEmails.length > 0 ? uniqueEmails : [GMAIL_USER];
+  } catch (error) {
+    console.error('❌ Error fetching users:', error);
+    // Fallback to default email
+    return [GMAIL_USER];
+  }
+}
+
+/**
  * Send email report with alerts
  */
-async function sendEmailReport(alerts, startTimestamp, endTimestamp) {
+async function sendEmailReport(alerts, startTimestamp, endTimestamp, recipients) {
   try {
     // Create transporter
     const transporter = nodemailer.createTransport({
@@ -160,7 +208,7 @@ async function sendEmailReport(alerts, startTimestamp, endTimestamp) {
     });
     
     // Send email to all recipients
-    for (const recipient of REPORT_RECIPIENTS) {
+    for (const recipient of recipients) {
       await transporter.sendMail({
         from: `"Biotech Lab System" <${GMAIL_USER}>`,
         to: recipient,
@@ -171,6 +219,8 @@ async function sendEmailReport(alerts, startTimestamp, endTimestamp) {
       
       console.log(`✅ Email sent to ${recipient}`);
     }
+    
+    console.log(`✅ Sent ${recipients.length} email(s) successfully`);
   } catch (error) {
     console.error('❌ Error sending email:', error);
     throw error;
