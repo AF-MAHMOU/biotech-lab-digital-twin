@@ -15,11 +15,12 @@ const admin = require('firebase-admin');
 
 // Initialize Firebase Admin SDK from service account
 try {
-  if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
-    throw new Error('FIREBASE_SERVICE_ACCOUNT environment variable is not set');
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT || process.env.FIREBASE_SERVICE_ACCOUNT.trim() === '') {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT environment variable is not set or is empty');
   }
 
-  const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+  const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT.trim();
+  const serviceAccount = JSON.parse(serviceAccountJson);
   
   // Get database URL from environment or use default
   let databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
@@ -52,11 +53,15 @@ try {
   }
 } catch (error) {
   console.error('❌ Failed to initialize Firebase Admin:', error.message);
-  if (error.message.includes('JSON')) {
+  if (error.message.includes('JSON') || error.name === 'SyntaxError') {
     console.error('   Make sure FIREBASE_SERVICE_ACCOUNT is valid JSON');
+    console.error('   The secret DEVICE_AUTH_BOT must contain the full service account JSON');
   }
-  if (error.message.includes('not set')) {
+  if (error.message.includes('not set') || error.message.includes('empty')) {
     console.error('   Make sure DEVICE_AUTH_BOT secret is configured in GitHub');
+    console.error('   Go to: Settings → Secrets and variables → Actions → New repository secret');
+    console.error('   Name: DEVICE_AUTH_BOT');
+    console.error('   Value: Paste your service account JSON file content');
   }
   process.exit(1);
 }
