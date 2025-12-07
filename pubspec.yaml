@@ -55,6 +55,7 @@ dependencies:
   video_player: ^2.8.2
   youtube_player_flutter: ^9.0.0
   http: ^1.2.2
+  audioplayers: ^6.0.0
   
 dev_dependencies:
   flutter_test:
@@ -82,6 +83,7 @@ flutter:
   assets:
     - assets/images/esp32_pinout.png
     - assets/videos/tutorial.mp4
+    - assets/sounds/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

@@ -59,11 +59,17 @@ class FreezerSimulator:
     def setup_firebase(self):
         """Initialize Firebase connection"""
         try:
-            # Use the Firebase Admin SDK key
-            # Try multiple possible paths
+            # Check if Firebase is already initialized
+            if firebase_admin._apps:
+                print("✅ Firebase Admin SDK already initialized")
+                return
+            
+            # Try multiple possible paths for service account
             possible_paths = [
-                "../biotech-lab-digital-twin-d9ea04e91554.json",  # From Freezer/ directory
-                "biotech-lab-digital-twin-d9ea04e91554.json",  # From root
+                "biotech-lab-digital-twin-d9ea04e91554.json",  # Same directory
+                "../biotech-lab-digital-twin-d9ea04e91554.json",  # Parent directory
+                "../../biotech-lab-digital-twin-d9ea04e91554.json",  # Two levels up
+                os.path.expanduser("~/biotech-lab-digital-twin-d9ea04e91554.json"),  # Home directory
                 "../Firebase Data/biotech-lab-digital-twin-firebase-adminsdk-fbsvc-57ce8388fe.json",  # Original path
             ]
             
@@ -77,14 +83,18 @@ class FreezerSimulator:
                 print(f"❌ Firebase credentials not found. Tried:")
                 for path in possible_paths:
                     print(f"   - {path}")
-                print("Please ensure the Firebase Admin SDK key is in the correct location.")
+                print("\n💡 To get a service account file:")
+                print("   1. Go to Firebase Console > Project Settings > Service Accounts")
+                print("   2. Click 'Generate New Private Key'")
+                print("   3. Save the JSON file as 'biotech-lab-digital-twin-d9ea04e91554.json'")
+                print("   4. Place it in the project root or same directory as this script")
                 sys.exit(1)
-                
+            
             cred = credentials.Certificate(cred_path)
             firebase_admin.initialize_app(cred, {
                 'databaseURL': 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app'
             })
-            print("✅ Firebase connection established")
+            print(f"✅ Firebase connection established using: {cred_path}")
         except Exception as e:
             print(f"❌ Firebase setup failed: {e}")
             sys.exit(1)

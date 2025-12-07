@@ -9,6 +9,7 @@ import '../../data/sources/rtdb_source.dart';
 import '../../services/real_notification_service.dart';
 import '../../services/alert_state_service.dart';
 import '../../services/global_interval_service.dart';
+import '../../services/alert_audio_service.dart';
 
 class DeviceProvider with ChangeNotifier {
   final RTDBSource _rtdbSource = RTDBSource();
@@ -406,7 +407,15 @@ class DeviceProvider with ChangeNotifier {
         // Mark as notified (but NOT as viewed - that happens when user sees it)
         _notifiedAlerts.add(newAlert.id);
         
-        // Show notification
+        // Play in-app alert sound (since app is open)
+        final audioService = AlertAudioService();
+        if (newAlert.severity == 'critical') {
+          await audioService.playCriticalAlert();
+        } else {
+          await audioService.playWarningAlert();
+        }
+        
+        // Show notification (visual only, sound is handled by audio service)
         await notificationService.triggerBackgroundAlert(
           title: newAlert.severity == 'critical' ? '🚨 Critical Lab Alert' : '⚠️ Lab Warning',
           body: '${newAlert.deviceName}: ${newAlert.message}',
@@ -454,7 +463,15 @@ class DeviceProvider with ChangeNotifier {
           // Mark this alert as notified
           _notifiedAlerts.add(alert.id);
           
-          // Show alert notification using background method
+          // Play in-app alert sound (since app is open)
+          final audioService = AlertAudioService();
+          if (alert.severity == 'critical') {
+            await audioService.playCriticalAlert();
+          } else {
+            await audioService.playWarningAlert();
+          }
+          
+          // Show alert notification using background method (visual only)
           notificationService.triggerBackgroundAlert(
             title: alert.severity == 'critical' ? '🚨 Critical Alert' : '⚠️ Warning Alert',
             body: '${alert.deviceName}: ${alert.message}',
@@ -485,7 +502,15 @@ class DeviceProvider with ChangeNotifier {
         // Mark this alert as notified
         _notifiedAlerts.add(alert.id);
         
-        // Show alert notification using background method
+        // Play in-app alert sound (since app is open)
+        final audioService = AlertAudioService();
+        if (alert.severity == 'critical') {
+          await audioService.playCriticalAlert();
+        } else {
+          await audioService.playWarningAlert();
+        }
+        
+        // Show alert notification using background method (visual only)
         notificationService.triggerBackgroundAlert(
           title: alert.severity == 'critical' ? '🚨 Critical Alert' : '⚠️ Warning Alert',
           body: '${alert.deviceName}: ${alert.message}',

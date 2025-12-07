@@ -7,6 +7,7 @@ import 'services/real_notification_service.dart';
 import 'services/background_monitoring_service.dart';
 import 'services/app_error_handler.dart';
 import 'services/network_service.dart';
+import 'services/alert_audio_service.dart';
 import 'app.dart';
 
 void main() async {
@@ -81,6 +82,9 @@ Future<void> _initializeServicesInBackground() async {
   try {
     // Initialize notification service
     await RealNotificationService().initialize();
+    
+    // Initialize alert audio service (for in-app alert sounds)
+    await AlertAudioService().initialize();
     
     // Initialize network service
     NetworkService().initialize();

@@ -1,0 +1,4 @@
+# Requirements for testing scripts
+playsound==1.3.0
+firebase-admin==6.4.0
+

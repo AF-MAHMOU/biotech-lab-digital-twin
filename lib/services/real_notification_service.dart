@@ -146,8 +146,8 @@ class RealNotificationService {
       icon: '@mipmap/ic_launcher',
       color: Color(0xFFD32F2F), // Red color for critical alerts
       enableVibration: true,
-      playSound: true,
-      sound: RawResourceAndroidNotificationSound('alert_sound'),
+      playSound: false, // Disable notification sound - using in-app audio instead
+      // sound: RawResourceAndroidNotificationSound('alert_sound'), // Removed - using in-app audio
       vibrationPattern: Int64List.fromList([0, 1000, 500, 1000]),
       fullScreenIntent: true,
       category: AndroidNotificationCategory.alarm,
@@ -156,8 +156,8 @@ class RealNotificationService {
     const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
       presentAlert: true,
       presentBadge: true,
-      presentSound: true,
-      sound: 'alert_sound.mp3',
+      presentSound: false, // Disable notification sound - using in-app audio instead
+      // sound: 'alert_sound.mp3', // Removed - using in-app audio
       interruptionLevel: InterruptionLevel.critical,
     );
 
@@ -333,7 +333,7 @@ Future<void> _firebaseMessageHandler(RemoteMessage message) async {
     icon: '@mipmap/ic_launcher',
     color: Color(0xFFD32F2F),
     enableVibration: true,
-    playSound: true,
+    playSound: false, // Disable notification sound - using in-app audio instead
     fullScreenIntent: true,
     category: AndroidNotificationCategory.alarm,
   );

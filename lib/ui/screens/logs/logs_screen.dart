@@ -1393,50 +1393,48 @@ class _LogsScreenState extends State<LogsScreen> {
             onPressed: () async {
               Navigator.of(context).pop();
               
-              // Show loading indicator
-              if (!context.mounted) return;
-              showDialog(
-                context: context,
-                barrierDismissible: false,
-                builder: (context) => const Center(
-                  child: CircularProgressIndicator(),
-                ),
-              );
-              
               try {
+                // Clear data immediately in UI (optimistic update)
+                setState(() {
+                  if (logType == 'alert_action') {
+                    _deviceActionLogs = _deviceActionLogs.where((log) => log.type != 'alert_action').toList();
+                  } else if (logType == 'device_action') {
+                    _deviceActionLogs = _deviceActionLogs.where((log) => log.type != 'device_action').toList();
+                  } else if (logType == 'maintenance_action') {
+                    _deviceActionLogs = _deviceActionLogs.where((log) => log.type != 'maintenance_action').toList();
+                  } else if (logType == 'timeseries') {
+                    _timeseriesData = [];
+                  }
+                });
+                
+                // Clear from Firebase in background
                 final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
-                final success = await deviceProvider.clearLogsByType(logType);
-                
-                if (!context.mounted) return;
-                Navigator.of(context).pop(); // Close loading dialog
-                
-                if (success) {
-                  // Reload logs
-                  await _loadDeviceActionLogs();
-                  
+                deviceProvider.clearLogsByType(logType).then((success) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('$filterName logs cleared successfully'),
-                        backgroundColor: AppColors.success,
-                        duration: const Duration(seconds: 3),
-                      ),
-                    );
+                    if (success) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('$filterName logs cleared successfully'),
+                          backgroundColor: AppColors.success,
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Failed to clear logs: ${deviceProvider.error ?? "Unknown error"}'),
+                          backgroundColor: AppColors.error,
+                          duration: const Duration(seconds: 3),
+                        ),
+                      );
+                      // Reload on error to restore data
+                      _loadDeviceActionLogs();
+                    }
                   }
-                } else {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Failed to clear logs: ${deviceProvider.error ?? "Unknown error"}'),
-                        backgroundColor: AppColors.error,
-                        duration: const Duration(seconds: 3),
-                      ),
-                    );
-                  }
-                }
+                });
+                
               } catch (e) {
                 if (context.mounted) {
-                  Navigator.of(context).pop(); // Close loading dialog if still open
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text('Error clearing logs: $e'),
@@ -1444,10 +1442,12 @@ class _LogsScreenState extends State<LogsScreen> {
                       duration: const Duration(seconds: 3),
                     ),
                   );
+                  // Reload on error to restore data
+                  _loadDeviceActionLogs();
                 }
               }
             },
-                  style: ElevatedButton.styleFrom(
+            style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.error,
               foregroundColor: Colors.white,
             ),
@@ -1519,61 +1519,44 @@ class _LogsScreenState extends State<LogsScreen> {
             onPressed: () async {
               Navigator.of(context).pop();
               
-              // Show loading indicator
-              if (!context.mounted) return;
-              showDialog(
-                context: context,
-                barrierDismissible: false,
-                builder: (context) => const Center(
-                  child: CircularProgressIndicator(),
-                ),
-              );
-              
               try {
+                // Clear data immediately in UI (optimistic update)
+                setState(() {
+                  _deviceActionLogs = [];
+                  _timeseriesData = [];
+                  _isLoadingDeviceActions = false;
+                  _isLoadingTimeseries = false;
+                });
+                
+                // Clear from Firebase in background
                 final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
-                final success = await deviceProvider.clearAllLogs();
-                
-                if (!context.mounted) return;
-                Navigator.of(context).pop(); // Close loading dialog
-                
-                if (success) {
-                  // Reset loading states and clear data immediately
-                  setState(() {
-                    _deviceActionLogs = [];
-                    _timeseriesData = [];
-                    _isLoadingDeviceActions = false;
-                    _isLoadingTimeseries = false;
-                  });
-                  
-                  // Reload logs (await to ensure they complete)
-                  await Future.wait([
-                    _loadDeviceActionLogs(),
-                    _loadTimeseriesData(),
-                  ]);
-                  
+                deviceProvider.clearAllLogs().then((success) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('All logs cleared successfully'),
-                        backgroundColor: AppColors.success,
-                        duration: Duration(seconds: 3),
-                      ),
-                    );
+                    if (success) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('All logs cleared successfully'),
+                          backgroundColor: AppColors.success,
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Failed to clear logs: ${deviceProvider.error ?? "Unknown error"}'),
+                          backgroundColor: AppColors.error,
+                          duration: const Duration(seconds: 3),
+                        ),
+                      );
+                      // Reload on error to restore data
+                      _loadDeviceActionLogs();
+                      _loadTimeseriesData();
+                    }
                   }
-                } else {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Failed to clear logs: ${deviceProvider.error ?? "Unknown error"}'),
-                        backgroundColor: AppColors.error,
-                        duration: const Duration(seconds: 3),
-                      ),
-                    );
-                  }
-                }
+                });
+                
               } catch (e) {
                 if (context.mounted) {
-                  Navigator.of(context).pop(); // Close loading dialog if still open
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text('Error clearing logs: $e'),
@@ -1581,11 +1564,9 @@ class _LogsScreenState extends State<LogsScreen> {
                       duration: const Duration(seconds: 3),
                     ),
                   );
-                  // Reset loading states on error
-                  setState(() {
-                    _isLoadingDeviceActions = false;
-                    _isLoadingTimeseries = false;
-                  });
+                  // Reload on error to restore data
+                  _loadDeviceActionLogs();
+                  _loadTimeseriesData();
                 }
               }
             },

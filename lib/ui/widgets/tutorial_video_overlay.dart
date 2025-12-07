@@ -181,20 +181,45 @@ class _TutorialVideoOverlayState extends State<TutorialVideoOverlay> {
 
     return Stack(
       children: [
-        // YouTube video player
+        // YouTube video player - fill screen width
         Container(
           color: Colors.black,
+          width: double.infinity,
+          height: double.infinity,
           child: Center(
-            child: YoutubePlayer(
-              controller: _controller!,
-              showVideoProgressIndicator: true,
-              progressIndicatorColor: AppColors.primary,
-              progressColors: ProgressBarColors(
-                playedColor: AppColors.primary,
-                handleColor: AppColors.primary,
-                bufferedColor: AppColors.primary.withOpacity(0.3),
-                backgroundColor: Colors.grey.withOpacity(0.3),
-              ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // Use full width, maintain aspect ratio
+                final screenWidth = constraints.maxWidth;
+                final screenHeight = constraints.maxHeight;
+                
+                // Calculate aspect ratio - prefer 16:9 for landscape, but fill width
+                double aspectRatio = 16 / 9; // Default YouTube aspect ratio
+                
+                // If screen is portrait, use portrait-friendly aspect ratio
+                if (screenHeight > screenWidth) {
+                  // Portrait mode - use wider aspect ratio to fill more screen
+                  aspectRatio = screenWidth / (screenHeight * 0.8); // Fill 80% of height
+                }
+                
+                return SizedBox(
+                  width: screenWidth,
+                  child: AspectRatio(
+                    aspectRatio: aspectRatio,
+                    child: YoutubePlayer(
+                      controller: _controller!,
+                      showVideoProgressIndicator: true,
+                      progressIndicatorColor: AppColors.primary,
+                      progressColors: ProgressBarColors(
+                        playedColor: AppColors.primary,
+                        handleColor: AppColors.primary,
+                        bufferedColor: AppColors.primary.withOpacity(0.3),
+                        backgroundColor: Colors.grey.withOpacity(0.3),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),
