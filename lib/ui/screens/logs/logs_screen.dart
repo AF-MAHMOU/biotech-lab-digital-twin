@@ -103,11 +103,9 @@ class _LogsScreenState extends State<LogsScreen> {
       // Detect changes from timeseries data (read-only, not saved to Firebase)
       print('🔍 Detecting device actions from timeseries...');
       for (final device in devices) {
-        if (device.id != null) {
-          final actions = await _getDeviceActions(device.id!, device.name ?? 'Unknown Device');
-          allActions.addAll(actions);
-        }
-      }
+        final actions = await _getDeviceActions(device.id!, device.name ?? 'Unknown Device');
+        allActions.addAll(actions);
+            }
       
       // Load maintenance actions (user actions)
       print('🔧 Loading maintenance actions...');
@@ -124,8 +122,8 @@ class _LogsScreenState extends State<LogsScreen> {
       // Remove duplicates based on ID (Firebase logs take priority)
       final uniqueActions = <String, LogModel>{};
       for (final action in allActions) {
-        if (action.id != null && !uniqueActions.containsKey(action.id)) {
-          uniqueActions[action.id!] = action;
+        if (!uniqueActions.containsKey(action.id)) {
+          uniqueActions[action.id] = action;
         } else if (action.id == null) {
           // For actions without IDs, use timestamp + message as key
           final key = '${action.timestamp.millisecondsSinceEpoch}_${action.message}';
@@ -395,7 +393,7 @@ class _LogsScreenState extends State<LogsScreen> {
             if (timeDiff.inHours < 1) {
           final statusMessage = status == 'online' ? 'Device came online' : 'Device went offline';
               final log = LogModel(
-            id: 'status_${device.id}_${timestamp}',
+            id: 'status_${device.id}_$timestamp',
             timestamp: statusTime,
             message: statusMessage,
             type: 'system_action',
@@ -628,7 +626,7 @@ class _LogsScreenState extends State<LogsScreen> {
           
           final filteredLogs = _getFilteredLogsFromList(allLogs, user.role);
           
-          print('🎯 After filtering "${_selectedFilter}": ${filteredLogs.length} logs');
+          print('🎯 After filtering "$_selectedFilter": ${filteredLogs.length} logs');
           
           return Column(
             children: [
@@ -710,7 +708,7 @@ class _LogsScreenState extends State<LogsScreen> {
                                 fontSize: 14,
                               ),
                               icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.themeTextSecondary),
-                              items: ['Last 24 hours', 'Last 7 days', 'Last 30 days'].map((range) {
+                              items: ['All time', 'Last 24 hours', 'Last 7 days', 'Last 30 days'].map((range) {
                                 return DropdownMenuItem(
                                   value: range,
                                   child: Text(
@@ -826,8 +824,8 @@ class _LogsScreenState extends State<LogsScreen> {
                         itemBuilder: (context, index) {
                           final log = filteredLogs[index];
                           // Mark alert as viewed when displayed in logs
-                          if (log.type == 'alert_action' && log.id != null) {
-                            deviceProvider.markAlertAsViewed(log.id!);
+                          if (log.type == 'alert_action') {
+                            deviceProvider.markAlertAsViewed(log.id);
                           }
                           return _buildLogItem(log, user.role);
                         },
@@ -845,31 +843,40 @@ class _LogsScreenState extends State<LogsScreen> {
     
     // Apply time range filtering
     final now = DateTime.now();
-    DateTime startTime;
-    switch (_selectedTimeRange) {
-      case 'Last 24 hours':
-        startTime = now.subtract(const Duration(hours: 24));
-        break;
-      case 'Last 7 days':
-        startTime = now.subtract(const Duration(days: 7));
-        break;
-      case 'Last 30 days':
-        startTime = now.subtract(const Duration(days: 30));
-        break;
-      default:
-        startTime = now.subtract(const Duration(hours: 24));
+    List<LogModel> filteredByTime;
+    
+    if (_selectedTimeRange == 'All time') {
+      // Show all logs without time filtering
+      filteredByTime = logs;
+      print('🕐 Time range filter: All time - showing ${logs.length} logs (no time filter)');
+    } else {
+      DateTime startTime;
+      switch (_selectedTimeRange) {
+        case 'Last 24 hours':
+          startTime = now.subtract(const Duration(hours: 24));
+          break;
+        case 'Last 7 days':
+          startTime = now.subtract(const Duration(days: 7));
+          break;
+        case 'Last 30 days':
+          startTime = now.subtract(const Duration(days: 30));
+          break;
+        default:
+          startTime = now.subtract(const Duration(hours: 24));
+      }
+      
+      // Filter by time range, but also include future timestamps (in case system clock is wrong)
+      // This handles cases where logs have timestamps in the future
+      filteredByTime = logs.where((log) {
+        final isInRange = log.timestamp.isAfter(startTime);
+        final isFuture = log.timestamp.isAfter(now);
+        // Include if in range OR if it's a future timestamp (likely system clock issue)
+        return isInRange || isFuture;
+      }).toList();
+      
+      print('🕐 Time range filter: ${logs.length} logs before, ${filteredByTime.length} after (range: $startTime to $now)');
     }
     
-    // Filter by time range, but also include future timestamps (in case system clock is wrong)
-    // This handles cases where logs have timestamps in the future
-    final filteredByTime = logs.where((log) {
-      final isInRange = log.timestamp.isAfter(startTime);
-      final isFuture = log.timestamp.isAfter(now);
-      // Include if in range OR if it's a future timestamp (likely system clock issue)
-      return isInRange || isFuture;
-    }).toList();
-    
-    print('🕐 Time range filter: ${logs.length} logs before, ${filteredByTime.length} after (range: $startTime to $now)');
     logs = filteredByTime;
     
     // Apply role-based filtering
@@ -1049,7 +1056,7 @@ class _LogsScreenState extends State<LogsScreen> {
               ),
             ),
             // Delete button for alert logs (only for owner/admin)
-            if (log.type == 'alert_action' && log.id != null && 
+            if (log.type == 'alert_action' && 
                 (userRole == AppConstants.roleOwner || userRole == AppConstants.roleAdmin))
               Consumer<DeviceProvider>(
                 builder: (context, deviceProvider, child) {
@@ -1077,8 +1084,8 @@ class _LogsScreenState extends State<LogsScreen> {
                         ),
                       );
                       
-                      if (confirmed == true && log.id != null) {
-                        final success = await deviceProvider.deleteAlert(log.id!);
+                      if (confirmed == true) {
+                        final success = await deviceProvider.deleteAlert(log.id);
                         if (success && context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(

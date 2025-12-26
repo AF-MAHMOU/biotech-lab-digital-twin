@@ -12,7 +12,7 @@ class GlobalIntervalService {
   final FirebaseDatabase _database = FirebaseDatabase.instance;
   
   // Cache for device intervals to avoid repeated Firebase calls
-  Map<String, int?> _deviceIntervals = {};
+  final Map<String, int?> _deviceIntervals = {};
   DateTime? _lastCacheUpdate;
   static const Duration _cacheExpiry = Duration(minutes: 5);
 

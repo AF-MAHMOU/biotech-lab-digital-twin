@@ -574,7 +574,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         onChanged: onChanged,
         activeColor: AppColors.primary,
             activeTrackColor: AppColors.primary.withOpacity(0.3),
-            thumbColor: MaterialStateProperty.all(Colors.white),
+            thumbColor: WidgetStateProperty.all(Colors.white),
           ),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -682,7 +682,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     },
                     activeColor: AppColors.primary,
                     activeTrackColor: AppColors.primary.withOpacity(0.3),
-                    thumbColor: MaterialStateProperty.all(Colors.white),
+                    thumbColor: WidgetStateProperty.all(Colors.white),
                   ),
                 ),
               ],
@@ -894,7 +894,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           return DropdownMenuItem<int?>(
                             value: seconds,
                             child: Text(
-                              '${seconds} seconds',
+                              '$seconds seconds',
                               style: TextStyle(
                                 color: context.themeTextPrimary,
                                 fontSize: 14,
@@ -902,7 +902,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ),
                           );
-                        }).toList(),
+                        }),
                       ],
                       onChanged: (value) async {
                         setState(() {
@@ -2302,7 +2302,7 @@ class _UserManagementDialogState extends State<_UserManagementDialog> {
 
 // Helper class for string builder
 class StringBuilder {
-  StringBuffer _buffer = StringBuffer();
+  final StringBuffer _buffer = StringBuffer();
 
   void writeln(String line) => _buffer.writeln(line);
 

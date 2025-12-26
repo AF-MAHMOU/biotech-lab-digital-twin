@@ -92,7 +92,7 @@ class AuthProvider with ChangeNotifier {
             if (success) {
               print('✅ Auto-login successful');
             } else {
-              print('âŒ Auto-login failed: ${_error}');
+              print('âŒ Auto-login failed: $_error');
             }
         } else {
           DebugLogger.info('Skipping auto-login - shouldAutoLogin: $shouldAutoLogin, rememberMe: ${credentials['rememberMe']}');
@@ -196,7 +196,20 @@ class AuthProvider with ChangeNotifier {
             );
             
             // Update user data in database (preserve existing role if it was 'viewer' by default)
-            await _userRoleSource.createOrUpdateUser(userModel, preserveExistingRole: true);
+            final dbSuccess = await _userRoleSource.createOrUpdateUser(userModel, preserveExistingRole: true);
+            
+            if (!dbSuccess) {
+              // If database operation fails, sign out the user
+              try {
+                await _authSource?.signOut();
+              } catch (signOutError) {
+                print('❌ Error signing out user after DB failure: $signOutError');
+              }
+              
+              _error = 'Failed to load user profile. Please try again.';
+              _user = null;
+              return;
+            }
             
             // Reload the user to get the correct role (in case it was preserved)
             final finalRole = await _userRoleSource.getUserRole(uid);
@@ -207,8 +220,7 @@ class AuthProvider with ChangeNotifier {
               role: finalRole ?? role, // Use final role from DB
               createdAt: userModel.createdAt,
               lastLogin: userModel.lastLogin,
-            );
-            
+            );            
             // Register FCM token for background notifications
             await _registerFCMTokenForUser(userModel);
           } else {
@@ -261,15 +273,25 @@ class AuthProvider with ChangeNotifier {
         lastLogin: DateTime.now(),
       );
 
-      await _authSource?.createUserData(newUser);
-      _user = newUser;
+      try {
+        await _authSource?.createUserData(newUser);
+        _user = newUser;
+      } catch (e) {
+        // If database operation fails, sign out the user
+        try {
+          await _authSource?.signOut();
+        } catch (signOutError) {
+          print('❌ Error signing out user after DB failure: $signOutError');
+        }
+        
+        _error = 'Failed to create user profile. Please try again.';
+        debugPrint('Error creating user data: $e');
+      }
     } catch (e) {
       _error = e.toString();
       debugPrint('Error creating new user: $e');
     }
-  }
-
-  Future<bool> signIn(String email, String password, {bool rememberMe = false}) async {
+  }  Future<bool> signIn(String email, String password, {bool rememberMe = false}) async {
     try {
       _isLoading = true;
       _error = null;
@@ -319,8 +341,19 @@ class AuthProvider with ChangeNotifier {
           lastLogin: firebaseUser.metadata.lastSignInTime ?? DateTime.now(),
         );
         
-        await _userRoleSource.createOrUpdateUser(userModel, preserveExistingRole: true);
+        final dbSuccess = await _userRoleSource.createOrUpdateUser(userModel, preserveExistingRole: true);
         
+        if (!dbSuccess) {
+          // If database operation fails, sign out the user
+          try {
+            await _authSource!.signOut();
+          } catch (signOutError) {
+            print('❌ Error signing out user after DB failure: $signOutError');
+          }
+          
+          _error = 'Failed to load user profile. Please try again.';
+          return false;
+        }        
         // Reload the user to get the correct role (in case it was preserved)
         final finalRole = await _userRoleSource.getUserRole(firebaseUser.uid);
         _user = UserModel(
@@ -415,7 +448,19 @@ class AuthProvider with ChangeNotifier {
         // Store user data in database with role
         // Note: Firebase rules will enforce that only 'viewer' can be set on first creation
         // unless called by owner/admin
-        await _userRoleSource.createOrUpdateUser(newUser);
+        final dbSuccess = await _userRoleSource.createOrUpdateUser(newUser);
+        
+        if (!dbSuccess) {
+          // If database operation fails, delete the Firebase Auth user to maintain consistency
+          try {
+            await firebaseUser.delete();
+          } catch (deleteError) {
+            print('❌ Error deleting Firebase user after DB failure: $deleteError');
+          }
+          
+          _error = 'Failed to create user profile. Please try again.';
+          return false;
+        }
         
         // Set the user as current user
         _user = newUser;
@@ -437,7 +482,6 @@ class AuthProvider with ChangeNotifier {
       notifyListeners();
     }
   }
-
   /// Sign up a new user with 'viewer' role (for public self-registration)
   /// Use this from the public signup screen - Firebase rules enforce viewer-only on first creation
   Future<bool> signUpViewer(String email, String password, String displayName) async {

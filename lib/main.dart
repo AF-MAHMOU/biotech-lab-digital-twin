@@ -5,7 +5,6 @@ import 'core/constants/app_constants.dart';
 import 'core/utils/debug_logger.dart';
 import 'services/real_notification_service.dart';
 import 'services/background_monitoring_service.dart';
-import 'services/app_error_handler.dart';
 import 'services/network_service.dart';
 import 'services/alert_audio_service.dart';
 import 'app.dart';

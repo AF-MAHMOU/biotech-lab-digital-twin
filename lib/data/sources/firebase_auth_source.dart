@@ -1,6 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
-import '../../core/constants/app_constants.dart';
 import '../../core/utils/debug_logger.dart';
 import '../models/user_model.dart';
 

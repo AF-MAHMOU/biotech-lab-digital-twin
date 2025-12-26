@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../../../core/constants/app_colors.dart';
 import '../../../../data/models/device_model.dart';
 import '../../../../data/sources/rtdb_source.dart';
-import '../../../../state/devices/device_provider.dart';
-import 'package:provider/provider.dart';
 
 class DeviceDeleteDialog extends StatefulWidget {
   final DeviceModel device;

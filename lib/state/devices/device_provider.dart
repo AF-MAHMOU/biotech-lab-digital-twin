@@ -18,10 +18,10 @@ class DeviceProvider with ChangeNotifier {
   List<DeviceModel> _devices = [];
   List<AlertModel> _alerts = [];
   List<Map<String, dynamic>> _setupRequests = [];
-  bool _isLoading = false;
+  final bool _isLoading = false;
   String? _error;
   Timer? _notificationTimer;
-  Set<String> _notifiedAlerts = {}; // Track which alerts we've already notified about
+  final Set<String> _notifiedAlerts = {}; // Track which alerts we've already notified about
   DateTime? _lastNotificationCheck; // Track last notification check time
 
   List<DeviceModel> get devices => _devices;

@@ -29,7 +29,7 @@ class AlertModel {
 
   factory AlertModel.fromMap(String id, Map<String, dynamic> data) {
     // Helper to normalize timestamp (handles both seconds and milliseconds for backward compatibility)
-    int _normalizeTimestamp(dynamic raw) {
+    int normalizeTimestamp(dynamic raw) {
       if (raw == null) return DateTime.now().millisecondsSinceEpoch;
       final numVal = switch (raw) {
         int v => v,
@@ -56,15 +56,15 @@ class AlertModel {
       deviceName: data['deviceName'] ?? '', // This field doesn't exist in Firebase, will be empty
       severity: data['severity'] ?? 'info',
       message: data['message'] ?? '',
-      timestamp: DateTime.fromMillisecondsSinceEpoch(_normalizeTimestamp(data['timestamp'])),
+      timestamp: DateTime.fromMillisecondsSinceEpoch(normalizeTimestamp(data['timestamp'])),
       status: data['status'] ?? 'active',
       acknowledgedBy: data['acknowledgedBy'],
       acknowledgedAt: data['acknowledgedAt'] != null 
-          ? DateTime.fromMillisecondsSinceEpoch(_normalizeTimestamp(data['acknowledgedAt'])) 
+          ? DateTime.fromMillisecondsSinceEpoch(normalizeTimestamp(data['acknowledgedAt'])) 
           : null,
       resolvedBy: data['resolvedBy'],
       resolvedAt: data['resolvedAt'] != null 
-          ? DateTime.fromMillisecondsSinceEpoch(_normalizeTimestamp(data['resolvedAt'])) 
+          ? DateTime.fromMillisecondsSinceEpoch(normalizeTimestamp(data['resolvedAt'])) 
           : null,
       source: data['source'] as String?, // 'telemetry', 'logical', or null
     );
@@ -79,9 +79,9 @@ class AlertModel {
       'timestamp': timestamp.millisecondsSinceEpoch, // Store in milliseconds (consistent format)
       'status': status,
       'acknowledgedBy': acknowledgedBy,
-      'acknowledgedAt': acknowledgedAt != null ? acknowledgedAt!.millisecondsSinceEpoch : null,
+      'acknowledgedAt': acknowledgedAt?.millisecondsSinceEpoch,
       'resolvedBy': resolvedBy,
-      'resolvedAt': resolvedAt != null ? resolvedAt!.millisecondsSinceEpoch : null,
+      'resolvedAt': resolvedAt?.millisecondsSinceEpoch,
       'source': source, // Include source field if present
     };
   }

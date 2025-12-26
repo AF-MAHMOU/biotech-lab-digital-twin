@@ -66,7 +66,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
   bool get _isBuildYearLocked => _deviceType == null || _deviceType!.isEmpty;
   
   // Step 2: Sensor Configuration
-  Map<String, bool> _selectedSensors = {
+  final Map<String, bool> _selectedSensors = {
     'temperature': false,
     'humidity': false,
     'co2': false,
@@ -77,8 +77,8 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
     'voltage': false,
   };
   
-  Map<String, dynamic> _sensorRanges = {};
-  Map<String, String> _sensorUnits = {};
+  final Map<String, dynamic> _sensorRanges = {};
+  final Map<String, String> _sensorUnits = {};
   
   // User-selected pins per sensor, e.g. { 'temperature': 4, 'door': 16 }
   final Map<String, int> _sensorPins = {};
@@ -110,7 +110,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
   int _alertThresholdMinutes = 3;
   
   // Door open duration threshold (logical, fixed at 10 seconds)
-  int _doorOpenAlertSeconds = 10;
+  final int _doorOpenAlertSeconds = 10;
   
   // Validation
   bool _isUploading = false;
@@ -938,7 +938,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                       ],
                     ),
                   );
-                }).toList(),
+                }),
               ],
             ),
           
@@ -1989,7 +1989,9 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
   
   Future<void> _searchDeviceInfo() async {
     if (_isSearching || _deviceSerial == null || _deviceSerial!.isEmpty || 
-        _deviceModel == null || _deviceModel!.isEmpty) return;
+        _deviceModel == null || _deviceModel!.isEmpty) {
+      return;
+    }
     
     setState(() {
       _isSearching = true;
@@ -3184,7 +3186,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
               ],
             ),
           );
-        }).toList(),
+        }),
       ],
     );
   }
@@ -3256,18 +3258,34 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
     
     // Sensors based on selection
     if (sensors.contains('temperature')) {
-      equipment.add({
-        'name': 'Temperature Sensor (DS18B20)',
-        'quantity': '1',
-        'description': 'Digital temperature sensor with one-wire interface',
-        'icon': 'thermostat', // Store as string instead of IconData
-      });
-      equipment.add({
-        'name': '4.7kΩ Resistor',
-        'quantity': '1',
-        'description': 'Pull-up resistor for DS18B20 data line',
-        'icon': 'radio_button_checked', // Store as string instead of IconData
-      });
+      final sensorType = _getTemperatureSensorType();
+      if (sensorType == 'max31865') {
+        equipment.add({
+          'name': 'MAX31865 RTD Temperature Sensor',
+          'quantity': '1',
+          'description': 'RTD to Digital Converter for PT100/PT1000 sensors (ultra-low temperature range)',
+          'icon': 'thermostat',
+        });
+        equipment.add({
+          'name': 'RTD PT100 Sensor',
+          'quantity': '1',
+          'description': 'Platinum RTD temperature probe (PT100, 3-wire recommended)',
+          'icon': 'sensors',
+        });
+      } else {
+        equipment.add({
+          'name': 'Temperature Sensor (DS18B20)',
+          'quantity': '1',
+          'description': 'Digital temperature sensor with one-wire interface',
+          'icon': 'thermostat', // Store as string instead of IconData
+        });
+        equipment.add({
+          'name': '4.7kΩ Resistor',
+          'quantity': '1',
+          'description': 'Pull-up resistor for DS18B20 data line',
+          'icon': 'radio_button_checked', // Store as string instead of IconData
+        });
+      }
     }
     
     if (sensors.contains('humidity')) {
@@ -3729,7 +3747,7 @@ Generated: ${DateTime.now().toString().split('.')[0]}
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Device already exists: ${_resolvedDeviceId}'),
+            content: Text('Device already exists: $_resolvedDeviceId'),
             backgroundColor: Colors.orange,
             duration: const Duration(seconds: 2),
           ),
@@ -4137,13 +4155,13 @@ Generated: ${DateTime.now().toString().split('.')[0]}
     final selectedSensors = _selectedSensors.entries.where((e) => e.value).map((e) => e.key).toList();
     
     String code = '''/*
- * Biotech Lab Digital Twin - ${_deviceModel} ESP32 Code
+ * Biotech Lab Digital Twin - $_deviceModel ESP32 Code
  * 
- * This code runs on ESP32 connected to the ${_deviceModel}
+ * This code runs on ESP32 connected to the $_deviceModel
  * to collect telemetry data and send it to Firebase Realtime Database.
  * 
- * Device: ${_deviceModel}
- * Serial No.: ${_deviceSerial}
+ * Device: $_deviceModel
+ * Serial No.: $_deviceSerial
  * 
  * Features:
 ${_generateFeatureList(selectedSensors)}
@@ -4180,8 +4198,8 @@ const char* password = "${_wifiPassword ?? 'Your_WiFi_Password'}";
 // Device Configuration
 #define DEVICE_ID "${(_resolvedDeviceId ?? _deviceSerial) ?? "DEVICE_ID"}"
 #define DEVICE_TYPE "${_deviceType == 'other' ? (_customDeviceType ?? 'unknown') : _deviceType}"
-#define DEVICE_MODEL "${_deviceModel}"
-#define DEVICE_SERIAL "${_deviceSerial}"
+#define DEVICE_MODEL "$_deviceModel"
+#define DEVICE_SERIAL "$_deviceSerial"
 #define DEVICE_BUILD_YEAR "${_buildYear ?? '2024'}"
 
 ${_generatePinDefinitions(selectedSensors)}
@@ -4232,13 +4250,13 @@ int reconnectAttempts = 0;
 const int maxReconnectAttempts = 5;
 
 // Data Collection Interval (milliseconds)
-const unsigned long DATA_INTERVAL = ${_dataIntervalSeconds * 1000};  // ${_dataIntervalSeconds} seconds
-const unsigned long HEARTBEAT_INTERVAL = ${_heartbeatIntervalMinutes * 60000};  // ${_heartbeatIntervalMinutes} minutes
-const unsigned long ALERT_THRESHOLD = ${_alertThresholdMinutes * 60000};  // ${_alertThresholdMinutes} minutes
+const unsigned long DATA_INTERVAL = ${_dataIntervalSeconds * 1000};  // $_dataIntervalSeconds seconds
+const unsigned long HEARTBEAT_INTERVAL = ${_heartbeatIntervalMinutes * 60000};  // $_heartbeatIntervalMinutes minutes
+const unsigned long ALERT_THRESHOLD = ${_alertThresholdMinutes * 60000};  // $_alertThresholdMinutes minutes
 
 ${_generateTemperatureThresholds(selectedSensors)}
 // Door Open Alert Duration (logical - fixed)
-const unsigned long DOOR_OPEN_ALERT_SECONDS = ${_doorOpenAlertSeconds};  // Alert if door open > ${_doorOpenAlertSeconds} seconds
+const unsigned long DOOR_OPEN_ALERT_SECONDS = $_doorOpenAlertSeconds;  // Alert if door open > $_doorOpenAlertSeconds seconds
 
 ${_generateDataStructure(selectedSensors)}
 
@@ -4248,7 +4266,7 @@ ${_generateForwardDeclarations(selectedSensors)}
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("${_deviceModel} - ESP32 Starting...");
+  Serial.println("$_deviceModel - ESP32 Starting...");
   
   // Initialize pins
   pinMode(STATUS_LED_PIN, OUTPUT);
@@ -4301,11 +4319,29 @@ ${_generateAlertChecks(selectedSensors)}
   delay(100);
 }
 
-// Helper function to get epoch milliseconds
-static uint64_t nowMs() { 
-  time_t t; 
-  time(&t); 
-  return (uint64_t)t * 1000ULL; 
+// Helper function to get epoch milliseconds (Unix timestamp in ms)
+// App expects timestamps in milliseconds, not seconds
+static uint64_t nowMs() {
+  time_t t;
+  time(&t);
+  
+  // Validate time is reasonable (after 2020-01-01 and before 2100-01-01)
+  if (t < 1577836800 || t > 4102444800) {
+    Serial.println("⚠️ WARNING: System time appears invalid: " + String(t));
+    Serial.println("   Attempting to re-sync NTP...");
+    configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
+    delay(2000);
+    t = time(nullptr);
+    if (t < 1577836800 || t > 4102444800) {
+      Serial.println("❌ CRITICAL: NTP sync failed, using fallback time");
+      // Fallback: use millis() offset (not ideal but better than wrong time)
+      static unsigned long startMillis = millis();
+      static time_t fallbackTime = 1700000000; // Approx Jan 2024
+      t = fallbackTime + ((millis() - startMillis) / 1000);
+    }
+  }
+  
+  return (uint64_t)t * 1000ULL;  // Convert to milliseconds
 }
 
 // Firebase authentication functions
@@ -4518,24 +4554,47 @@ void initializeFirebase() {
   }
   
   // STEP 1: Set time via NTP FIRST (before any HTTPS calls)
-  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
-  Serial.print("⏰ Waiting for NTP sync");
+  Serial.println("⏰ Configuring NTP...");
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
   
+  Serial.print("⏰ Waiting for NTP sync");
   time_t now = time(nullptr);
   int retries = 0;
-  while (now < 1000000000 && retries < 30) { // until year > 2001
-    delay(500);
+  const int maxRetries = 50;  // Increase retries
+  
+  while (now < 1577836800 && retries < maxRetries) { // Wait until after 2020-01-01
+    delay(1000);
     Serial.print(".");
     now = time(nullptr);
     retries++;
+    
+    // Print progress every 10 retries
+    if (retries % 10 == 0) {
+      Serial.println();
+      Serial.println("   Still waiting... (attempt " + String(retries) + "/" + String(maxRetries) + ")");
+      Serial.print("   Current time value: " + String(now));
+    }
   }
   
-  Serial.println("");
-  if (now >= 1000000000) {
-    Serial.println("✅ NTP Time synced: " + String(now));
+  Serial.println();
+  
+  if (now >= 1577836800) {
+    // Convert to readable format for verification
+    struct tm timeinfo;
+    localtime_r(&now, &timeinfo);
+    char timeStr[64];
+    strftime(timeStr, sizeof(timeStr), "%Y-%m-%d %H:%M:%S", &timeinfo);
+    Serial.println("✅ NTP Time synced: " + String(now) + " (" + String(timeStr) + ")");
+    
+    // Verify time is reasonable (not too far in future)
+    if (now > 2000000000) {  // After 2033
+      Serial.println("⚠️ WARNING: System time seems too far in future!");
+    }
   } else {
-    Serial.println("❌ NTP sync failed after 30 retries");
-    return; // Don't proceed without valid time
+    Serial.println("❌ NTP sync failed after " + String(maxRetries) + " retries");
+    Serial.println("   Current time value: " + String(now));
+    Serial.println("   Device will continue but timestamps may be incorrect");
+    // Don't return - allow device to continue with wrong time
   }
   
   // STEP 2: Configure SSL
@@ -4543,6 +4602,8 @@ void initializeFirebase() {
   // You can comment out setCACert if you want, but setInsecure() is what makes it work:
   // secure.setCACert(root_ca);
   secure.setInsecure();   // 👈 TEMP: skip certificate verification
+  // Note: setBufferSizes() may not be available in all ESP32 Arduino core versions
+  // If you have connection issues, try updating your ESP32 Arduino core library
   
   // STEP 3: Authenticate with Firebase (only after time is synced)
   if (ensureToken()) {
@@ -4578,9 +4639,22 @@ void sendHeartbeat() {
     return;
   }
   
-  DynamicJsonDocument doc(128);
-  doc["timestamp"] = nowMs();  // ✅ Real 64-bit ms timestamp
+  uint64_t timestamp = nowMs();  // ✅ Use milliseconds
+  
+  DynamicJsonDocument doc(512);
+  doc["timestamp"] = timestamp;  // ✅ Milliseconds
   doc["status"] = "online";
+  
+  // Include door status if door sensor is available
+${_generateHeartbeatDoorStatus(selectedSensors)}
+  
+  // Include temperature (use default values for heartbeat)
+${_generateHeartbeatTemperature(selectedSensors)}
+  
+  // Include vibration only if vibration sensor is configured
+${_generateHeartbeatVibration(selectedSensors)}
+  
+  doc["serviceStatus"] = "OK";
   
   String payload;
   serializeJson(doc, payload);
@@ -4594,7 +4668,7 @@ void sendHeartbeat() {
     // Write to debug log
     String debugPath = String("/devices/") + DEVICE_ID + "/debugLogs.json";
     DynamicJsonDocument debugDoc(256);
-    debugDoc["timestamp"] = nowMs();  // ✅ Real 64-bit ms timestamp
+    debugDoc["timestamp"] = timestamp;
     debugDoc["level"] = "error";
     debugDoc["message"] = "Failed to send heartbeat";
     String debugPayload;
@@ -4685,8 +4759,9 @@ void sendAlert(const String& alertType, const String& severity, const String& me
     String code = '';
     
     if (sensors.contains('door')) {
-      code += '// Forward declaration\n';
+      code += '// Forward declarations\n';
       code += 'bool readDoorOpen();\n';
+      code += 'void updateDoorStatusImmediately(bool doorOpen);\n';
     }
     
     return code;
@@ -4721,7 +4796,14 @@ bool tempLowAlertSent = false;
   }
   
   String _generateSensorRequirements(List<String> sensors) {
-    if (sensors.contains('temperature')) return '\n * - Temperature sensor (DS18B20)';
+    if (sensors.contains('temperature')) {
+      final sensorType = _getTemperatureSensorType();
+      if (sensorType == 'max31865') {
+        return '\n * - Temperature sensor (MAX31865 with RTD/PT100)';
+      } else {
+        return '\n * - Temperature sensor (DS18B20)';
+      }
+    }
     if (sensors.contains('humidity')) return '\n * - Humidity sensor';
     if (sensors.contains('door')) return '\n * - Door sensor (magnetic switch)';
     return '';
@@ -4730,8 +4812,15 @@ bool tempLowAlertSent = false;
   String _generateSensorIncludes(List<String> sensors) {
     String includes = '';
     if (sensors.contains('temperature')) {
-      includes += '\n#include <OneWire.h>\n#include <DallasTemperature.h>';
-      includes += '\n\n// DS18B20 constants\n#define DEVICE_DISCONNECTED_C -127';
+      final sensorType = _getTemperatureSensorType();
+      if (sensorType == 'max31865') {
+        includes += '\n#include <SPI.h>';
+        includes += '\n#include <Adafruit_MAX31865.h>';
+        includes += '\n\n// MAX31865 RTD sensor constants';
+      } else {
+        includes += '\n#include <OneWire.h>\n#include <DallasTemperature.h>';
+        includes += '\n\n// DS18B20 constants\n#define DEVICE_DISCONNECTED_C -127';
+      }
     }
     return includes;
   }
@@ -4760,7 +4849,14 @@ bool tempLowAlertSent = false;
       
       switch (sensor) {
         case 'temperature':
-          pins += '#define TEMP_SENSOR_PIN $actualPin  // $commentPrefix temperature sensor on GPIO $actualPin\n';
+          final sensorType = _getTemperatureSensorType();
+          if (sensorType == 'max31865') {
+            pins += '#define TEMP_SENSOR_PIN $actualPin  // $commentPrefix MAX31865 CS (Chip Select) pin on GPIO $actualPin\n';
+            pins += '// MAX31865 uses SPI: MOSI, MISO, SCK pins are hardware SPI (VSPI on ESP32)\n';
+            pins += '// Hardware SPI pins on ESP32: MOSI=23, MISO=19, SCK=18\n';
+          } else {
+            pins += '#define TEMP_SENSOR_PIN $actualPin  // $commentPrefix DS18B20 temperature sensor data pin on GPIO $actualPin\n';
+          }
           break;
         case 'humidity':
           pins += '#define HUMIDITY_SENSOR_PIN $actualPin  // $commentPrefix humidity sensor on GPIO $actualPin\n';
@@ -4791,7 +4887,14 @@ bool tempLowAlertSent = false;
   
   String _generateSensorObjects(List<String> sensors) {
     if (sensors.contains('temperature')) {
-      return '\nOneWire oneWire(TEMP_SENSOR_PIN);\nDallasTemperature tempSensor(&oneWire);';
+      final sensorType = _getTemperatureSensorType();
+      if (sensorType == 'max31865') {
+        // MAX31865 uses SPI, need CS pin and SPI interface
+        // Note: User needs to configure SPI pins (MOSI, MISO, SCK) separately
+        return '\n// MAX31865 RTD sensor (SPI interface)\n// Define SPI pins: CS pin is TEMP_SENSOR_PIN\nAdafruit_MAX31865 rtd = Adafruit_MAX31865(TEMP_SENSOR_PIN);\n// Rref = 430.0 for PT100, 4300.0 for PT1000\n#define RREF 430.0\n#define RNOMINAL 100.0';
+      } else {
+        return '\nOneWire oneWire(TEMP_SENSOR_PIN);\nDallasTemperature tempSensor(&oneWire);';
+      }
     }
     return '';
   }
@@ -4847,19 +4950,74 @@ bool tempLowAlertSent = false;
   }
   
   String _generateLoopCalls(List<String> sensors) {
-    return ''; // Placeholder for sensor-specific loop calls
+    // Door monitoring needs to run continuously in loop for immediate updates
+    if (sensors.contains('door')) {
+      return '''  // Check door status continuously for immediate updates and alerts
+  bool currentDoorState = readDoorOpen();
+  
+  // Detect door state change
+  if (currentDoorState != lastDoorState) {
+    if (currentDoorState) {
+      // Door just opened
+      doorOpenStartTime = millis();
+      doorOpenAlertSent = false;
+      Serial.println("🚪 Door opened at " + String(millis()) + " ms");
+      
+      // Update Firebase immediately with door open status
+      updateDoorStatusImmediately(true);
+    } else {
+      // Door just closed
+      doorOpenStartTime = 0;
+      doorOpenAlertSent = false;
+      Serial.println("🚪 Door closed at " + String(millis()) + " ms");
+      
+      // Update Firebase immediately with door closed status
+      updateDoorStatusImmediately(false);
+    }
+    lastDoorState = currentDoorState;
+  }
+  
+  // Check if door has been open too long (10 seconds)
+  if (currentDoorState && doorOpenStartTime > 0 && !doorOpenAlertSent) {
+    unsigned long doorOpenDuration = (millis() - doorOpenStartTime) / 1000;  // Convert to seconds
+    if (doorOpenDuration >= DOOR_OPEN_ALERT_SECONDS) {
+      sendAlert("door_open_long", "warning", 
+                "Door has been open for " + String(doorOpenDuration) + " seconds");
+      doorOpenAlertSent = true;
+    }
+  }
+  
+  // Reset door alert if door closes
+  if (!currentDoorState && doorOpenAlertSent) {
+    doorOpenAlertSent = false;
+  }
+''';
+    }
+    return '';
   }
   
   String _generateSensorInit(List<String> sensors) {
     String code = '';
     
     if (sensors.contains('temperature')) {
-      code += '  tempSensor.begin();\n  Serial.println("Temperature sensor initialized");\n';
+      final sensorType = _getTemperatureSensorType();
+      if (sensorType == 'max31865') {
+        code += '  // Initialize MAX31865 RTD sensor (SPI)\n';
+        code += '  // ESP32 uses hardware SPI by default, but SPI.begin() is good practice\n';
+        code += '  SPI.begin();  // Initialize SPI interface\n';
+        code += '  rtd.begin(MAX31865_3WIRE);  // Use 3-wire configuration for PT100\n';
+        code += '  Serial.println("MAX31865 RTD temperature sensor initialized");\n';
+      } else {
+        code += '  tempSensor.begin();\n';
+        code += '  tempSensor.setResolution(12);  // 9–12 bits, 12 = highest precision\n';
+        code += '  Serial.println("DS18B20 temperature sensor initialized");\n';
+      }
     }
     
     if (sensors.contains('door')) {
       code += '  // Initialize door state baseline to avoid spamming first change\n';
       code += '  lastDoorState = readDoorOpen();\n';
+      code += '  Serial.println("🚪 Initial door state: " + String(lastDoorState ? "OPEN" : "CLOSED"));\n';
     }
     
     if (code.isEmpty) {
@@ -4877,14 +5035,22 @@ bool tempLowAlertSent = false;
     String code = '''
   // Read all sensors
   DeviceData data;
-  data.timestamp = nowMs();  // ✅ Real 64-bit ms timestamp (NTP-synced)
+  uint64_t timestamp = nowMs();  // ✅ Real 64-bit ms timestamp (NTP-synced)
+  
+  // Validate timestamp is reasonable
+  if (timestamp < 1577836800000ULL || timestamp > 4102444800000ULL) {
+    Serial.println("⚠️ WARNING: Invalid timestamp: " + String(timestamp));
+    Serial.println("   Skipping this data point");
+    return;
+  }
+  
+  data.timestamp = timestamp;
   data.status = "online";
   
   // Build JSON document for liveData
-  DynamicJsonDocument liveDoc(512);
-  liveDoc["timestamp"] = data.timestamp;
+  DynamicJsonDocument liveDoc(1024);
+  liveDoc["timestamp"] = timestamp;  // ✅ Milliseconds
   liveDoc["status"] = "online";
-  liveDoc["deviceId"] = DEVICE_ID;
 ''';
     
     // Add sensor readings based on selected sensors
@@ -4895,13 +5061,18 @@ bool tempLowAlertSent = false;
   
   // Read temperature sensor
   float temp = readExternalTemperature();
-  if (isnan(temp)) {
+  bool sensorError = isnan(temp);
+  if (sensorError) {
     Serial.println("❌ Temperature sensor error");
     data.status = "sensor_error";
     temp = -99.0;
   }
   data.temperature = temp;
-  liveDoc["temperatureC"] = temp;
+  
+  // ✅ temperatureC as object with air and mass (app can handle both formats)
+  JsonObject tempObj = liveDoc.createNestedObject("temperatureC");
+  tempObj["air"] = temp;      // Air temperature
+  tempObj["mass"] = temp;     // Mass temperature (same as air for single sensor)
   
   // Check temperature thresholds (if configured)${_generateTemperatureAlertChecks()}
 ''';
@@ -5007,12 +5178,13 @@ bool tempLowAlertSent = false;
   String livePath = String("/devices/") + DEVICE_ID + "/liveData.json";
   if (httpPutJsonAuth(livePath, livePayload)) {
     Serial.println("✅ Live data sent to Firebase");
+    Serial.println("   Timestamp: " + String(timestamp) + " ms");
   } else {
     Serial.println("❌ Failed to send live data");
     // Write to debug log
     String debugPath = String("/devices/") + DEVICE_ID + "/debugLogs.json";
     DynamicJsonDocument debugDoc(256);
-    debugDoc["timestamp"] = nowMs();  // ✅ Real 64-bit ms timestamp
+    debugDoc["timestamp"] = timestamp;
     debugDoc["level"] = "error";
     debugDoc["message"] = "Failed to send liveData";
     String debugPayload;
@@ -5022,6 +5194,13 @@ bool tempLowAlertSent = false;
   
   // Build and upload timeseries data
   time_t nowSec = time(nullptr);
+  
+  // Validate time before using
+  if (nowSec < 1577836800) {
+    Serial.println("⚠️ WARNING: Invalid system time for date calculation, skipping timeseries");
+    return;
+  }
+  
   struct tm tmNow;
   localtime_r(&nowSec, &tmNow);
   
@@ -5033,18 +5212,23 @@ bool tempLowAlertSent = false;
   snprintf(minuteKey, sizeof(minuteKey), "%02d%02d",
            tmNow.tm_hour, tmNow.tm_min);
   
-  // Build timeseries JSON (same data as liveData)
-  DynamicJsonDocument tsDoc(512);
-  tsDoc["timestamp"] = data.timestamp;
+  // Build timeseries JSON - MUST match structure app expects
+  DynamicJsonDocument tsDoc(1024);
+  tsDoc["timestamp"] = timestamp;  // ✅ Milliseconds (required)
   tsDoc["status"] = data.status;
-  tsDoc["deviceId"] = DEVICE_ID;
+  tsDoc["deviceId"] = DEVICE_ID;  // ✅ Required by app
 ''';
     
     // Add same sensor fields to timeseries
     for (String sensor in sensors) {
       switch (sensor) {
         case 'temperature':
-          code += '  tsDoc["temperatureC"] = data.temperature;\n';
+          code += '''  // ✅ temperatureC - app can handle both number and object format
+  // Using object format for consistency with liveData
+  JsonObject tsTempObj = tsDoc.createNestedObject("temperatureC");
+  tsTempObj["air"] = data.temperature;
+  tsTempObj["mass"] = data.temperature;
+''';
           break;
         case 'humidity':
           code += '  tsDoc["humidity"] = data.humidity;\n';
@@ -5081,8 +5265,12 @@ bool tempLowAlertSent = false;
                   "/" + dateKey +
                   "/" + minuteKey + ".json";
   
+  Serial.println("📤 Sending timeseries to: " + tsPath);
+  Serial.println("   Date: " + String(dateKey) + ", Time: " + String(minuteKey));
+  Serial.println("   Timestamp: " + String(timestamp) + " ms");
+  
   if (httpPutJsonAuth(tsPath, tsPayload)) {
-    Serial.println("📈 Timeseries data sent");
+    Serial.println("📈 Timeseries data sent successfully");
   } else {
     Serial.println("❌ Failed to send timeseries");
   }
@@ -5101,7 +5289,44 @@ bool tempLowAlertSent = false;
     for (String sensor in sensors) {
       switch (sensor) {
         case 'temperature':
-          code += '''
+          final sensorType = _getTemperatureSensorType();
+          if (sensorType == 'max31865') {
+            code += '''
+float readExternalTemperature() {
+  // Read RTD temperature using MAX31865
+  uint16_t rtdValue = rtd.readRTD();
+  
+  // Check for faults
+  uint8_t fault = rtd.readFault();
+  if (fault) {
+    Serial.println("❌ MAX31865 RTD fault: 0x" + String(fault, HEX));
+    rtd.clearFault();
+    return NAN;
+  }
+  
+  // Calculate RTD resistance
+  float rtdResistance = (float)rtdValue;
+  rtdResistance /= 32768;
+  rtdResistance *= RREF;
+  
+  // Calculate temperature using Callendar-Van Dusen equation (simplified)
+  // For PT100: R = R0 * (1 + A*T + B*T^2) where A = 3.9083e-3, B = -5.775e-7
+  // Simplified linear approximation: T = (R/R0 - 1) / alpha, where alpha = 0.00385
+  float temperature = (rtdResistance / RNOMINAL - 1.0) / 0.00385;
+  
+  // Validate temperature range (RTD can measure down to -200°C, up to 850°C)
+  if (temperature < -200.0 || temperature > 850.0) {
+    Serial.println("⚠️ RTD temperature out of range: " + String(temperature));
+    return NAN;
+  }
+  
+  Serial.println("🌡️ RTD Temperature: " + String(temperature) + "°C");
+  return temperature;
+}
+
+''';
+          } else {
+            code += '''
 float readExternalTemperature() {
   tempSensor.requestTemperatures();
   float t = tempSensor.getTempCByIndex(0);
@@ -5113,11 +5338,12 @@ float readExternalTemperature() {
     Serial.println("⚠️ Temperature out of range: " + String(t));
     return NAN;
   }
-  Serial.println("🌡️ Temperature: " + String(t) + "°C");
+  Serial.println("🌡️ DS18B20 Temperature: " + String(t) + "°C");
   return t;
 }
 
 ''';
+          }
           break;
         case 'humidity':
           code += '''
@@ -5142,9 +5368,9 @@ float readHumidity() {
           code += '''
 bool readDoorOpen() {
   // Read door sensor (magnetic switch with pull-up)
-  // LOW = door open (magnet away), HIGH = door closed (magnet near)
+  // HIGH = door open (magnet away), LOW = door closed (magnet near)
   int doorState = digitalRead(DOOR_SENSOR_PIN);
-  bool isOpen = (doorState == LOW);
+  bool isOpen = (doorState == HIGH);
   Serial.println(isOpen ? "🚪 Door: OPEN" : "🚪 Door: CLOSED");
   return isOpen;
 }
@@ -5213,7 +5439,101 @@ float readVibration() {
       }
     }
     
+    // Add updateDoorStatusImmediately function if door sensor is present
+    if (sensors.contains('door')) {
+      code += '''
+// Update door status immediately in Firebase when door state changes
+// Uses path-based updates to preserve existing liveData fields
+void updateDoorStatusImmediately(bool doorOpen) {
+  if (!wifiConnected) {
+    Serial.println("❌ Cannot update door status: WiFi not connected");
+    return;
+  }
+
+  if (!ensureToken()) {
+    Serial.println("❌ No auth token available for door status update");
+    return;
+  }
+
+  uint64_t timestamp = nowMs();
+  
+  // Update door field directly (path-based update preserves other fields)
+  String doorPath = String("/devices/") + DEVICE_ID + "/liveData/door.json";
+  String doorValue = String(doorOpen ? 0 : 1);  // 0 = open, 1 = closed
+  
+  String url = "https://" + String(FIREBASE_HOST) + doorPath + "?auth=" + idToken;
+  
+  if (!http.begin(secure, url)) {
+    Serial.println("❌ Failed to begin HTTP connection for door update");
+    return;
+  }
+  
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(10000);  // 10 second timeout for quick updates
+  int code = http.PUT(doorValue);
+  http.end();
+  
+  // Update doorStatus field
+  String doorStatusPath = String("/devices/") + DEVICE_ID + "/liveData/doorStatus.json";
+  String doorStatusValue = "\\"" + String(doorOpen ? "open" : "closed") + "\\"";
+  
+  url = "https://" + String(FIREBASE_HOST) + doorStatusPath + "?auth=" + idToken;
+  
+  if (!http.begin(secure, url)) {
+    Serial.println("❌ Failed to begin HTTP connection for doorStatus update");
+    return;
+  }
+  
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(10000);
+  int code2 = http.PUT(doorStatusValue);
+  http.end();
+  
+  // Update timestamp
+  String timestampPath = String("/devices/") + DEVICE_ID + "/liveData/timestamp.json";
+  String timestampValue = String(timestamp);
+  
+  url = "https://" + String(FIREBASE_HOST) + timestampPath + "?auth=" + idToken;
+  
+  if (!http.begin(secure, url)) {
+    return;
+  }
+  
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(10000);
+  int code3 = http.PUT(timestampValue);
+  http.end();
+  
+  if (code == 200 || code == 204) {
+    Serial.println("✅ Door status updated immediately: " + String(doorOpen ? "OPEN" : "CLOSED"));
+  } else {
+    Serial.println("⚠️ Door status update returned code: " + String(code));
+  }
+}
+
+''';
+    }
+    
     return code;
+  }
+  
+  /// Determine temperature sensor type based on temperature range
+  /// Returns 'max31865' if min < -50°C (ultra-low freezer), 'ds18b20' otherwise
+  String _getTemperatureSensorType() {
+    if (!_selectedSensors['temperature']!) {
+      return 'ds18b20'; // Default
+    }
+    
+    final tempRange = _sensorRanges['temperature'];
+    final tempMin = tempRange?['min'] as double?;
+    
+    // If min temperature is below -50°C, use MAX31865 with RTD (ultra-low freezer)
+    if (tempMin != null && tempMin < -50.0) {
+      return 'max31865';
+    }
+    
+    // Otherwise use DS18B20 (standard range)
+    return 'ds18b20';
   }
   
   String _generateTemperatureAlertChecks() {
@@ -5261,54 +5581,47 @@ float readVibration() {
     return code;
   }
   
-  String _generateAlertChecks(List<String> sensors) {
-    if (sensors.isEmpty) {
-      return '  // No sensors selected - no alerts to check';
-    }
-    
-    String code = '';
-    
-    // Door open duration check (logical alert - runs continuously in loop)
+  String _generateHeartbeatDoorStatus(List<String> sensors) {
     if (sensors.contains('door')) {
-      code += '''
-  // Check door open duration (logical alert)
-  bool currentDoorState = readDoorOpen();
-  if (currentDoorState != lastDoorState) {
-    if (currentDoorState) {
-      // Door just opened
-      doorOpenStartTime = millis();
-      doorOpenAlertSent = false;
-      Serial.println("🚪 Door opened");
-    } else {
-      // Door just closed
-      doorOpenStartTime = 0;
-      doorOpenAlertSent = false;
-      Serial.println("🚪 Door closed");
-    }
-    lastDoorState = currentDoorState;
-  }
-  
-  // Check if door has been open too long
-  if (currentDoorState && doorOpenStartTime > 0 && !doorOpenAlertSent) {
-    unsigned long doorOpenDuration = (millis() - doorOpenStartTime) / 1000;  // Convert to seconds
-    if (doorOpenDuration >= DOOR_OPEN_ALERT_SECONDS) {
-      sendAlert("door_open_long", "warning", 
-                "Door has been open for " + String(doorOpenDuration) + " seconds");
-      doorOpenAlertSent = true;
-    }
-  }
-  
-  // Reset door alert if door closes
-  if (!currentDoorState && doorOpenAlertSent) {
-    doorOpenAlertSent = false;
-  }
+      return '''  // Read door sensor
+  bool doorOpen = readDoorOpen();
+  doc["door"] = doorOpen ? 0 : 1;
+  doc["doorStatus"] = doorOpen ? "open" : "closed";
 ''';
     }
-    
-    // Note: Temperature alerts are checked in collectAndSendData() after reading sensors
+    return '''  // Default door status (closed) if no door sensor
+  doc["door"] = 1;
+  doc["doorStatus"] = "closed";
+''';
+  }
+  
+  String _generateHeartbeatTemperature(List<String> sensors) {
+    if (sensors.contains('temperature')) {
+      return '''  // Include temperature (use default values for heartbeat)
+  JsonObject tempObj = doc.createNestedObject("temperatureC");
+  tempObj["air"] = -80.0;  // Default for heartbeat
+  tempObj["mass"] = -75.0;
+''';
+    }
+    return '''  // No temperature sensor - skip temperatureC
+''';
+  }
+
+  String _generateHeartbeatVibration(List<String> sensors) {
+    if (sensors.contains('vibration')) {
+      return '''  // Include vibration (use default value for heartbeat)
+  doc["vibRms"] = 0.0;
+''';
+    }
+    return '''  // No vibration sensor - skip vibRms
+''';
+  }
+  
+  String _generateAlertChecks(List<String> sensors) {
+    // Door monitoring is now in _generateLoopCalls() for immediate updates
+    // Temperature alerts are checked in collectAndSendData() after reading sensors
     // Other sensor alerts can be added here or in collectAndSendData()
-    
-    return code;
+    return '  // Sensor alerts are handled in loop() and collectAndSendData()';
   }
   
   /// Build custom ESP32 pin visual model with highlighted recommended pins
@@ -5378,7 +5691,7 @@ float readVibration() {
                       child: _buildPinVisual(
                         pin,
                         isAssigned,
-                        isAssigned ? getSensorColor(assignedSensor!) : null,
+                        isAssigned ? getSensorColor(assignedSensor) : null,
                         assignedSensor,
                         sensors,
                         isRecommended && !isAssigned,
@@ -5432,7 +5745,7 @@ float readVibration() {
                       child: _buildPinVisual(
                         pin,
                         isAssigned,
-                        isAssigned ? getSensorColor(assignedSensor!) : null,
+                        isAssigned ? getSensorColor(assignedSensor) : null,
                         assignedSensor,
                         sensors,
                         isRecommended && !isAssigned,

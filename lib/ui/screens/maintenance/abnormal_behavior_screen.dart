@@ -36,7 +36,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
         return;
       }
       
-      final devices = devicesData as Map<dynamic, dynamic>;
+      final devices = devicesData;
       final newDeviceNames = <String, String>{};
       
       Future.microtask(() {
@@ -242,7 +242,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
           final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
           final thresh = threshold is num ? threshold.toDouble() : (double.tryParse(threshold.toString()) ?? 0);
           final direction = typeLower.contains('high') ? 'above' : 'below';
-          return 'Humidity ${direction} normal: ${val.toStringAsFixed(1)}% (threshold: ${thresh.toStringAsFixed(1)}%)';
+          return 'Humidity $direction normal: ${val.toStringAsFixed(1)}% (threshold: ${thresh.toStringAsFixed(1)}%)';
         } else if (value != null) {
           final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
           return 'Humidity anomaly: ${val.toStringAsFixed(1)}%';
@@ -261,7 +261,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
           final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
           final thresh = threshold is num ? threshold.toDouble() : (double.tryParse(threshold.toString()) ?? 0);
           final direction = typeLower.contains('high') ? 'above' : 'below';
-          return '$gas concentration ${direction} normal: ${val.toStringAsFixed(1)}% (threshold: ${thresh.toStringAsFixed(1)}%)';
+          return '$gas concentration $direction normal: ${val.toStringAsFixed(1)}% (threshold: ${thresh.toStringAsFixed(1)}%)';
         } else if (value != null) {
           final val = value is num ? value.toDouble() : (double.tryParse(value.toString()) ?? 0);
           return '$gas anomaly: ${val.toStringAsFixed(1)}%';
@@ -275,7 +275,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
       if (meta != null) {
         final sensorType = meta['sensorType'] ?? meta['sensor'];
         if (sensorType != null) {
-          return '${sensorType} sensor issue detected';
+          return '$sensorType sensor issue detected';
         }
       }
       return 'Sensor anomaly detected';

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../core/utils/debug_logger.dart';
-import 'app_error_handler.dart';
 
 class NetworkService {
   static final NetworkService _instance = NetworkService._internal();

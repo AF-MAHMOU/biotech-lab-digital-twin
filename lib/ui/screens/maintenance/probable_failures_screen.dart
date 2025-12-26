@@ -82,7 +82,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
         return;
       }
       
-      final devices = devicesData as Map<dynamic, dynamic>;
+      final devices = devicesData;
       final newDeviceNames = <String, String>{};
       final newAvailableDevices = <String, Map<String, dynamic>>{};
       
@@ -191,7 +191,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           return;
         }
         
-        final data = analyticsData as Map<dynamic, dynamic>;
+        final data = analyticsData;
         
         Future.microtask(() {
           if (!mounted) return;
@@ -462,11 +462,11 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
       urgency = 'Urgent';
       urgencyColor = AppColors.error;
     } else if (isHigh || rulDays < 60) {
-      recommendation = 'Schedule maintenance within ${rulDays} days';
+      recommendation = 'Schedule maintenance within $rulDays days';
       urgency = 'High Priority';
       urgencyColor = AppColors.warning;
     } else {
-      recommendation = 'Maintenance recommended within ${rulDays} days';
+      recommendation = 'Maintenance recommended within $rulDays days';
       urgency = 'Medium Priority';
       urgencyColor = AppColors.warning;
     }
@@ -769,13 +769,13 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
     
     // Group by system type
     final Map<String, List<String>> errorsBySystem = {};
-    allErrorTypes.forEach((error) {
+    for (var error in allErrorTypes) {
       final issues = _mapPredictionsToIssues([error]);
       if (issues.isNotEmpty) {
         final system = issues.first.system;
         errorsBySystem.putIfAbsent(system, () => []).add(error);
       }
-    });
+    }
     
     showDialog(
       context: context,
@@ -1140,7 +1140,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                             ),
                           ),
                         );
-                      }).toList(),
+                      }),
                       // Fill remaining space if odd number of devices
                       if (deviceEntries.length == 1)
                         const Expanded(child: SizedBox()),

@@ -404,7 +404,7 @@ class _DeviceComparisonScreenState extends State<DeviceComparisonScreen> {
               switch (metric) {
                 case 'Temperature':
                   return data.temperatureC != null
-                      ? '${data.temperatureC!.toStringAsFixed(1)}°C'
+                      ? '${data.temperatureC.toStringAsFixed(1)}°C'
                       : 'N/A';
                 case 'Humidity':
                   return data.humidity != null
@@ -420,7 +420,7 @@ class _DeviceComparisonScreenState extends State<DeviceComparisonScreen> {
                       : 'N/A';
                 case 'Vibration':
                   return data.vibRms != null
-                      ? '${data.vibRms!.toStringAsFixed(2)}'
+                      ? data.vibRms!.toStringAsFixed(2)
                       : 'N/A';
                 case 'Door':
                   return data.doorStatus ?? 'N/A';
@@ -506,7 +506,7 @@ class _DeviceComparisonScreenState extends State<DeviceComparisonScreen> {
               textAlign: TextAlign.center,
             ),
           );
-        }).toList(),
+        }),
       ],
     );
   }

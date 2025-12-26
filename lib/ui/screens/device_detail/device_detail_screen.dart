@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'dart:async';
+import 'dart:math' show sqrt;
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_text.dart';
@@ -35,7 +36,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   
   // Graph control states
   String _selectedChartHeight = 'Medium';
-  bool _showCustomTimeDialog = false;
+  final bool _showCustomTimeDialog = false;
   int _customDays = 7;
   
   // Data availability tracking
@@ -125,7 +126,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       final startDate = _getStartDateForTimeRange(_selectedTimeRange);
       
       final data = await deviceProvider.getTimeseriesData(
-        widget.device.id!,
+        widget.device.id,
         startDate,
         endDate,
       );
@@ -147,7 +148,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     setState(() => _isLoadingLatestData = true);
 
     try {
-      final latestEntry = await _rtdbSource.getLatestTimeseriesEntry(widget.device.id!);
+      final latestEntry = await _rtdbSource.getLatestTimeseriesEntry(widget.device.id);
       
       if (mounted) {
         setState(() {
@@ -178,29 +179,95 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     };
   }
 
-  List<String> _getAvailableMetrics() {
-    final deviceName = widget.device.name?.toLowerCase() ?? '';
-    final deviceType = widget.device.type?.toLowerCase() ?? '';
+  /// Detect available sensors from actual data (liveData or timeseries)
+  Set<String> _detectAvailableSensors() {
+    final sensors = <String>{};
     
-    if (deviceType == 'incubator' || deviceName.contains('incubator')) {
-      return [
-        'Temperature (°C)',
-        'Temperature (°F)',
-        'Humidity (%)',
-        'CO₂ (%)',
-        'O₂ (%)',
-      ];
-    } else if (deviceType == 'freezer' || deviceName.contains('freezer')) {
-      return [
-        'Temperature Air (°C)',
-        'Temperature Mass (°C)', 
-        'Temperature (°C)',
-        'Temperature (°F)',
-        'Vibration (RMS)',
-      ];
-    } else {
-      return ['Temperature (°C)'];
+    // Check liveData first
+    final liveData = widget.device.liveData;
+    if (liveData != null) {
+      // Temperature is always present (required field)
+      sensors.add('temperature');
+      
+      // Check if temperature is nested (has air/mass) or flat
+      if (liveData.temperatureC != null) {
+        // Temperature exists - check if we have nested structure in timeseries
+        final tempData = _timeseriesData.isNotEmpty ? _timeseriesData.first['temperatureC'] : null;
+        if (tempData is Map) {
+          sensors.add('temperature_air');
+          sensors.add('temperature_mass');
+        }
+      }
+      
+      if (liveData.humidity != null) sensors.add('humidity');
+      if (liveData.co2 != null) sensors.add('co2');
+      if (liveData.o2 != null) sensors.add('o2');
+      if (liveData.doorStatus != null) sensors.add('door');
+      if (liveData.vibRms != null) sensors.add('vibration');
     }
+    
+    // Also check timeseries data for more complete sensor detection
+    if (_timeseriesData.isNotEmpty) {
+      final sampleData = _timeseriesData.first;
+      
+      // Check temperature structure
+      if (sampleData['temperatureC'] != null) {
+        sensors.add('temperature');
+        if (sampleData['temperatureC'] is Map) {
+          sensors.add('temperature_air');
+          sensors.add('temperature_mass');
+        }
+      }
+      
+      if (sampleData['humidity'] != null) sensors.add('humidity');
+      if (sampleData['co2Percent'] != null || sampleData['co2'] != null) sensors.add('co2');
+      if (sampleData['o2Percent'] != null || sampleData['o2'] != null) sensors.add('o2');
+      if (sampleData['doorStatus'] != null || sampleData['door'] != null) sensors.add('door');
+      if (sampleData['vibRms'] != null) sensors.add('vibration');
+    }
+    
+    return sensors;
+  }
+
+  List<String> _getAvailableMetrics() {
+    final availableSensors = _detectAvailableSensors();
+    final metrics = <String>[];
+    
+    // Temperature metrics (always show base temperature if available)
+    if (availableSensors.contains('temperature')) {
+      // If we have nested temperature (air/mass), show those options
+      if (availableSensors.contains('temperature_air') && availableSensors.contains('temperature_mass')) {
+        metrics.add('Temperature Air (°C)');
+        metrics.add('Temperature Mass (°C)');
+      }
+      // Always show general temperature and Fahrenheit
+      metrics.add('Temperature (°C)');
+      metrics.add('Temperature (°F)');
+    }
+    
+    // Other sensors
+    if (availableSensors.contains('humidity')) {
+      metrics.add('Humidity (%)');
+    }
+    if (availableSensors.contains('co2')) {
+      metrics.add('CO₂ (%)');
+    }
+    if (availableSensors.contains('o2')) {
+      metrics.add('O₂ (%)');
+    }
+    if (availableSensors.contains('vibration')) {
+      metrics.add('Vibration (RMS)');
+    }
+    if (availableSensors.contains('door')) {
+      metrics.add('Door Status');
+    }
+    
+    // Default to temperature if nothing else available
+    if (metrics.isEmpty) {
+      metrics.add('Temperature (°C)');
+    }
+    
+    return metrics;
   }
 
 
@@ -216,6 +283,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       'CO₂ (%)': const MetricConfig(key: 'co2Percent', unit: '%', color: AppColors.error),
       'O₂ (%)': const MetricConfig(key: 'o2Percent', unit: '%', color: AppColors.success),
       'Vibration (RMS)': const MetricConfig(key: 'vibRms', unit: 'g', color: AppColors.secondary),
+      'Door Status': const MetricConfig(key: 'doorStatus', unit: '', color: AppColors.secondary),
     };
     
     return configs[_selectedMetric] ?? defaultConfig;
@@ -251,6 +319,33 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       case 'temperatureF':
         final tempC = _extractValue(data, 'temperatureC');
         return (tempC * 9/5) + 32;
+      
+      case 'doorStatus':
+        // Convert door status to numeric: 1 = open, 0 = closed (for graphing)
+        final doorStatus = data['doorStatus']?.toString().toLowerCase();
+        if (doorStatus == 'open') {
+          return 1.0;
+        } else if (doorStatus == 'closed') {
+          return 0.0;
+        }
+        // Handle legacy door field (1 = closed, 0 = open)
+        final door = data['door'];
+        if (door != null) {
+          return (door == 1 || door == '1') ? 0.0 : 1.0;
+        }
+        return 0.0;
+      
+      case 'humidity':
+        return data['humidity']?.toDouble() ?? 0.0;
+      
+      case 'co2Percent':
+        return data['co2Percent']?.toDouble() ?? data['co2']?.toDouble() ?? 0.0;
+      
+      case 'o2Percent':
+        return data['o2Percent']?.toDouble() ?? data['o2']?.toDouble() ?? 0.0;
+      
+      case 'vibRms':
+        return data['vibRms']?.toDouble() ?? 0.0;
       
       default:
         return data[metricKey]?.toDouble() ?? 0.0;
@@ -465,10 +560,11 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             children: [
               _buildDataQualityIndicator(),
               Expanded(
-              child: _selectedChartHeight == 'Large' && dataPoints > 50
-                  ? _buildInteractiveChart() // Use interactive for large charts
-                  : _buildDeviceChart(),     // Use standard for small/medium
-            ),
+                child: _selectedChartHeight == 'Expanded' || 
+                       (_selectedChartHeight == 'Medium' && dataPoints > 100)
+                    ? _buildInteractiveChart() // Use interactive for Expanded/large datasets
+                    : _buildDeviceChart(),     // Use standard for Compact/small
+              ),
             ],
           ),
         ),
@@ -479,7 +575,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   Widget _buildLoadingIndicator() {
-    return Container(
+    return SizedBox(
       height: 200,
       child: Center(
         child: Column(
@@ -498,7 +594,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   Widget _buildEmptyState() {
-    return Container(
+    return SizedBox(
       height: 200,
       child: Center(
         child: Column(
@@ -522,70 +618,58 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   Widget _buildGraphSizeControls() {
-    return Row(
-      children: [
-        Text(
-          'Chart Size:',
-          style: TextStyle(
-            fontSize: 13,
-            color: AppColors.textSecondary,
-            fontWeight: FontWeight.w500,
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+      decoration: BoxDecoration(
+        color: AppColors.background.withOpacity(0.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border.withOpacity(0.2)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.height, size: 16, color: AppColors.textSecondary),
+          const SizedBox(width: 8),
+          Text(
+            'Chart Height:',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w500,
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Row(
-            children: [
-              _buildSizeButton('Small', 150),
-              const SizedBox(width: 8),
-              _buildSizeButton('Medium', 200),
-              const SizedBox(width: 8),
-              _buildSizeButton('Large', 300),
-            ],
-          ),
-        ),
-      ],
+          const Spacer(),
+          // Increased minimum height for visibility
+          Flexible(child: _buildSizeButton('Compact', 160)),
+          const SizedBox(width: 4),
+          Flexible(child: _buildSizeButton('Medium', 200)),
+          const SizedBox(width: 4),
+          Flexible(child: _buildSizeButton('Expanded', 280)),
+        ],
+      ),
     );
   }
 
   Widget _buildSizeButton(String size, double height) {
     final isSelected = _selectedChartHeight == size;
     
-    return Expanded(
-      child: InkWell(
-        onTap: () => setState(() => _selectedChartHeight = size),
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.primary.withOpacity(0.1) : Colors.white,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: isSelected ? AppColors.primary : AppColors.border.withOpacity(0.3),
-              width: isSelected ? 2 : 1,
-            ),
+    return GestureDetector(
+      onTap: () => setState(() => _selectedChartHeight = size),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primary : AppColors.background,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected ? AppColors.primary : AppColors.border.withOpacity(0.3),
+            width: isSelected ? 2 : 1,
           ),
-          child: Column(
-            children: [
-              Icon(
-                isSelected ? Icons.check_circle : Icons.circle_outlined,
-                color: isSelected ? AppColors.primary : AppColors.textSecondary,
-                size: 16,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                size,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                  color: isSelected ? AppColors.primary : AppColors.textPrimary,
-                ),
-              ),
-              Text(
-                '${height.toInt()}px',
-                style: TextStyle(fontSize: 9, color: AppColors.textSecondary),
-              ),
-            ],
+        ),
+        child: Text(
+          size,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+            color: isSelected ? Colors.white : AppColors.textPrimary,
           ),
         ),
       ),
@@ -1083,7 +1167,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
               ],
             ),
           );
-        }).toList(),
+        }),
         if (allPredictions.length > 3)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -1220,7 +1304,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
               ],
             ),
           );
-        }).toList(),
+        }),
         if (_abnormalBehaviors.length > 3)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -1356,69 +1440,80 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     
     print('🔍 Smart filter input: ${data.length} raw data points');
     
-    // Sort data by timestamp first
+    // IMPORTANT: Only apply filtering for Compact view
+    if (_selectedChartHeight != 'Compact') {
+      print('✅ No filtering needed for ${_selectedChartHeight} view');
+      return data;
+    }
+    
+    // Sort data by timestamp
     data.sort((a, b) => (a['timestamp'] ?? 0).compareTo(b['timestamp'] ?? 0));
     
     // Calculate total time range
     final startTime = data.first['timestamp'] ?? 0;
     final endTime = data.last['timestamp'] ?? 0;
     final totalHours = (endTime - startTime) / (1000 * 60 * 60);
+    final totalDays = totalHours / 24;
     
-    print('📊 Data covers ${totalHours.toStringAsFixed(1)} hours');
+    print('📊 Data covers ${totalHours.toStringAsFixed(1)} hours (${totalDays.toStringAsFixed(1)} days)');
     
-    // Determine target number of points based on chart size and time range
-    final int targetPoints;
-    if (totalHours <= 1) {
-      targetPoints = 60; // 1 point per minute for very short ranges
-    } else if (totalHours <= 24) {
-      targetPoints = 120; // 120 points for daily view
-    } else if (totalHours <= 168) { // 7 days
-      targetPoints = 168; // 1 point per hour for weekly view
+    // FIXED: Filter only for Compact view
+    final double hoursPerPoint;
+    
+    if (totalHours <= 24) {
+      // For 1 day: keep up to 96 points (1 per 15 minutes)
+      hoursPerPoint = 0.25; // 15 minutes = 0.25 hours
+    } else if (totalDays <= 3) {
+      // For 3 days: keep up to 72 points (1 per hour)
+      hoursPerPoint = 1.0; // 1 hour
+    } else if (totalDays <= 7) {
+      // For 7 days: keep up to 84 points (1 per 2 hours)
+      hoursPerPoint = 2.0; // 2 hours
+    } else if (totalDays <= 30) {
+      // For 30 days: keep up to 60 points (1 per 12 hours)
+      hoursPerPoint = 12.0; // 12 hours
     } else {
-      targetPoints = 90; // 90 points for monthly+ view (3 points per day)
+      // For longer: keep up to 60 points (1 per day)
+      hoursPerPoint = 24.0; // 24 hours (1 day)
     }
     
-    // If we have fewer points than target, return all data
-    if (data.length <= targetPoints) {
-      print('✅ No filtering needed: ${data.length} points ≤ $targetPoints target');
-      return data;
-    }
+    print('🎯 Compact view filtering: ${hoursPerPoint}h per point');
     
-    // Use time-based sampling for consistent results
-    final sampledData = _timeBasedSampling(data, targetPoints, totalHours);
+    // Apply time-based sampling
+    final sampledData = _timeBasedSampling(data, hoursPerPoint);
     
-    print('🎯 Smart filter: ${data.length} → ${sampledData.length} data points');
+    print('✅ Compact view filtering: ${data.length} → ${sampledData.length} points');
     return sampledData;
   }
 
   List<Map<String, dynamic>> _timeBasedSampling(
     List<Map<String, dynamic>> data, 
-    int targetPoints, 
-    double totalHours
+    double hoursPerPoint
   ) {
-    if (data.length <= targetPoints) return data;
+    if (data.length <= 1) return data;
     
     final sampledData = <Map<String, dynamic>>[];
-    final double samplingInterval = totalHours / targetPoints; // hours between samples
     
     // Always include first point
     sampledData.add(data.first);
     
-    int nextSampleTime = data.first['timestamp'] ?? 0;
-    int samplingIntervalMs = (samplingInterval * 60 * 60 * 1000).round();
+    int lastSampledTime = data.first['timestamp'] ?? 0;
+    int intervalMs = (hoursPerPoint * 60 * 60 * 1000).round();
     
     for (int i = 1; i < data.length - 1; i++) {
       final currentTime = data[i]['timestamp'] ?? 0;
+      final timeDiff = currentTime - lastSampledTime;
       
-      if (currentTime >= nextSampleTime) {
+      if (timeDiff >= intervalMs) {
         sampledData.add(data[i]);
-        nextSampleTime = currentTime + samplingIntervalMs;
+        lastSampledTime = currentTime;
       }
     }
     
-    // Always include last point if different from last sampled point
-    if (sampledData.last['timestamp'] != data.last['timestamp']) {
-      sampledData.add(data.last);
+    // Always include last point
+    final lastDataPoint = data.last;
+    if (sampledData.isEmpty || sampledData.last['timestamp'] != lastDataPoint['timestamp']) {
+      sampledData.add(lastDataPoint);
     }
     
     return sampledData;
@@ -1533,7 +1628,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                   ],
                 ),
               );
-            }).toList(),
+            }),
           ],
         ),
       ),
@@ -1553,6 +1648,14 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     final densityColor = originalPoints <= 100 ? AppColors.success : 
                         originalPoints <= 500 ? AppColors.warning : AppColors.error;
     
+    // Show actual time range
+    final startTime = filteredData.isNotEmpty 
+        ? DateTime.fromMillisecondsSinceEpoch(filteredData.first['timestamp'] ?? 0)
+        : DateTime.now();
+    final endTime = filteredData.isNotEmpty
+        ? DateTime.fromMillisecondsSinceEpoch(filteredData.last['timestamp'] ?? 0)
+        : DateTime.now();
+    
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -1561,36 +1664,59 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
           bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
         ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.insights_rounded, color: densityColor, size: 16),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Data Density: $densityLevel • $dataPoints/$originalPoints points',
-              style: TextStyle(
+          Row(
+            children: [
+              Icon(Icons.insights_rounded, color: densityColor, size: 16),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Data: $densityLevel • $dataPoints points',
+                  style: TextStyle(
                     color: AppColors.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-              ),
-                ),
-                if (reductionPercent > 0)
-                  Text(
-                    'Smart filtering applied: $reductionPercent% reduction for readability',
-                    style: TextStyle(
-                      color: AppColors.info,
-                      fontSize: 10,
-                    ),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
-              ],
+                ),
+              ),
+            ],
+          ),
+          // Only show filtering message for Compact view
+          if (_selectedChartHeight == 'Compact' && reductionPercent > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Compact view: $reductionPercent% reduction for performance',
+                style: TextStyle(
+                  color: AppColors.info,
+                  fontSize: 10,
+                ),
+              ),
+            ),
+          // Time range label
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '${_formatDateTimeForRange(startTime)} - ${_formatDateTimeForRange(endTime)}',
+              style: TextStyle(
+                color: AppColors.textSecondary.withOpacity(0.8),
+                fontSize: 10,
+              ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  String _formatDateTimeForRange(DateTime dateTime) {
+    final now = DateTime.now();
+    if (dateTime.year == now.year && dateTime.month == now.month && dateTime.day == now.day) {
+      return 'Today ${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}';
+    }
+    return '${dateTime.day}/${dateTime.month} ${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}';
   }
 
   Widget _buildDeviceChart() {
@@ -1616,64 +1742,165 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     final metricConfig = _getMetricConfig();
     final yAxisRange = _calculateYAxisRange(spots);
     
-    return LineChart(
-      LineChartData(
-        gridData: _buildEnhancedGridData(spots.length),
-        titlesData: _buildTitlesData(metricConfig),
-        borderData: FlBorderData(
-          show: true,
-          border: Border(
-            left: BorderSide(color: AppColors.border.withOpacity(0.3)),
-            bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
-            top: BorderSide.none,
-            right: BorderSide.none,
+    // Get device temperature range for out-of-range area
+    double? tempMin, tempMax;
+    if (metricConfig.key == 'temperatureC' || 
+        metricConfig.key == 'temperatureC_air' || 
+        metricConfig.key == 'temperatureC_mass' ||
+        metricConfig.key == 'temperatureF') {
+      final deviceConfig = widget.device.config;
+      if (deviceConfig != null && deviceConfig.tMin != 0 && deviceConfig.tMax != 0) {
+        tempMin = deviceConfig.tMin;
+        tempMax = deviceConfig.tMax;
+      }
+    }
+    
+    // FIX: For compact view, simplify the chart
+    final isCompact = _selectedChartHeight == 'Compact';
+    
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: LineChart(
+        LineChartData(
+          gridData: _buildEnhancedGridData(spots.length, isCompact: isCompact),
+          titlesData: _buildTitlesData(metricConfig),
+          borderData: FlBorderData(
+            show: !isCompact, // Hide border in compact view for more space
+            border: Border(
+              left: BorderSide(color: AppColors.border.withOpacity(0.3)),
+              bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+              top: BorderSide.none,
+              right: BorderSide.none,
+            ),
           ),
+          minY: yAxisRange.min,
+          maxY: yAxisRange.max,
+          lineTouchData: isCompact 
+              ? LineTouchData(enabled: false)
+              : _buildLineTouchData(filteredData, metricConfig),
+          lineBarsData: [
+            _buildChartLineData(spots, metricConfig, isCompact: isCompact),
+            // Only show out-of-range areas in expanded view
+            if (!isCompact && tempMin != null && tempMax != null) 
+              ..._buildOutOfRangeAreas(yAxisRange, tempMin, tempMax, spots.length),
+          ],
+          // Only show extra lines in expanded view
+          extraLinesData: (!isCompact && tempMin != null && tempMax != null)
+              ? ExtraLinesData(
+                  horizontalLines: [
+                    // Red line at max temperature
+                    HorizontalLine(
+                      y: tempMax,
+                      color: AppColors.error.withOpacity(0.5),
+                      strokeWidth: 2,
+                      dashArray: [5, 5],
+                      label: HorizontalLineLabel(
+                        show: true,
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 8),
+                        style: TextStyle(
+                          color: AppColors.error,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        labelResolver: (line) => 'Max: ${tempMax!.toStringAsFixed(1)}°C',
+                      ),
+                    ),
+                    // Red line at min temperature
+                    HorizontalLine(
+                      y: tempMin,
+                      color: AppColors.error.withOpacity(0.5),
+                      strokeWidth: 2,
+                      dashArray: [5, 5],
+                      label: HorizontalLineLabel(
+                        show: true,
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 8),
+                        style: TextStyle(
+                          color: AppColors.error,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        labelResolver: (line) => 'Min: ${tempMin!.toStringAsFixed(1)}°C',
+                      ),
+                    ),
+                  ],
+                )
+              : null,
         ),
-        minY: yAxisRange.min,
-        maxY: yAxisRange.max,
-        lineBarsData: [
-          _buildChartLineData(spots, metricConfig),
-        ],
       ),
     );
   }
 
   List<FlSpot> _prepareChartSpots(List<Map<String, dynamic>> filteredData) {
     final metricConfig = _getMetricConfig();
-    final bool shouldSimplify = filteredData.length > 100;
     
-    if (!shouldSimplify) {
-      // For small datasets, show all points
-    return filteredData.asMap().entries.map((entry) {
-      final index = entry.key;
-      final dataPoint = entry.value;
-      final value = _extractValue(dataPoint, metricConfig.key);
-      return FlSpot(index.toDouble(), value);
-    }).toList();
+    if (filteredData.isEmpty) return [];
+    
+    final bool isDoorStatus = metricConfig.key == 'doorStatus';
+    final isCompact = _selectedChartHeight == 'Compact';
+    
+    // For Medium/Expanded views, show all data points
+    if (!isCompact) {
+      return filteredData.asMap().entries.map((entry) {
+        final index = entry.key;
+        final dataPoint = entry.value;
+        final value = _extractValue(dataPoint, metricConfig.key);
+        // For door status, ensure clean 0 or 1 values
+        final cleanValue = isDoorStatus 
+            ? (value > 0.5 ? 1.0 : 0.0)
+            : value;
+        return FlSpot(index.toDouble(), cleanValue);
+      }).toList();
     }
     
-    // For large datasets, use simplified rendering
-    return _prepareSimplifiedSpots(filteredData, metricConfig);
+    // For Compact view, use optimization
+    if (filteredData.length <= 50) {
+      // Small dataset: show all points
+      return filteredData.asMap().entries.map((entry) {
+        final index = entry.key;
+        final dataPoint = entry.value;
+        final value = _extractValue(dataPoint, metricConfig.key);
+        // For door status, ensure clean 0 or 1 values
+        final cleanValue = isDoorStatus 
+            ? (value > 0.5 ? 1.0 : 0.0)
+            : value;
+        return FlSpot(index.toDouble(), cleanValue);
+      }).toList();
+    }
+    
+    // For larger datasets in Compact view, use optimized rendering
+    return _prepareOptimizedSpots(filteredData, metricConfig);
   }
 
-  List<FlSpot> _prepareSimplifiedSpots(List<Map<String, dynamic>> data, MetricConfig metricConfig) {
+  List<FlSpot> _prepareOptimizedSpots(List<Map<String, dynamic>> data, MetricConfig metricConfig) {
     final spots = <FlSpot>[];
-    final int simplificationFactor = (data.length / 150).ceil(); // Target ~150 points
+    final bool isDoorStatus = metricConfig.key == 'doorStatus';
     
-    for (int i = 0; i < data.length; i += simplificationFactor) {
-      if (i < data.length) {
+    // Use time-based compression
+    final totalPoints = data.length;
+    final compressionFactor = (totalPoints / 100).ceil(); // Target ~100 points
+    
+    for (int i = 0; i < totalPoints; i += compressionFactor) {
+      if (i < totalPoints) {
         final value = _extractValue(data[i], metricConfig.key);
-        spots.add(FlSpot((i / simplificationFactor).toDouble(), value));
+        // For door status, ensure clean 0 or 1 values
+        final cleanValue = isDoorStatus 
+            ? (value > 0.5 ? 1.0 : 0.0)
+            : value;
+        spots.add(FlSpot((i / compressionFactor).toDouble(), cleanValue));
       }
     }
     
-    // Ensure last point is always included
-    if (spots.isEmpty || spots.last.x != (data.length - 1) / simplificationFactor) {
+    // Ensure last point is included
+    if (spots.isEmpty || spots.last.x != (totalPoints - 1) / compressionFactor) {
       final lastValue = _extractValue(data.last, metricConfig.key);
-      spots.add(FlSpot(((data.length - 1) / simplificationFactor).toDouble(), lastValue));
+      final cleanLastValue = isDoorStatus 
+          ? (lastValue > 0.5 ? 1.0 : 0.0)
+          : lastValue;
+      spots.add(FlSpot(((totalPoints - 1) / compressionFactor).toDouble(), cleanLastValue));
     }
     
-    print('📈 Simplified ${data.length} points → ${spots.length} spots (factor: $simplificationFactor)');
     return spots;
   }
 
@@ -1697,45 +1924,111 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     );
   }
 
-  FlGridData _buildEnhancedGridData(int spotCount) {
+  FlGridData _buildEnhancedGridData(int spotCount, {bool isCompact = false}) {
     final bool isHighDensity = spotCount > 100;
+    final metricConfig = _getMetricConfig();
+    final bool isDoorStatus = metricConfig.key == 'doorStatus';
+    
+    // Get device temperature range for grid line highlighting
+    double? tempMin, tempMax;
+    if (metricConfig.key == 'temperatureC' || 
+        metricConfig.key == 'temperatureC_air' || 
+        metricConfig.key == 'temperatureC_mass' ||
+        metricConfig.key == 'temperatureF') {
+      final deviceConfig = widget.device.config;
+      if (deviceConfig != null && deviceConfig.tMin != 0 && deviceConfig.tMax != 0) {
+        tempMin = deviceConfig.tMin;
+        tempMax = deviceConfig.tMax;
+      }
+    }
     
     return FlGridData(
-      show: true,
-      drawVerticalLine: !isHighDensity, // Hide vertical grid for high density
-      drawHorizontalLine: true,
+      show: !isCompact, // Hide grid in compact view
+      drawVerticalLine: spotCount <= 50 && !isCompact,
+      drawHorizontalLine: !isCompact,
       getDrawingHorizontalLine: (value) {
+        // Special handling for door status
+        if (isDoorStatus && ((value - 0).abs() < 0.01 || (value - 1).abs() < 0.01)) {
+          final isOpen = (value - 1).abs() < 0.01;
+          return FlLine(
+            color: isOpen ? AppColors.error.withOpacity(0.3) : AppColors.success.withOpacity(0.3),
+            strokeWidth: 1.5,
+          );
+        }
+        
+        // Highlight temperature range boundaries
+        if (tempMin != null && (value - tempMin).abs() < 0.5) {
+          return FlLine(
+            color: AppColors.error.withOpacity(0.4),
+            strokeWidth: 2,
+            dashArray: [5, 5],
+          );
+        }
+        if (tempMax != null && (value - tempMax).abs() < 0.5) {
+          return FlLine(
+            color: AppColors.error.withOpacity(0.4),
+            strokeWidth: 2,
+            dashArray: [5, 5],
+          );
+        }
+        
+        // For other metrics, show fewer grid lines for cleaner look
         return FlLine(
-          color: AppColors.border.withOpacity(isHighDensity ? 0.05 : 0.1),
-          strokeWidth: isHighDensity ? 0.5 : 1,
-          dashArray: isHighDensity ? [3, 3] : null,
+          color: AppColors.border.withOpacity(0.1),
+          strokeWidth: 0.5,
         );
       },
       getDrawingVerticalLine: (value) {
+        // Show fewer vertical lines for cleaner look
         return FlLine(
           color: AppColors.border.withOpacity(0.05),
-          strokeWidth: 0.5,
-          dashArray: [2, 2],
+          strokeWidth: 0.3,
         );
       },
+      horizontalInterval: isDoorStatus ? 1.0 : _calculateYAxisInterval(metricConfig) / 2,
+      verticalInterval: spotCount <= 50 ? 1.0 : (spotCount / 10).ceilToDouble(),
     );
   }
 
   FlTitlesData _buildTitlesData(MetricConfig metricConfig) {
     final filteredData = _applySmartIntervalFilter(_timeseriesData);
+    final isCompact = _selectedChartHeight == 'Compact';
+    final isExpanded = _selectedChartHeight == 'Expanded';
     
     return FlTitlesData(
       leftTitles: AxisTitles(
         sideTitles: SideTitles(
           showTitles: true,
           interval: _calculateYAxisInterval(metricConfig),
-          reservedSize: 40,
+          reservedSize: isCompact ? 50 : 40,
           getTitlesWidget: (value, meta) {
+            // Better door status labels with clearer positioning
+            if (metricConfig.key == 'doorStatus') {
+              // Show labels at exact 0 and 1 positions
+              if ((value - 0).abs() < 0.1 || (value - 1).abs() < 0.1) {
+                final isOpen = (value - 1).abs() < 0.1;
+                final label = isOpen ? 'OPEN' : 'CLOSED';
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: isOpen ? AppColors.error : AppColors.success,
+                      fontSize: isCompact ? 9 : 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                );
+              }
+              return const SizedBox();
+            }
+            
+            // Regular numeric labels for other metrics
             return Text(
               '${value.toStringAsFixed(1)}${metricConfig.unit}',
               style: TextStyle(
                 color: AppColors.textSecondary,
-                fontSize: 11,
+                fontSize: isCompact ? 9 : 11,
                 fontWeight: FontWeight.w500,
               ),
             );
@@ -1745,9 +2038,53 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       bottomTitles: AxisTitles(
         sideTitles: SideTitles(
           showTitles: true,
-          reservedSize: 30,
-          interval: _calculateXAxisInterval(filteredData.length),
+          reservedSize: isCompact ? 45 : 30,
+          interval: _calculateXAxisInterval(filteredData),
           getTitlesWidget: (value, meta) {
+            // For Medium/Expanded views, show minimal labels (only first and last)
+            if (!isCompact) {
+              final index = (value * _getXAxisScalingFactor(filteredData.length)).round();
+              
+              if (index >= 0 && index < filteredData.length) {
+                final timestamp = DateTime.fromMillisecondsSinceEpoch(
+                  filteredData[index]['timestamp'] ?? 0,
+                );
+                
+                // Only show first and last labels for Medium/Expanded
+                final isFirst = index == 0;
+                final isLast = index == filteredData.length - 1;
+                
+                // Also show a few strategic labels for longer time ranges
+                final startTime = DateTime.fromMillisecondsSinceEpoch(
+                  filteredData.first['timestamp'] ?? 0,
+                );
+                final endTime = DateTime.fromMillisecondsSinceEpoch(
+                  filteredData.last['timestamp'] ?? 0,
+                );
+                final totalHours = endTime.difference(startTime).inHours;
+                
+                // For longer time ranges, show some middle labels
+                final bool showMiddleLabel = totalHours > 24 && 
+                    _shouldShowMiddleLabel(index, timestamp, filteredData);
+                
+                if (isFirst || isLast || showMiddleLabel) {
+                  final label = _formatMinimalXAxisLabel(timestamp, filteredData, 
+                      isFirst: isFirst, isLast: isLast);
+                  
+                  return Text(
+                    label,
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  );
+                }
+              }
+              return const SizedBox();
+            }
+            
+            // For Compact view, use existing logic
             final index = (value * _getXAxisScalingFactor(filteredData.length)).round();
             
             if (index >= 0 && index < filteredData.length) {
@@ -1755,15 +2092,48 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                 filteredData[index]['timestamp'] ?? 0,
               );
               
-              // Only show label if it's at a calculated interval
-              if (_shouldShowXAxisLabel(index, filteredData.length)) {
-              return Text(
-                  _formatXAxisLabel(timestamp, filteredData),
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 10,
-                ),
-              );
+              // FIXED: Always show first and last labels with better logic
+              final isFirst = index == 0;
+              final isLast = index == filteredData.length - 1;
+              final isSignificant = _isSignificantXAxisLabel(index, timestamp, filteredData);
+              
+              // Show label if it's significant OR first OR last
+              if (isFirst || isLast || isSignificant) {
+                final label = _formatXAxisLabel(timestamp, filteredData, isFirst: isFirst, isLast: isLast);
+                
+                // Check if label contains newline (for multi-line format)
+                if (label.contains('\n')) {
+                  final parts = label.split('\n');
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        parts[0],
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        parts[1],
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 8,
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                
+                return Text(
+                  label,
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w600,
+                  ),
+                );
               }
             }
             return const SizedBox();
@@ -1775,12 +2145,28 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     );
   }
 
-  double _calculateXAxisInterval(int dataPoints) {
-    if (dataPoints <= 20) return 1.0;
-    if (dataPoints <= 50) return 2.0;
-    if (dataPoints <= 100) return 5.0;
-    if (dataPoints <= 200) return 10.0;
-    return (dataPoints / 15).ceilToDouble(); // Max 15 labels
+  double _calculateXAxisInterval(List<Map<String, dynamic>> filteredData) {
+    if (filteredData.isEmpty) return 1.0;
+    
+    final startTime = DateTime.fromMillisecondsSinceEpoch(filteredData.first['timestamp'] ?? 0);
+    final endTime = DateTime.fromMillisecondsSinceEpoch(filteredData.last['timestamp'] ?? 0);
+    final totalHours = endTime.difference(startTime).inHours;
+    final totalDays = totalHours / 24;
+    
+    // Calculate interval based on time range
+    if (totalHours <= 24) {
+      // For 1 day: show every 4-6 hours
+      return (filteredData.length / 6).ceilToDouble();
+    } else if (totalDays <= 7) {
+      // For 7 days: show every day
+      return (filteredData.length / 7).ceilToDouble();
+    } else if (totalDays <= 30) {
+      // For 30 days: show every 3-5 days
+      return (filteredData.length / 10).ceilToDouble();
+    } else {
+      // For longer ranges: show fewer labels
+      return (filteredData.length / 15).ceilToDouble();
+    }
   }
 
   double _getXAxisScalingFactor(int dataPoints) {
@@ -1788,83 +2174,350 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     return dataPoints / 100.0;
   }
 
-  bool _shouldShowXAxisLabel(int index, int totalPoints) {
-    if (totalPoints <= 15) return true;
+  bool _isSignificantXAxisLabel(int index, DateTime timestamp, List<Map<String, dynamic>> filteredData) {
+    if (filteredData.isEmpty || filteredData.length <= 10) {
+      // For very few points, show all labels
+      return true;
+    }
     
-    final interval = _calculateXAxisInterval(totalPoints);
-    return index % interval.toInt() == 0;
+    final startTime = DateTime.fromMillisecondsSinceEpoch(filteredData.first['timestamp'] ?? 0);
+    final endTime = DateTime.fromMillisecondsSinceEpoch(filteredData.last['timestamp'] ?? 0);
+    final totalHours = endTime.difference(startTime).inHours;
+    final totalDays = totalHours / 24;
+    
+    // For 3-day data (72 hours), show logical intervals
+    if (totalHours <= 24) {
+      // Show every 4 hours for 1 day data
+      return timestamp.hour % 4 == 0 && timestamp.minute == 0;
+    } else if (totalDays <= 3) {
+      // For 3 days, show: 
+      // - Each day at midnight (or first point of day)
+      // - Middle of each day at 12:00
+      final isMidnight = timestamp.hour == 0 && timestamp.minute == 0;
+      final isNoon = timestamp.hour == 12 && timestamp.minute == 0;
+      final isDayChange = index > 0 && 
+                         DateTime.fromMillisecondsSinceEpoch(filteredData[index - 1]['timestamp'] ?? 0).day != timestamp.day;
+      
+      return isMidnight || isNoon || isDayChange;
+    } else if (totalDays <= 7) {
+      // Show once per day
+      return index > 0 && 
+             DateTime.fromMillisecondsSinceEpoch(filteredData[index - 1]['timestamp'] ?? 0).day != timestamp.day;
+    } else if (totalDays <= 30) {
+      // Show every 3 days
+      if (index == 0) return true;
+      final prevTimestamp = DateTime.fromMillisecondsSinceEpoch(filteredData[index - 1]['timestamp'] ?? 0);
+      final daysDiff = timestamp.day - prevTimestamp.day;
+      return daysDiff >= 3 || timestamp.month != prevTimestamp.month;
+    }
+    
+    // Default: show every ~10th point
+    return index % 10 == 0;
   }
 
-  String _formatXAxisLabel(DateTime timestamp, List<Map<String, dynamic>> filteredData) {
+  String _formatXAxisLabel(DateTime timestamp, List<Map<String, dynamic>> filteredData, {bool isFirst = false, bool isLast = false}) {
+    if (filteredData.isEmpty) return '';
+    
+    final startTime = DateTime.fromMillisecondsSinceEpoch(filteredData.first['timestamp'] ?? 0);
+    final endTime = DateTime.fromMillisecondsSinceEpoch(filteredData.last['timestamp'] ?? 0);
+    final totalHours = endTime.difference(startTime).inHours;
+    final totalDays = totalHours / 24;
+    
+    // IMPROVED: Better time formatting based on actual time range
+    if (totalHours <= 24) {
+      // For 1 day or less: show hour:minute
+      return '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}';
+    } else if (totalDays <= 7) {
+      // For up to 7 days: show day name with date underneath
+      final dayName = _getDayName(timestamp.weekday);
+      final date = '${timestamp.day}/${timestamp.month}';
+      return '$dayName\n$date';
+    } else if (totalDays <= 30) {
+      // For up to 30 days: show day name with date underneath
+      final dayName = _getDayName(timestamp.weekday);
+      final date = '${timestamp.day}/${timestamp.month}';
+      return '$dayName\n$date';
+    } else {
+      // For longer ranges: show month/day with year if needed
+      final now = DateTime.now();
+      if (timestamp.year != now.year) {
+        return '${timestamp.month}/${timestamp.day}/${timestamp.year.toString().substring(2)}';
+      }
+      return '${timestamp.month}/${timestamp.day}';
+    }
+  }
+
+  String _getShortDayName(int weekday) {
+    const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    return days[weekday - 1];
+  }
+
+  String _getDayName(int weekday) {
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return days[weekday - 1];
+  }
+
+  String _getMonthName(int month) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 
+                    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return months[month - 1];
+  }
+
+  bool _shouldShowMiddleLabel(int index, DateTime timestamp, List<Map<String, dynamic>> filteredData) {
+    if (filteredData.isEmpty || filteredData.length <= 20) {
+      return false;
+    }
+    
     final startTime = DateTime.fromMillisecondsSinceEpoch(filteredData.first['timestamp'] ?? 0);
     final endTime = DateTime.fromMillisecondsSinceEpoch(filteredData.last['timestamp'] ?? 0);
     final totalHours = endTime.difference(startTime).inHours;
     
     if (totalHours <= 24) {
-      // For daily view: show hours:minutes
-      return '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}';
-    } else if (totalHours <= 168) { // 7 days
-      // For weekly view: show day and time
-      return '${timestamp.day}/${timestamp.month} ${timestamp.hour.toString().padLeft(2, '0')}h';
+      // For 1 day, show labels every 6 hours
+      return timestamp.hour % 6 == 0 && timestamp.minute == 0;
+    } else if (totalHours <= 72) {
+      // For 3 days, show once per day at noon
+      return timestamp.hour == 12 && timestamp.minute == 0;
+    } else if (totalHours <= 168) {
+      // For 7 days, show every other day
+      return index % (filteredData.length ~/ 4) == 0;
+    }
+    
+    // For longer ranges, show every 25% of data
+    return index % (filteredData.length ~/ 4) == 0;
+  }
+
+  String _formatMinimalXAxisLabel(DateTime timestamp, List<Map<String, dynamic>> filteredData, 
+      {bool isFirst = false, bool isLast = false}) {
+    if (filteredData.isEmpty) return '';
+    
+    final startTime = DateTime.fromMillisecondsSinceEpoch(filteredData.first['timestamp'] ?? 0);
+    final endTime = DateTime.fromMillisecondsSinceEpoch(filteredData.last['timestamp'] ?? 0);
+    final totalHours = endTime.difference(startTime).inHours;
+    final totalDays = totalHours / 24;
+    
+    if (isFirst || isLast) {
+      // For first and last labels, show date and time
+      if (totalHours <= 24) {
+        return '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}';
+      } else if (totalDays <= 3) {
+        final dayName = _getDayName(timestamp.weekday);
+        final time = '${timestamp.hour.toString().padLeft(2, '0')}h';
+        return '$dayName $time';
+      } else {
+        return '${timestamp.day}/${timestamp.month}';
+      }
     } else {
-      // For monthly+ view: show date only
-      return '${timestamp.day}/${timestamp.month}';
+      // For middle labels, show simpler format
+      if (totalHours <= 24) {
+        return '${timestamp.hour}h';
+      } else if (totalDays <= 3) {
+        return _getDayName(timestamp.weekday);
+      } else {
+        return '${timestamp.day}';
+      }
     }
   }
 
-  LineChartBarData _buildChartLineData(List<FlSpot> spots, MetricConfig metricConfig) {
-    final bool isHighDensity = spots.length > 80;
-    final bool showArea = spots.length <= 150;
-    final bool showDots = spots.length <= 50;
+  LineTouchData _buildLineTouchData(List<Map<String, dynamic>> filteredData, MetricConfig metricConfig) {
+    return LineTouchData(
+      enabled: true,
+      touchTooltipData: LineTouchTooltipData(
+        getTooltipColor: (touchedSpot) => AppColors.background,
+        tooltipRoundedRadius: 8,
+        tooltipPadding: const EdgeInsets.all(12),
+        tooltipBorder: BorderSide(color: AppColors.border, width: 1),
+        getTooltipItems: (List<LineBarSpot> touchedSpots) {
+          return touchedSpots.map((LineBarSpot touchedSpot) {
+            final index = (touchedSpot.x).round();
+            if (index >= 0 && index < filteredData.length) {
+              final dataPoint = filteredData[index];
+              final timestamp = DateTime.fromMillisecondsSinceEpoch(
+                dataPoint['timestamp'] ?? 0,
+              );
+              final value = touchedSpot.y;
+              
+              // Format date and time
+              final dateStr = '${timestamp.day}/${timestamp.month}/${timestamp.year}';
+              final timeStr = '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}';
+              
+              // Format value based on metric type
+              String valueStr;
+              if (metricConfig.key == 'doorStatus') {
+                valueStr = value > 0.5 ? 'Open' : 'Closed';
+              } else {
+                valueStr = value.toStringAsFixed(metricConfig.unit == '°C' ? 1 : 2);
+              }
+              
+              return LineTooltipItem(
+                '$dateStr $timeStr\n${_selectedMetric}: $valueStr${metricConfig.unit}',
+                TextStyle(
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              );
+            }
+            return null;
+          }).where((item) => item != null).toList();
+        },
+      ),
+      touchSpotThreshold: 50,
+    );
+  }
+
+  List<LineChartBarData> _buildOutOfRangeAreas(({double min, double max}) yAxisRange, double tempMin, double tempMax, int spotCount) {
+    final areas = <LineChartBarData>[];
+    final maxX = (spotCount - 1).toDouble();
+    
+    // Create red area above max temperature
+    if (tempMax < yAxisRange.max) {
+      // Create spots spanning from min to max X, at max temperature
+      final maxSpots = <FlSpot>[
+        FlSpot(0, tempMax),
+        FlSpot(maxX, tempMax),
+      ];
+      
+      areas.add(
+        LineChartBarData(
+          spots: maxSpots,
+          isCurved: false,
+          color: Colors.transparent,
+          barWidth: 0,
+          dotData: const FlDotData(show: false),
+          aboveBarData: BarAreaData(
+            show: true,
+            color: AppColors.error.withOpacity(0.15),
+          ),
+        ),
+      );
+    }
+    
+    // Create red area below min temperature
+    if (tempMin > yAxisRange.min) {
+      // Create spots spanning from min to max X, at min temperature
+      final minSpots = <FlSpot>[
+        FlSpot(0, tempMin),
+        FlSpot(maxX, tempMin),
+      ];
+      
+      areas.add(
+        LineChartBarData(
+          spots: minSpots,
+          isCurved: false,
+          color: Colors.transparent,
+          barWidth: 0,
+          dotData: const FlDotData(show: false),
+          belowBarData: BarAreaData(
+            show: true,
+            color: AppColors.error.withOpacity(0.15),
+          ),
+        ),
+      );
+    }
+    
+    return areas;
+  }
+
+  LineChartBarData _buildChartLineData(List<FlSpot> spots, MetricConfig metricConfig, {bool isCompact = false}) {
+    final bool isHighDensity = spots.length > 100;
+    final bool isDoorStatus = metricConfig.key == 'doorStatus';
+    
+    // IMPROVED: Simplified styling for compact view
+    final double barWidth = isCompact ? 2.0 : (isDoorStatus ? 4.0 : (isHighDensity ? 1.5 : 2.5));
+    final bool isCurved = !isHighDensity && !isDoorStatus && !isCompact;
+    final bool showArea = !isCompact && spots.length <= 100 && !isDoorStatus;
+    
+    // Get device temperature range for out-of-range detection
+    double? tempMin, tempMax;
+    if (metricConfig.key == 'temperatureC' || 
+        metricConfig.key == 'temperatureC_air' || 
+        metricConfig.key == 'temperatureC_mass' ||
+        metricConfig.key == 'temperatureF') {
+      final deviceConfig = widget.device.config;
+      if (deviceConfig != null && deviceConfig.tMin != 0 && deviceConfig.tMax != 0) {
+        tempMin = deviceConfig.tMin;
+        tempMax = deviceConfig.tMax;
+      }
+    }
     
     return LineChartBarData(
       spots: spots,
-      isCurved: !isHighDensity, // Disable curves for high-density data
+      isCurved: isCurved,
+      curveSmoothness: 0.3,
       color: metricConfig.color,
-      barWidth: isHighDensity ? 2 : 3, // Thinner line for dense data
+      barWidth: barWidth,
       isStrokeCapRound: true,
       dotData: FlDotData(
-        show: showDots,
+        show: !isCompact && spots.length <= 30 && !isDoorStatus, // Hide dots in compact view
         getDotPainter: (spot, percent, barData, index) {
-          if (!showDots) {
-            // For high-density data, only show key points
-            final shouldShowKeyPoint = index == 0 || 
-                                      index == barData.spots.length - 1 || 
-                                      index % 20 == 0;
-            if (!shouldShowKeyPoint) {
-              return FlDotCirclePainter(radius: 0);
+          // For door status, show dots at state changes
+          if (isDoorStatus && !isCompact) {
+            final prevY = index > 0 ? barData.spots[index - 1].y : spot.y;
+            
+            // Show dot if door status changes
+            if ((spot.y - prevY).abs() > 0.1) {
+              return FlDotCirclePainter(
+                radius: 5,
+                color: (spot.y - 1).abs() < 0.1 ? AppColors.error : AppColors.success,
+                strokeWidth: 2,
+                strokeColor: Colors.white,
+              );
+            }
+            return FlDotCirclePainter(radius: 0);
+          }
+          
+          // For temperature, highlight out-of-range values in red
+          if (!isCompact && tempMin != null && tempMax != null) {
+            if (spot.y < tempMin || spot.y > tempMax) {
+              return FlDotCirclePainter(
+                radius: 5,
+                color: AppColors.error,
+                strokeWidth: 2,
+                strokeColor: Colors.white,
+              );
             }
           }
           
-          return FlDotCirclePainter(
-            radius: isHighDensity ? 2 : 4,
-            color: metricConfig.color,
-            strokeWidth: isHighDensity ? 1 : 2,
-            strokeColor: Colors.white,
-          );
+          // For other metrics, show dots at key points
+          final shouldShow = index == 0 || 
+                            index == barData.spots.length - 1 || 
+                            index % 10 == 0;
+          
+          if (shouldShow && !isCompact) {
+            return FlDotCirclePainter(
+              radius: 3,
+              color: metricConfig.color,
+              strokeWidth: 1,
+              strokeColor: Colors.white,
+            );
+          }
+          return FlDotCirclePainter(radius: 0);
         },
       ),
       belowBarData: BarAreaData(
         show: showArea,
         gradient: LinearGradient(
           colors: [
-            metricConfig.color.withOpacity(0.1),
+            metricConfig.color.withOpacity(0.2),
             metricConfig.color.withOpacity(0.05),
           ],
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
         ),
       ),
-      // Add shadow only for lower density for better performance
-      shadow: isHighDensity ? const Shadow(color: Colors.transparent) : Shadow(
-        color: metricConfig.color.withOpacity(0.2),
-        blurRadius: 4,
-        offset: const Offset(0, 2),
-      ),
+      // Add subtle shadow for depth (but not in compact view)
+      shadow: (isCompact || isHighDensity || isDoorStatus) 
+          ? const Shadow(color: Colors.transparent)
+          : Shadow(
+              color: metricConfig.color.withOpacity(0.15),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
+            ),
     );
   }
 
-  // Add this method for large chart view
+  // Add this method for large chart view - shows all data points without scrolling
   Widget _buildInteractiveChart() {
     final filteredData = _applySmartIntervalFilter(_timeseriesData);
     final spots = _prepareChartSpots(filteredData);
@@ -1875,28 +2528,114 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
 
     final metricConfig = _getMetricConfig();
     final yAxisRange = _calculateYAxisRange(spots);
+    final bool isDoorStatus = metricConfig.key == 'doorStatus';
+    final isHighDensity = spots.length > 200;
     
-    return InteractiveViewer(
-      boundaryMargin: const EdgeInsets.all(20),
-      minScale: 0.5,
-      maxScale: 3.0,
+    // Get device temperature range for out-of-range area
+    double? tempMin, tempMax;
+    if (metricConfig.key == 'temperatureC' || 
+        metricConfig.key == 'temperatureC_air' || 
+        metricConfig.key == 'temperatureC_mass' ||
+        metricConfig.key == 'temperatureF') {
+      final deviceConfig = widget.device.config;
+      if (deviceConfig != null && deviceConfig.tMin != 0 && deviceConfig.tMax != 0) {
+        tempMin = deviceConfig.tMin;
+        tempMax = deviceConfig.tMax;
+      }
+    }
+    
+    // For very dense data, use thinner lines and curves for smoother appearance
+    final lineWidth = isDoorStatus 
+        ? 4.0 
+        : (isHighDensity ? 1.5 : 2.5);
+    final useCurves = !isDoorStatus && !isHighDensity;
+    
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       child: LineChart(
         LineChartData(
-          gridData: _buildGridData(),
+          gridData: _buildEnhancedGridData(spots.length, isCompact: false),
           titlesData: _buildTitlesData(metricConfig),
-          borderData: FlBorderData(show: true),
+          borderData: FlBorderData(
+            show: true,
+            border: Border(
+              left: BorderSide(color: AppColors.border.withOpacity(0.3)),
+              bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+              top: BorderSide.none,
+              right: BorderSide.none,
+            ),
+          ),
           minY: yAxisRange.min,
           maxY: yAxisRange.max,
+          lineTouchData: _buildLineTouchData(filteredData, metricConfig),
           lineBarsData: [
             LineChartBarData(
               spots: spots,
-              isCurved: false,
+              isCurved: useCurves,
+              curveSmoothness: useCurves ? 0.3 : 0.0,
               color: metricConfig.color,
-              barWidth: 2,
+              barWidth: lineWidth,
               isStrokeCapRound: true,
-              dotData: const FlDotData(show: false), // Hide dots in interactive mode
+              dotData: FlDotData(
+                show: false, // Hide dots for dense data - smoother appearance
+              ),
+              belowBarData: BarAreaData(
+                show: !isDoorStatus && !isHighDensity && spots.length <= 100,
+                gradient: LinearGradient(
+                  colors: [
+                    metricConfig.color.withOpacity(0.2),
+                    metricConfig.color.withOpacity(0.05),
+                  ],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
+              ),
             ),
+            // Show out-of-range areas
+            if (tempMin != null && tempMax != null) 
+              ..._buildOutOfRangeAreas(yAxisRange, tempMin, tempMax, spots.length),
           ],
+          // Show temperature range lines
+          extraLinesData: tempMin != null && tempMax != null
+              ? ExtraLinesData(
+                  horizontalLines: [
+                    HorizontalLine(
+                      y: tempMax,
+                      color: AppColors.error.withOpacity(0.5),
+                      strokeWidth: 2,
+                      dashArray: [5, 5],
+                      label: HorizontalLineLabel(
+                        show: true,
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 8),
+                        style: TextStyle(
+                          color: AppColors.error,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        labelResolver: (line) => 'Max: ${tempMax!.toStringAsFixed(1)}°C',
+                      ),
+                    ),
+                    HorizontalLine(
+                      y: tempMin,
+                      color: AppColors.error.withOpacity(0.5),
+                      strokeWidth: 2,
+                      dashArray: [5, 5],
+                      label: HorizontalLineLabel(
+                        show: true,
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 8),
+                        style: TextStyle(
+                          color: AppColors.error,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        labelResolver: (line) => 'Min: ${tempMin!.toStringAsFixed(1)}°C',
+                      ),
+                    ),
+                  ],
+                )
+              : null,
         ),
       ),
     );
@@ -1989,14 +2728,34 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   double _getChartHeight() => switch (_selectedChartHeight) {
-    'Small' => 150,
-    'Large' => 300,
-    _ => 200,
+    'Compact' => 160,  // Increased from 120
+    'Expanded' => 280, // Increased from 240
+    _ => 200,          // Increased from 180
   };
 
   Widget _buildRealStats() {
     final filteredData = _applySmartIntervalFilter(_timeseriesData);
     final metricConfig = _getMetricConfig();
+    
+    // Don't show min/max/avg for door status (it's just open/closed)
+    if (metricConfig.key == 'doorStatus') {
+      // Show door status summary instead
+      final openCount = filteredData.where((entry) {
+        final value = _extractValue(entry, metricConfig.key);
+        return value > 0.5;
+      }).length;
+      
+      final totalCount = filteredData.length;
+      final openPercentage = totalCount > 0 ? (openCount / totalCount * 100).toInt() : 0;
+      
+      return Row(
+        children: [
+          Expanded(child: _buildStat('Open', '$openCount times', '', AppColors.error)),
+          Expanded(child: _buildStat('Duration', '$openPercentage%', '', AppColors.warning)),
+          Expanded(child: _buildStat('Total', '$totalCount samples', '', AppColors.info)),
+        ],
+      );
+    }
     
     final values = filteredData.map((entry) => _extractValue(entry, metricConfig.key)).toList();
     
@@ -2006,11 +2765,40 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     final max = values.reduce((a, b) => a > b ? a : b);
     final avg = values.reduce((a, b) => a + b) / values.length;
     
-    return Row(
+    // Calculate standard deviation for temperature stability
+    final variance = values.map((v) => (v - avg) * (v - avg)).reduce((a, b) => a + b) / values.length;
+    final stdDev = sqrt(variance);
+    
+    return Column(
       children: [
-        Expanded(child: _buildStat('Min', min.toStringAsFixed(1), metricConfig.unit, AppColors.success)),
-        Expanded(child: _buildStat('Max', max.toStringAsFixed(1), metricConfig.unit, AppColors.error)),
-        Expanded(child: _buildStat('avg', avg.toStringAsFixed(1), metricConfig.unit, AppColors.info)),
+        Row(
+          children: [
+            Expanded(child: _buildStat('Min', min.toStringAsFixed(1), metricConfig.unit, AppColors.success)),
+            Expanded(child: _buildStat('Max', max.toStringAsFixed(1), metricConfig.unit, AppColors.error)),
+            Expanded(child: _buildStat('Avg', avg.toStringAsFixed(1), metricConfig.unit, AppColors.info)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _buildStat(
+                'Stability', 
+                stdDev.toStringAsFixed(2), 
+                metricConfig.unit, 
+                stdDev < 2 ? AppColors.success : AppColors.warning
+              ),
+            ),
+            Expanded(
+              child: _buildStat(
+                'Range', 
+                (max - min).toStringAsFixed(1), 
+                metricConfig.unit, 
+                (max - min) < 10 ? AppColors.success : AppColors.warning
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -2294,7 +3082,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   void _updateDeviceField(String field, String value) async {
     try {
       final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
-      await deviceProvider.updateDeviceField(widget.device.id!, field, value);
+      await deviceProvider.updateDeviceField(widget.device.id, field, value);
       
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -2315,16 +3103,37 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   ({double min, double max}) _calculateYAxisRange(List<FlSpot> spots) {
     if (spots.isEmpty) return (min: 0, max: 10);
     
+    final metricConfig = _getMetricConfig();
+    
+    // Special handling for door status: fixed range with clear separation
+    if (metricConfig.key == 'doorStatus') {
+      return (min: -0.5, max: 1.5); // More padding to make 0 and 1 clearly visible
+    }
+    
+    // For temperature metrics, use device-specific range from config
+    if (metricConfig.key == 'temperatureC' || 
+        metricConfig.key == 'temperatureC_air' || 
+        metricConfig.key == 'temperatureC_mass' ||
+        metricConfig.key == 'temperatureF') {
+      final deviceConfig = widget.device.config;
+      if (deviceConfig != null && deviceConfig.tMin != 0 && deviceConfig.tMax != 0) {
+        // Use device config range with some padding
+        final range = deviceConfig.tMax - deviceConfig.tMin;
+        final padding = range * 0.1; // 10% padding
+        return (min: deviceConfig.tMin - padding, max: deviceConfig.tMax + padding);
+      }
+    }
+    
+    // For other metrics, calculate from data
     final values = spots.map((s) => s.y).toList();
     final minValue = values.reduce((a, b) => a < b ? a : b);
     final maxValue = values.reduce((a, b) => a > b ? a : b);
     
-    // Add padding: 10% above and below the range
-    final padding = (maxValue - minValue) * 0.1;
-    final min = minValue - padding;
-    final max = maxValue + padding;
+    // Add dynamic padding based on data range
+    final range = maxValue - minValue;
+    final padding = range > 0 ? range * 0.15 : 1.0; // 15% padding or 1 unit
     
-    return (min: min, max: max);
+    return (min: minValue - padding, max: maxValue + padding);
   }
 
   double _calculateYAxisInterval(MetricConfig metricConfig) {
@@ -2335,8 +3144,14 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         'humidity' => 25.0,  // 25% intervals
         'co2Percent' || 'o2Percent' => 10.0,  // 10% intervals
         'vibRms' => 2.0,  // 2g intervals
+        'doorStatus' => 1.0,  // Door status: 0 or 1
         _ => 20.0,
       };
+    }
+    
+    // For door status, use fixed range 0-1
+    if (metricConfig.key == 'doorStatus') {
+      return 1.0;
     }
     
     final values = _timeseriesData.map((data) => _extractValue(data, metricConfig.key)).where((value) => value != 0.0).toList();
@@ -2347,6 +3162,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         'humidity' => 25.0,
         'co2Percent' || 'o2Percent' => 10.0,
         'vibRms' => 2.0,
+        'doorStatus' => 1.0,
         _ => 20.0,
       };
     }
@@ -2377,8 +3193,9 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     if (currentLabels > maxLabels) {
       interval = range / maxLabels;
       // Round to nice numbers
-      if (interval <= 5) interval = 5.0;
-      else if (interval <= 10) interval = 10.0;
+      if (interval <= 5) {
+        interval = 5.0;
+      } else if (interval <= 10) interval = 10.0;
       else if (interval <= 20) interval = 20.0;
       else if (interval <= 50) interval = 50.0;
       else if (interval <= 100) interval = 100.0;
@@ -2410,7 +3227,6 @@ class _InfoCard extends StatelessWidget {
   final List<Widget> children;
 
   const _InfoCard({
-    super.key,
     required this.icon,
     required this.title,
     this.trailing,
@@ -2467,7 +3283,7 @@ class _InfoRow extends StatelessWidget {
   final String label;
   final String value;
 
-  const _InfoRow({super.key, required this.label, required this.value});
+  const _InfoRow({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
@@ -2495,7 +3311,6 @@ class _DropdownCard extends StatelessWidget {
   final Function(String?)? onChanged;
 
   const _DropdownCard({
-    super.key,
     required this.value,
     required this.items,
     required this.onChanged,

@@ -19,7 +19,7 @@ class RTDBSource {
               // Fix type casting issue with Firebase data
               final deviceData = entry.value as Map<Object?, Object?>;
               return DeviceModel.fromMap(entry.key, Map<String, dynamic>.from(deviceData));
-            } catch (e, stackTrace) {
+            } catch (e) {
               print('RTDBSource: Error parsing device ${entry.key}: $e');
               return null;
             }
@@ -314,7 +314,7 @@ class RTDBSource {
         // Remove all logs of the specified type
         for (final entry in data.entries) {
           if (entry.value['type'] == type) {
-            updates['${entry.key}'] = null;
+            updates[entry.key] = null;
           }
         }
         
@@ -547,7 +547,7 @@ class RTDBSource {
       return data;
     } catch (e) {
       print('❌ Error in getTimeseriesData: $e');
-      throw Exception('Failed to get timeseries data: $e');;
+      throw Exception('Failed to get timeseries data: $e');
     }
   }
 
@@ -802,7 +802,7 @@ class RTDBSource {
       } catch (e) {
         // Log but don't fail device deletion if auth deletion fails
         print('⚠️ RTDBSource: Failed to delete device auth user (non-critical): $e');
-        print('⚠️ RTDBSource: Please manually delete user ${deviceId}@lab.local from Firebase Console');
+        print('⚠️ RTDBSource: Please manually delete user $deviceId@lab.local from Firebase Console');
       }
       
       print('✅ RTDBSource: Device soft-deleted successfully (backed up)');

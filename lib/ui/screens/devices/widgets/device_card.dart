@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../data/models/device_model.dart';
-import '../../../../state/auth/auth_provider.dart';
 import '../../../widgets/device_image_widget.dart';
 import '../../device_detail/device_detail_screen.dart';
 import '../../device_config/device_configuration_screen.dart';

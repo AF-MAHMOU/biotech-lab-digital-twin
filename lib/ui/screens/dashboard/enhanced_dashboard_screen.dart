@@ -423,7 +423,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
                 ...deviceProvider.alerts.take(3).map((alert) {
                   deviceProvider.markAlertAsViewed(alert.id);
                   return _AlertItem(alert: alert);
-                }).toList(),
+                }),
                 if (deviceProvider.alerts.length > 3) _buildViewAllAlertsButton(deviceProvider),
               ],
             ],
@@ -737,7 +737,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       return Center(child: Text('No ${_selectedMetric.toLowerCase()} data available', style: TextStyle(color: context.themeTextSecondary)));
     }
 
-    final yAxisRange = _calculateYAxisRange(spots);
+    final yAxisRange = _calculateYAxisRange(spots, metricConfig);
     
     // Determine chart status based on device and data
     String chartStatus = 'Live Performance (Newest → Oldest)';
@@ -1084,11 +1084,9 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       final timestamp = data['timestamp'] ?? 0;
       final value = _extractValue(data, metricKey);
       
-      if (currentWindowStart == null) {
-        currentWindowStart = data;
-      }
+      currentWindowStart ??= data;
       
-      final windowStartTime = currentWindowStart!['timestamp'] ?? 0;
+      final windowStartTime = currentWindowStart['timestamp'] ?? 0;
       
       // Check if we're still in the same time window
       if (timestamp - windowStartTime <= windowSize) {
@@ -1147,6 +1145,28 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
           interval: _calculateYAxisInterval(metricConfig),
           reservedSize: 40,
           getTitlesWidget: (value, meta) {
+            // Better door status labels with clearer positioning
+            if (metricConfig.key == 'doorStatus') {
+              // Show labels at exact 0 and 1 positions
+              if ((value - 0).abs() < 0.1 || (value - 1).abs() < 0.1) {
+                final isOpen = (value - 1).abs() < 0.1;
+                final label = isOpen ? 'OPEN' : 'CLOSED';
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: isOpen ? AppColors.error : AppColors.success,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                );
+              }
+              return const SizedBox();
+            }
+            
+            // Regular numeric labels for other metrics
             return Text(
               '${value.toStringAsFixed(1)}${metricConfig.unit}',
               style: TextStyle(
@@ -1174,14 +1194,56 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
                 deviceData[index]['timestamp'] ?? 0,
               );
               
-              // Show time in a cleaner format
+              // Show time in a cleaner format with better visibility
               final shouldShowLabel = _shouldShowXAxisLabel(index, deviceData.length);
               if (shouldShowLabel) {
+                final startTime = deviceData.isNotEmpty 
+                    ? DateTime.fromMillisecondsSinceEpoch(deviceData.first['timestamp'] ?? 0)
+                    : timestamp;
+                final endTime = deviceData.isNotEmpty
+                    ? DateTime.fromMillisecondsSinceEpoch(deviceData.last['timestamp'] ?? 0)
+                    : timestamp;
+                final totalHours = endTime.difference(startTime).inHours;
+                
+                String label;
+                if (totalHours <= 24) {
+                  label = '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}';
+                } else if (totalHours <= 168) {
+                  label = '${timestamp.day}/${timestamp.month}\n${timestamp.hour.toString().padLeft(2, '0')}h';
+                } else {
+                  label = '${timestamp.day}/${timestamp.month}';
+                }
+                
+                if (label.contains('\n')) {
+                  final parts = label.split('\n');
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        parts[0],
+                        style: TextStyle(
+                          color: context.themeTextPrimary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        parts[1],
+                        style: TextStyle(
+                          color: context.themeTextSecondary,
+                          fontSize: 9,
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                
                 return Text(
-                  '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}',
+                  label,
                   style: TextStyle(
-                    color: context.themeTextSecondary,
-                    fontSize: 10,
+                    color: context.themeTextPrimary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                   ),
                 );
               }
@@ -1196,8 +1258,13 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
   }
 
   // Y-axis range calculation (same as device detail)
-  ({double min, double max}) _calculateYAxisRange(List<FlSpot> spots) {
+  ({double min, double max}) _calculateYAxisRange(List<FlSpot> spots, DashboardMetricConfig? metricConfig) {
     if (spots.isEmpty) return (min: 0, max: 10);
+    
+    // Special handling for door status: fixed range 0-1
+    if (metricConfig?.key == 'doorStatus') {
+      return (min: -0.1, max: 1.1); // Small padding for visibility
+    }
     
     final values = spots.map((s) => s.y).toList();
     final minValue = values.reduce((a, b) => a < b ? a : b);
@@ -1272,8 +1339,9 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
     if (currentLabels > maxLabels) {
       interval = range / maxLabels;
       // Round to nice numbers
-      if (interval <= 5) interval = 5.0;
-      else if (interval <= 10) interval = 10.0;
+      if (interval <= 5) {
+        interval = 5.0;
+      } else if (interval <= 10) interval = 10.0;
       else if (interval <= 20) interval = 20.0;
       else if (interval <= 50) interval = 50.0;
       else if (interval <= 100) interval = 100.0;
@@ -1304,21 +1372,40 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
 
   // Improved visual presentation with reduced clutter
   LineChartBarData _buildLineBarData(List<FlSpot> spots, DashboardMetricConfig metricConfig) {
-    final shouldShowDots = spots.length <= 50; // Only show dots for small datasets
+    final bool isHighDensity = spots.length > 80;
+    final bool isDoorStatus = metricConfig.key == 'doorStatus';
+    final bool shouldShowDots = spots.length <= 50 || isDoorStatus; // Show dots for door status
     
     return LineChartBarData(
       spots: spots,
-      isCurved: true,
+      isCurved: !isHighDensity && !isDoorStatus, // Door status should be straight lines
       color: metricConfig.color,
-      gradient: LinearGradient(
+      gradient: isDoorStatus ? null : LinearGradient(
         colors: [metricConfig.color.withOpacity(0.8), metricConfig.color.withOpacity(0.3)],
         stops: const [0.0, 1.0],
       ),
-      barWidth: 2, // Thinner line for less visual weight
+      barWidth: isDoorStatus ? 4 : 2, // Thicker line for door status
       isStrokeCapRound: true,
       dotData: FlDotData(
         show: shouldShowDots, // Conditionally show dots
         getDotPainter: (spot, percent, barData, index) {
+          // Show dots for door status changes
+          if (isDoorStatus) {
+            final prevY = index > 0 ? barData.spots[index - 1].y : spot.y;
+            final nextY = index < barData.spots.length - 1 ? barData.spots[index + 1].y : spot.y;
+            
+            // Show dot if door status changes
+            if ((spot.y - prevY).abs() > 0.1 || (spot.y - nextY).abs() > 0.1) {
+              return FlDotCirclePainter(
+                radius: 6,
+                color: (spot.y - 1).abs() < 0.1 ? AppColors.error : AppColors.success,
+                strokeWidth: 2,
+                strokeColor: Colors.white,
+              );
+            }
+            return FlDotCirclePainter(radius: 0);
+          }
+          
           // Only show dots for key points in large datasets
           if (!shouldShowDots) {
             final shouldShowKeyPoint = index == 0 || 
@@ -1336,8 +1423,8 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
         },
       ),
       belowBarData: BarAreaData(
-        show: spots.length <= 100, // Only show area for smaller datasets
-        gradient: LinearGradient(
+        show: spots.length <= 100 && !isDoorStatus, // No area for door status
+        gradient: isDoorStatus ? null : LinearGradient(
           colors: [metricConfig.color.withOpacity(0.3), metricConfig.color.withOpacity(0.1)],
           stops: const [0.0, 1.0],
           begin: Alignment.topCenter, 
@@ -1645,33 +1732,118 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
   DashboardMetricConfig _getMetricConfig() {
     const configs = {
       'Temperature (°C)': DashboardMetricConfig(key: 'temperatureC', unit: '°C', color: AppColors.warning),
+      'Temperature Air (°C)': DashboardMetricConfig(key: 'temperatureC_air', unit: '°C', color: AppColors.warning),
+      'Temperature Mass (°C)': DashboardMetricConfig(key: 'temperatureC_mass', unit: '°C', color: AppColors.warning),
       'Temperature (°F)': DashboardMetricConfig(key: 'temperatureF', unit: '°F', color: AppColors.warning),
       'Humidity (%)': DashboardMetricConfig(key: 'humidity', unit: '%', color: AppColors.info),
       'CO₂ (%)': DashboardMetricConfig(key: 'co2Percent', unit: '%', color: AppColors.error),
       'O₂ (%)': DashboardMetricConfig(key: 'o2Percent', unit: '%', color: AppColors.success),
       'Vibration (RMS)': DashboardMetricConfig(key: 'vibRms', unit: 'g', color: AppColors.secondary),
+      'Door Status': DashboardMetricConfig(key: 'doorStatus', unit: '', color: AppColors.secondary),
     };
     
     return configs[_selectedMetric] ?? const DashboardMetricConfig(key: 'temperatureC', unit: '°C', color: AppColors.warning);
   }
 
-  List<String> _getAvailableMetrics(DeviceModel device) {
-    final deviceType = device.type?.toLowerCase() ?? '';
-    final deviceName = device.name?.toLowerCase() ?? '';
+  /// Detect available sensors from actual data (liveData or timeseries)
+  Set<String> _detectAvailableSensors(DeviceModel device) {
+    final sensors = <String>{};
     
-    if (deviceType == 'incubator' || deviceName.contains('incubator')) {
-      return ['Temperature (°C)', 'Temperature (°F)', 'Humidity (%)', 'CO₂ (%)', 'O₂ (%)'];
-    } else if (deviceType == 'freezer' || deviceName.contains('freezer')) {
-      return ['Temperature (°C)', 'Temperature (°F)', 'Vibration (RMS)'];
-    } else {
-      return ['Temperature (°C)'];
+    // Check liveData first
+    final liveData = device.liveData;
+    if (liveData != null) {
+      // Temperature is always present (required field)
+      sensors.add('temperature');
+      
+      // Check if temperature is nested (has air/mass) or flat
+      final tempData = _timeseriesData.isNotEmpty ? _timeseriesData.first['temperatureC'] : null;
+      if (tempData is Map) {
+        sensors.add('temperature_air');
+        sensors.add('temperature_mass');
+      }
+      
+      if (liveData.humidity != null) sensors.add('humidity');
+      if (liveData.co2 != null) sensors.add('co2');
+      if (liveData.o2 != null) sensors.add('o2');
+      if (liveData.doorStatus != null) sensors.add('door');
+      if (liveData.vibRms != null) sensors.add('vibration');
     }
+    
+    // Also check timeseries data for more complete sensor detection
+    if (_timeseriesData.isNotEmpty) {
+      final sampleData = _timeseriesData.first;
+      
+      // Check temperature structure
+      if (sampleData['temperatureC'] != null) {
+        sensors.add('temperature');
+        if (sampleData['temperatureC'] is Map) {
+          sensors.add('temperature_air');
+          sensors.add('temperature_mass');
+        }
+      }
+      
+      if (sampleData['humidity'] != null) sensors.add('humidity');
+      if (sampleData['co2Percent'] != null || sampleData['co2'] != null) sensors.add('co2');
+      if (sampleData['o2Percent'] != null || sampleData['o2'] != null) sensors.add('o2');
+      if (sampleData['doorStatus'] != null || sampleData['door'] != null) sensors.add('door');
+      if (sampleData['vibRms'] != null) sensors.add('vibration');
+    }
+    
+    return sensors;
+  }
+
+  List<String> _getAvailableMetrics(DeviceModel device) {
+    final availableSensors = _detectAvailableSensors(device);
+    final metrics = <String>[];
+    
+    // Temperature metrics (always show base temperature if available)
+    if (availableSensors.contains('temperature')) {
+      // If we have nested temperature (air/mass), show those options
+      if (availableSensors.contains('temperature_air') && availableSensors.contains('temperature_mass')) {
+        metrics.add('Temperature Air (°C)');
+        metrics.add('Temperature Mass (°C)');
+      }
+      // Always show general temperature and Fahrenheit
+      metrics.add('Temperature (°C)');
+      metrics.add('Temperature (°F)');
+    }
+    
+    // Other sensors
+    if (availableSensors.contains('humidity')) {
+      metrics.add('Humidity (%)');
+    }
+    if (availableSensors.contains('co2')) {
+      metrics.add('CO₂ (%)');
+    }
+    if (availableSensors.contains('o2')) {
+      metrics.add('O₂ (%)');
+    }
+    if (availableSensors.contains('vibration')) {
+      metrics.add('Vibration (RMS)');
+    }
+    if (availableSensors.contains('door')) {
+      metrics.add('Door Status');
+    }
+    
+    // Default to temperature if nothing else available
+    if (metrics.isEmpty) {
+      metrics.add('Temperature (°C)');
+    }
+    
+    return metrics;
   }
 
   double _extractValue(Map<String, dynamic> data, String metricKey) {
     return switch (metricKey) {
       'temperatureC' => _extractTemperatureC(data),
+      'temperatureC_air' => _extractTemperatureCAir(data),
+      'temperatureC_mass' => _extractTemperatureCMass(data),
       'temperatureF' => (_extractTemperatureC(data) * 9/5) + 32,
+      'doorStatus' => _extractDoorStatus(data),
+      'humidity' => (data['humidity'] as num?)?.toDouble() ?? 0.0,
+      'co2Percent' => (data['co2Percent'] as num?)?.toDouble() ?? (data['co2'] as num?)?.toDouble() ?? 0.0,
+      'o2Percent' => (data['o2Percent'] as num?)?.toDouble() ?? (data['o2'] as num?)?.toDouble() ?? 0.0,
+      'vibRms' => (data['vibRms'] as num?)?.toDouble() ?? 0.0,
       _ => (data[metricKey] as num?)?.toDouble() ?? 0.0,
     };
   }
@@ -1684,6 +1856,40 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       return (tempData['air'] as num?)?.toDouble() ?? 0.0;
     }
     return (temperatureC as num?)?.toDouble() ?? 0.0;
+  }
+
+  double _extractTemperatureCAir(Map<String, dynamic> data) {
+    final temperatureC = data['temperatureC'];
+    if (temperatureC is Map) {
+      final tempData = Map<String, dynamic>.from(temperatureC as Map<Object?, Object?>);
+      return (tempData['air'] as num?)?.toDouble() ?? 0.0;
+    }
+    return 0.0;
+  }
+
+  double _extractTemperatureCMass(Map<String, dynamic> data) {
+    final temperatureC = data['temperatureC'];
+    if (temperatureC is Map) {
+      final tempData = Map<String, dynamic>.from(temperatureC as Map<Object?, Object?>);
+      return (tempData['mass'] as num?)?.toDouble() ?? 0.0;
+    }
+    return 0.0;
+  }
+
+  double _extractDoorStatus(Map<String, dynamic> data) {
+    // Convert door status to numeric: 1 = open, 0 = closed (for graphing)
+    final doorStatus = data['doorStatus']?.toString().toLowerCase();
+    if (doorStatus == 'open') {
+      return 1.0;
+    } else if (doorStatus == 'closed') {
+      return 0.0;
+    }
+    // Handle legacy door field (1 = closed, 0 = open)
+    final door = data['door'];
+    if (door != null) {
+      return (door == 1 || door == '1') ? 0.0 : 1.0;
+    }
+    return 0.0;
   }
 
 
@@ -1832,7 +2038,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       return Center(child: Text('No ${_selectedMetric.toLowerCase()} data available', style: TextStyle(color: context.themeTextSecondary)));
     }
 
-    final yAxisRange = _calculateYAxisRange(spots);
+    final yAxisRange = _calculateYAxisRange(spots, metricConfig);
     
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1872,6 +2078,28 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
           interval: _calculateYAxisInterval(metricConfig),
           reservedSize: 60,
           getTitlesWidget: (value, meta) {
+            // Better door status labels with clearer positioning
+            if (metricConfig.key == 'doorStatus') {
+              // Show labels at exact 0 and 1 positions
+              if ((value - 0).abs() < 0.1 || (value - 1).abs() < 0.1) {
+                final isOpen = (value - 1).abs() < 0.1;
+                final label = isOpen ? 'OPEN' : 'CLOSED';
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: isOpen ? AppColors.error : AppColors.success,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                );
+              }
+              return const SizedBox();
+            }
+            
+            // Regular numeric labels for other metrics
             return Text(
               '${value.toStringAsFixed(1)}${metricConfig.unit}',
               style: TextStyle(
@@ -1894,11 +2122,53 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
               final timestamp = DateTime.fromMillisecondsSinceEpoch(
                 deviceData[index]['timestamp'] ?? 0,
               );
+              final startTime = deviceData.isNotEmpty 
+                  ? DateTime.fromMillisecondsSinceEpoch(deviceData.first['timestamp'] ?? 0)
+                  : timestamp;
+              final endTime = deviceData.isNotEmpty
+                  ? DateTime.fromMillisecondsSinceEpoch(deviceData.last['timestamp'] ?? 0)
+                  : timestamp;
+              final totalHours = endTime.difference(startTime).inHours;
+              
+              String label;
+              if (totalHours <= 24) {
+                label = '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}';
+              } else if (totalHours <= 168) {
+                label = '${timestamp.day}/${timestamp.month}\n${timestamp.hour.toString().padLeft(2, '0')}h';
+              } else {
+                label = '${timestamp.day}/${timestamp.month}';
+              }
+              
+              if (label.contains('\n')) {
+                final parts = label.split('\n');
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      parts[0],
+                      style: TextStyle(
+                        color: context.themeTextPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      parts[1],
+                      style: TextStyle(
+                        color: context.themeTextSecondary,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
+                );
+              }
+              
               return Text(
-                '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}',
+                label,
                 style: TextStyle(
-                  color: context.themeTextSecondary,
-                  fontSize: 10,
+                  color: context.themeTextPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
               );
             }
@@ -2125,12 +2395,10 @@ class _DeviceCardState extends State<_DeviceCard> {
   }
 
   Future<void> _loadLatestTimeseriesData() async {
-    if (widget.device.id == null) return;
-    
     setState(() => _isLoadingLatest = true);
     
     try {
-      final latestEntry = await _rtdbSource.getLatestTimeseriesEntry(widget.device.id!);
+      final latestEntry = await _rtdbSource.getLatestTimeseriesEntry(widget.device.id);
       
       if (latestEntry != null) {
         final timestamp = latestEntry['timestamp'] as int?;
@@ -2201,14 +2469,14 @@ class _DeviceCardState extends State<_DeviceCard> {
     final additionalInfo = _getAdditionalInfo(widget.device, displayData);
     final displayName = widget.compact 
         ? '${widget.device.name ?? widget.device.model ?? "Unknown"} (${widget.device.location ?? "N/A"})'
-        : '${widget.device.name ?? widget.device.model ?? "Unknown Device"}';
+        : widget.device.name ?? widget.device.model ?? "Unknown Device";
     
     return GestureDetector(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => DeviceDetailScreen(device: widget.device))),
       child: Container(
         padding: EdgeInsets.all(widget.compact ? 12 : 16),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: context.themeCardBackground,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: statusColor.withOpacity(0.3), width: 2),
           boxShadow: [BoxShadow(color: Colors.grey.withOpacity(0.1), spreadRadius: 1, blurRadius: 3, offset: const Offset(0, 2))],
@@ -2227,6 +2495,7 @@ class _DeviceCardState extends State<_DeviceCard> {
                     style: TextStyle(
                       fontSize: widget.compact ? 12 : 14,
                       fontWeight: FontWeight.bold,
+                      color: context.themeTextPrimary,
                     ),
                     overflow: TextOverflow.ellipsis,
                     maxLines: widget.compact ? 1 : 2,
@@ -2236,7 +2505,7 @@ class _DeviceCardState extends State<_DeviceCard> {
                   if (_latestTimeseriesEntry != null && widget.device.liveData == null)
                     Tooltip(
                       message: 'Data from timeseries (latest entry)',
-                      child: Icon(Icons.history, color: AppColors.textSecondary, size: 14),
+                      child: Icon(Icons.history, color: context.themeTextSecondary, size: 14),
                     ),
                   const SizedBox(width: 4),
                   Flexible(

@@ -47,7 +47,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
   bool _isUploadingImage = false;
   
   // Loading states
-  bool _isLoading = false;
+  final bool _isLoading = false;
   bool _isSaving = false;
 
   @override
@@ -142,7 +142,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
       final defaultConfig = _getDefaultConfigForDeviceType(widget.device.type ?? 'freezer');
       
       // Update device with default config
-      await deviceProvider.updateDevice(widget.device.id!, defaultConfig);
+      await deviceProvider.updateDevice(widget.device.id, defaultConfig);
       
       print('✅ DeviceConfig: Default config created for device ${widget.device.id}');
       
@@ -155,7 +155,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
   Future<void> _saveCorrectedValues() async {
     try {
       final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
-      await deviceProvider.updateDevice(widget.device.id!, {
+      await deviceProvider.updateDevice(widget.device.id, {
         'dataIntervalSeconds': _dataIntervalSeconds,
         'heartbeatIntervalMinutes': _heartbeatIntervalMinutes,
         'alertThresholdMinutes': _alertThresholdMinutes,
@@ -219,7 +219,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
       final defaultConfig = _getDefaultConfigForDeviceType(widget.device.type ?? 'freezer');
       
       // Update device with default config
-      await deviceProvider.updateDevice(widget.device.id!, defaultConfig);
+      await deviceProvider.updateDevice(widget.device.id, defaultConfig);
       
       print('✅ DeviceConfig: Default config created manually for device ${widget.device.id}');
       
@@ -943,7 +943,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
       setState(() => _isSaving = true);
       
       final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
-      await deviceProvider.deleteDevice(widget.device.id!);
+      await deviceProvider.deleteDevice(widget.device.id);
       
       print('✅ DeviceConfig: Device "${widget.device.name}" deleted successfully');
       
@@ -1000,7 +1000,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
       print('   💓 Heartbeat Interval: ${_heartbeatIntervalMinutes}min');
       print('   🚨 Alert Threshold: ${_alertThresholdMinutes}min');
 
-      await deviceProvider.updateDevice(widget.device.id!, updateData);
+      await deviceProvider.updateDevice(widget.device.id, updateData);
       
       print('✅ DeviceConfig: Configuration saved successfully!');
       
@@ -1123,7 +1123,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
       String? downloadUrl;
       try {
         downloadUrl = await _imageService.uploadDeviceImage(
-          widget.device.id!,
+          widget.device.id,
           _selectedImage!,
         );
       } catch (e) {
@@ -1159,7 +1159,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
                     Navigator.pop(context);
                     // Use base64 fallback
                     final base64Url = await _imageService.uploadImageAsBase64(
-                      widget.device.id!,
+                      widget.device.id,
                       _selectedImage!,
                     );
                     if (base64Url != null) {

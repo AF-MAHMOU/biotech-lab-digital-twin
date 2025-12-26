@@ -1,5 +1,4 @@
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/foundation.dart';
 
 /// Service to play alert sounds when app is open
 /// This provides in-app audio alerts instead of relying on notification sounds

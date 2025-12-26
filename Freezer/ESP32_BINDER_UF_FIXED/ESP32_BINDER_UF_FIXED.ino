@@ -18,7 +18,7 @@
  * - Status LED
  *
  * Author: Biotech Lab Digital Twin Project
- * Version: 1.2 (Fixed data format to match simulator)
+ * Version: 1.5 (Added door open alert after 10 seconds, immediate door status updates)
  */
 
 #include <WiFi.h>
@@ -31,6 +31,9 @@
 #include <OneWire.h>
 #include <DallasTemperature.h>
 
+// DS18B20 constants
+#define DEVICE_DISCONNECTED_C -127
+
 // WiFi Configuration
 const char* ssid = ".";
 const char* password = "Racker!!33";
@@ -42,7 +45,7 @@ const char* password = "Racker!!33";
 
 // Device Authentication Credentials
 #define DEVICE_EMAIL "20220000007549@lab.local"
-#define DEVICE_PASSWORD "Freezer!!33"
+#define DEVICE_PASSWORD "Racker!!33"
 
 // Device Configuration
 #define DEVICE_ID "20220000007549"
@@ -55,6 +58,7 @@ const char* password = "Racker!!33";
 #define STATUS_LED_PIN 2
 // ⬇️ DS18B20 DATA pin (change this to your actual data pin)
 #define TEMP_SENSOR_PIN 14      // DS18B20 digital data pin
+#define DOOR_SENSOR_PIN 22      // Door sensor pin (magnetic switch with pull-up)
 
 // 🔹 OneWire + DallasTemperature setup
 OneWire oneWire(TEMP_SENSOR_PIN);
@@ -108,19 +112,51 @@ const unsigned long DATA_INTERVAL = 30000;       // 30 seconds
 const unsigned long HEARTBEAT_INTERVAL = 300000; // 5 minutes
 const unsigned long ALERT_THRESHOLD = 180000;    // 3 minutes (currently unused)
 
-// For thresholds – adjust as needed
-const float TEMP_MIN_THRESHOLD = 0.0;   // °C
-const float TEMP_MAX_THRESHOLD = 40.0;  // °C
+// For thresholds – adjust as needed for freezer
+// These are applied to the CALIBRATED temperature (after offset)
+const float TEMP_MIN_THRESHOLD = -90.0;   // °C (freezer minimum)
+const float TEMP_MAX_THRESHOLD = -50.0;   // °C (freezer maximum)
+
+// Temperature Calibration
+// Offset determined from: true = -78.5°C, raw = -44.63°C
+const float TEMP_CALIBRATION_OFFSET = -33.87f;  // Shift raw reading down by this amount
+const float TEMP_CLAMP_MIN = -90.0f;  // Minimum calibrated temperature to display
+const float TEMP_CLAMP_MAX = 30.0f;   // Maximum calibrated temperature to display
+const float TEMP_SMOOTH_ALPHA = 0.10f;  // Smoothing factor (0.05-0.2, smaller = smoother)
 
 // Alert tracking variables
 bool tempHighAlertSent = false;
 bool tempLowAlertSent = false;
 
-// Helper function to get epoch seconds (Unix timestamp)
-static uint64_t nowSec() {
+// Door open tracking variables
+bool lastDoorState = false;  // Track previous door state
+unsigned long doorOpenStartTime = 0;  // When door was opened
+bool doorOpenAlertSent = false;  // Prevent duplicate alerts
+const unsigned long DOOR_OPEN_ALERT_SECONDS = 10;  // Alert if door open > 10 seconds
+
+// Helper function to get epoch milliseconds (Unix timestamp in ms)
+// App expects timestamps in milliseconds, not seconds
+static uint64_t nowMs() {
   time_t t;
   time(&t);
-  return (uint64_t)t;
+  
+  // Validate time is reasonable (after 2020-01-01 and before 2100-01-01)
+  if (t < 1577836800 || t > 4102444800) {
+    Serial.println("⚠️ WARNING: System time appears invalid: " + String(t));
+    Serial.println("   Attempting to re-sync NTP...");
+    configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
+    delay(2000);
+    t = time(nullptr);
+    if (t < 1577836800 || t > 4102444800) {
+      Serial.println("❌ CRITICAL: NTP sync failed, using fallback time");
+      // Fallback: use millis() offset (not ideal but better than wrong time)
+      static unsigned long startMillis = millis();
+      static time_t fallbackTime = 1700000000; // Approx Jan 2024
+      t = fallbackTime + ((millis() - startMillis) / 1000);
+    }
+  }
+  
+  return (uint64_t)t * 1000ULL;  // Convert to milliseconds
 }
 
 // ===================== Firebase Auth =====================
@@ -300,6 +336,10 @@ void initializeSensors() {
   Serial.println("Initializing sensors (DS18B20)...");
   ds18b20.begin();
   ds18b20.setResolution(12);  // 9–12 bits, 12 = highest precision
+  
+  // Initialize door state baseline to avoid spamming first change
+  lastDoorState = readDoorOpen();
+  Serial.println("🚪 Initial door state: " + String(lastDoorState ? "OPEN" : "CLOSED"));
 }
 
 void initializeWiFi() {
@@ -327,32 +367,56 @@ void initializeFirebase() {
     return;
   }
 
-  // STEP 1: NTP time
-  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  // STEP 1: Set time via NTP FIRST (before any HTTPS calls)
+  Serial.println("⏰ Configuring NTP...");
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
+  
   Serial.print("⏰ Waiting for NTP sync");
-
   time_t now = time(nullptr);
   int retries = 0;
-  while (now < 1000000000 && retries < 30) {
-    delay(500);
+  const int maxRetries = 50;  // Increase retries
+  
+  while (now < 1577836800 && retries < maxRetries) { // Wait until after 2020-01-01
+    delay(1000);
     Serial.print(".");
     now = time(nullptr);
     retries++;
+    
+    // Print progress every 10 retries
+    if (retries % 10 == 0) {
+      Serial.println();
+      Serial.println("   Still waiting... (attempt " + String(retries) + "/" + String(maxRetries) + ")");
+      Serial.print("   Current time value: " + String(now));
+    }
   }
-
+  
   Serial.println();
-  if (now >= 1000000000) {
-    Serial.println("✅ NTP Time synced: " + String(now));
+  
+  if (now >= 1577836800) {
+    // Convert to readable format for verification
+    struct tm timeinfo;
+    localtime_r(&now, &timeinfo);
+    char timeStr[64];
+    strftime(timeStr, sizeof(timeStr), "%Y-%m-%d %H:%M:%S", &timeinfo);
+    Serial.println("✅ NTP Time synced: " + String(now) + " (" + String(timeStr) + ")");
+    
+    // Verify time is reasonable (not too far in future)
+    if (now > 2000000000) {  // After 2033
+      Serial.println("⚠️ WARNING: System time seems too far in future!");
+    }
   } else {
-    Serial.println("❌ NTP sync failed after 30 retries");
-    return;
+    Serial.println("❌ NTP sync failed after " + String(maxRetries) + " retries");
+    Serial.println("   Current time value: " + String(now));
+    Serial.println("   Device will continue but timestamps may be incorrect");
+    // Don't return - allow device to continue with wrong time
   }
 
-  // STEP 2: SSL
-  // secure.setCACert(root_ca);
-  secure.setInsecure();   // TEMP: skip certificate verification
+  // STEP 2: Configure SSL
+  secure.setInsecure();   // Skip certificate verification (temporary)
+  // Note: setBufferSizes() may not be available in all ESP32 Arduino core versions
+  // If you have connection issues, try updating your ESP32 Arduino core library
 
-  // STEP 3: Auth
+  // STEP 3: Authenticate with Firebase
   if (ensureToken()) {
     Serial.println("✅ Firebase initialized and authenticated");
   } else {
@@ -370,20 +434,144 @@ void sendDeviceConfig() {
 
 // ===================== Sensor Read Functions =====================
 
+// Temperature calibration function with clamping
+float calibrateTemperature(float rawC) {
+  // Safety check: DS18B20 physical minimum is around -55°C
+  if (rawC < -55.0f) {
+    rawC = -55.0f;  // Clamp to DS18B20 physical minimum
+  }
+  
+  // Apply calibration offset
+  float calibrated = rawC + TEMP_CALIBRATION_OFFSET;
+  
+  // Clamp calibrated value to reasonable range
+  if (calibrated < TEMP_CLAMP_MIN) {
+    calibrated = TEMP_CLAMP_MIN;
+  }
+  if (calibrated > TEMP_CLAMP_MAX) {
+    calibrated = TEMP_CLAMP_MAX;
+  }
+  
+  return calibrated;
+}
+
+// Smoothing function for more realistic temperature readings
+float smoothTemperature(float newValue) {
+  static bool initialized = false;
+  static float smoothedValue = 0.0f;
+  
+  if (!initialized) {
+    smoothedValue = newValue;
+    initialized = true;
+  }
+  
+  // Exponential moving average: y = y + alpha * (x - y)
+  smoothedValue = smoothedValue + TEMP_SMOOTH_ALPHA * (newValue - smoothedValue);
+  
+  return smoothedValue;
+}
+
 float readExternalTemperature() {
   ds18b20.requestTemperatures();
-  float t = ds18b20.getTempCByIndex(0);
+  float rawTemp = ds18b20.getTempCByIndex(0);
 
-  if (t == DEVICE_DISCONNECTED_C) {
+  if (rawTemp == DEVICE_DISCONNECTED_C) {
     Serial.println("❌ DS18B20 sensor not detected (DEVICE_DISCONNECTED_C)");
     return NAN;
   }
 
-  Serial.print("🌡️ DS18B20 temperature: ");
-  Serial.print(t);
-  Serial.println(" °C");
+  // Calibrate the raw reading
+  float calibratedTemp = calibrateTemperature(rawTemp);
+  
+  // Apply smoothing for more realistic readings
+  float finalTemp = smoothTemperature(calibratedTemp);
 
-  return t;
+  Serial.print("🌡️ DS18B20 - Raw: ");
+  Serial.print(rawTemp);
+  Serial.print("°C, Calibrated: ");
+  Serial.print(calibratedTemp);
+  Serial.print("°C, Smoothed: ");
+  Serial.print(finalTemp);
+  Serial.println("°C");
+
+  return finalTemp;
+}
+
+bool readDoorOpen() {
+  // Read door sensor (magnetic switch with pull-up)
+  // HIGH = door open (magnet away), LOW = door closed (magnet near)
+  int doorState = digitalRead(DOOR_SENSOR_PIN);
+  bool isOpen = (doorState == HIGH);
+  return isOpen;
+}
+
+// Update door status immediately in Firebase when door state changes
+// Uses path-based updates to preserve existing liveData fields
+void updateDoorStatusImmediately(bool doorOpen) {
+  if (!wifiConnected) {
+    Serial.println("❌ Cannot update door status: WiFi not connected");
+    return;
+  }
+
+  if (!ensureToken()) {
+    Serial.println("❌ No auth token available for door status update");
+    return;
+  }
+
+  uint64_t timestamp = nowMs();
+  
+  // Update door field directly (path-based update preserves other fields)
+  String doorPath = String("/devices/") + DEVICE_ID + "/liveData/door.json";
+  String doorValue = String(doorOpen ? 0 : 1);  // 0 = open, 1 = closed
+  
+  String url = "https://" + String(FIREBASE_HOST) + doorPath + "?auth=" + idToken;
+  
+  if (!http.begin(secure, url)) {
+    Serial.println("❌ Failed to begin HTTP connection for door update");
+    return;
+  }
+  
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(10000);  // 10 second timeout for quick updates
+  int code = http.PUT(doorValue);
+  http.end();
+  
+  // Update doorStatus field
+  String doorStatusPath = String("/devices/") + DEVICE_ID + "/liveData/doorStatus.json";
+  String doorStatusValue = "\"" + String(doorOpen ? "open" : "closed") + "\"";
+  
+  url = "https://" + String(FIREBASE_HOST) + doorStatusPath + "?auth=" + idToken;
+  
+  if (!http.begin(secure, url)) {
+    Serial.println("❌ Failed to begin HTTP connection for doorStatus update");
+    return;
+  }
+  
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(10000);
+  int code2 = http.PUT(doorStatusValue);
+  http.end();
+  
+  // Update timestamp
+  String timestampPath = String("/devices/") + DEVICE_ID + "/liveData/timestamp.json";
+  String timestampValue = String(timestamp);
+  
+  url = "https://" + String(FIREBASE_HOST) + timestampPath + "?auth=" + idToken;
+  
+  if (!http.begin(secure, url)) {
+    return;
+  }
+  
+  http.addHeader("Content-Type", "application/json");
+  http.setTimeout(10000);
+  int code3 = http.PUT(timestampValue);
+  http.end();
+  
+  if (code == 200 || code == 204) {
+    Serial.println("✅ Door status updated immediately: " + String(doorOpen ? "OPEN" : "CLOSED"));
+  } else {
+    Serial.println("⚠️ Door status update returned code: " + String(code));
+  }
 }
 
 // ===================== Data & Alerts =====================
@@ -394,12 +582,14 @@ void sendAlert(const String& alertType, const String& severity, const String& me
     return;
   }
 
+  uint64_t timestamp = nowMs();  // ✅ Use milliseconds
+
   DynamicJsonDocument alertDoc(512);
   alertDoc["deviceId"] = DEVICE_ID;
   alertDoc["deviceName"] = DEVICE_MODEL;
   alertDoc["message"] = message;
   alertDoc["severity"] = severity;
-  alertDoc["timestamp"] = nowSec();
+  alertDoc["timestamp"] = timestamp;  // ✅ Milliseconds
   alertDoc["status"] = "active";
   alertDoc["type"] = alertType;
   alertDoc["source"] = "telemetry";
@@ -415,7 +605,7 @@ void sendAlert(const String& alertType, const String& severity, const String& me
     Serial.println("❌ Failed to send alert: " + message);
     String debugPath = String("/devices/") + DEVICE_ID + "/debugLogs.json";
     DynamicJsonDocument debugDoc(256);
-    debugDoc["timestamp"] = nowSec();
+    debugDoc["timestamp"] = timestamp;
     debugDoc["level"] = "error";
     debugDoc["message"] = "Failed to send alert: " + message;
     String debugPayload;
@@ -436,22 +626,34 @@ void collectAndSendData() {
     temp = -99.0;
   }
 
-  // Get current timestamp in seconds (Unix timestamp)
-  uint64_t timestamp = nowSec();
+  // Get current timestamp in MILLISECONDS (required by app)
+  uint64_t timestamp = nowMs();
+  
+  // Validate timestamp is reasonable
+  if (timestamp < 1577836800000ULL || timestamp > 4102444800000ULL) {
+    Serial.println("⚠️ WARNING: Invalid timestamp: " + String(timestamp));
+    Serial.println("   Skipping this data point");
+    return;
+  }
 
-  // Build liveData JSON matching simulator format
+  // Read door sensor
+  bool doorOpen = readDoorOpen();
+
+  // Build liveData JSON
   DynamicJsonDocument liveDoc(1024);
-  liveDoc["timestamp"] = timestamp;  // ✅ Seconds, not milliseconds
+  liveDoc["timestamp"] = timestamp;  // ✅ Milliseconds
   liveDoc["status"] = sensorError ? "sensor_error" : "online";
   
-  // ✅ temperatureC as object with air and mass (matching simulator)
+  // ✅ temperatureC as object with air and mass (app can handle both formats)
   JsonObject tempObj = liveDoc.createNestedObject("temperatureC");
-  tempObj["air"] = temp;      // Air temperature from DS18B20
-  tempObj["mass"] = temp;     // Mass temperature (same as air for single sensor)
+  tempObj["air"] = temp;
+  tempObj["mass"] = temp;
   
-  liveDoc["door"] = 1;        // ✅ Door closed (1=closed, 0=open)
-  liveDoc["vibRms"] = 0.0;    // ✅ Vibration (0.0 if no sensor)
-  liveDoc["serviceStatus"] = "OK";  // ✅ Service status
+  // Include door status
+  liveDoc["door"] = doorOpen ? 0 : 1;  // 0 = open, 1 = closed
+  liveDoc["doorStatus"] = doorOpen ? "open" : "closed";
+  // Note: vibRms is only included if vibration sensor is configured
+  liveDoc["serviceStatus"] = "OK";
 
   // Temp thresholds
   if (temp > TEMP_MAX_THRESHOLD && !tempHighAlertSent) {
@@ -477,6 +679,7 @@ void collectAndSendData() {
   String livePath = String("/devices/") + DEVICE_ID + "/liveData.json";
   if (httpPutJsonAuth(livePath, livePayload)) {
     Serial.println("✅ Live data sent to Firebase");
+    Serial.println("   Timestamp: " + String(timestamp) + " ms");
   } else {
     Serial.println("❌ Failed to send live data");
     String debugPath = String("/devices/") + DEVICE_ID + "/debugLogs.json";
@@ -489,8 +692,15 @@ void collectAndSendData() {
     httpPostJsonAuth(debugPath, debugPayload);
   }
 
-  // Timeseries - same data structure but with deviceId
+  // Timeseries - Build with same structure as liveData but include deviceId
   time_t nowSec = time(nullptr);
+  
+  // Validate time before using
+  if (nowSec < 1577836800) {
+    Serial.println("⚠️ WARNING: Invalid system time for date calculation, skipping timeseries");
+    return;
+  }
+  
   struct tm tmNow;
   localtime_r(&nowSec, &tmNow);
 
@@ -502,19 +712,22 @@ void collectAndSendData() {
   snprintf(minuteKey, sizeof(minuteKey), "%02d%02d",
            tmNow.tm_hour, tmNow.tm_min);
 
-  // Build timeseries JSON (same as liveData but with deviceId)
+  // Build timeseries JSON - MUST match structure app expects
   DynamicJsonDocument tsDoc(1024);
-  tsDoc["timestamp"] = timestamp;
+  tsDoc["timestamp"] = timestamp;  // ✅ Milliseconds (required)
   tsDoc["status"] = sensorError ? "sensor_error" : "online";
-  tsDoc["deviceId"] = DEVICE_ID;  // ✅ deviceId only in timeseries
+  tsDoc["deviceId"] = DEVICE_ID;  // ✅ Required by app
   
-  // ✅ temperatureC as object (matching simulator)
+  // ✅ temperatureC - app can handle both number and object format
+  // Using object format for consistency with liveData
   JsonObject tsTempObj = tsDoc.createNestedObject("temperatureC");
   tsTempObj["air"] = temp;
   tsTempObj["mass"] = temp;
   
-  tsDoc["door"] = 1;
-  tsDoc["vibRms"] = 0.0;
+  // ✅ Include door status (required by app)
+  tsDoc["door"] = doorOpen ? 0 : 1;
+  tsDoc["doorStatus"] = doorOpen ? "open" : "closed";
+  // Note: vibRms is only included if vibration sensor is configured
   tsDoc["serviceStatus"] = "OK";
 
   String tsPayload;
@@ -522,8 +735,12 @@ void collectAndSendData() {
 
   String tsPath = String("/timeseries/") + DEVICE_ID + "/" + dateKey + "/" + minuteKey + ".json";
 
+  Serial.println("📤 Sending timeseries to: " + tsPath);
+  Serial.println("   Date: " + String(dateKey) + ", Time: " + String(minuteKey));
+  Serial.println("   Timestamp: " + String(timestamp) + " ms");
+
   if (httpPutJsonAuth(tsPath, tsPayload)) {
-    Serial.println("📈 Timeseries data sent");
+    Serial.println("📈 Timeseries data sent successfully");
   } else {
     Serial.println("❌ Failed to send timeseries");
   }
@@ -535,19 +752,26 @@ void sendHeartbeat() {
     return;
   }
 
-  uint64_t timestamp = nowSec();
+  uint64_t timestamp = nowMs();  // ✅ Use milliseconds
+
+  // Read door sensor
+  bool doorOpen = readDoorOpen();
 
   DynamicJsonDocument doc(512);
-  doc["timestamp"] = timestamp;
+  doc["timestamp"] = timestamp;  // ✅ Milliseconds
   doc["status"] = "online";
-  doc["door"] = 1;
-  doc["vibRms"] = 0.0;
-  doc["serviceStatus"] = "OK";
   
-  // temperatureC as object
+  // Include door status
+  doc["door"] = doorOpen ? 0 : 1;
+  doc["doorStatus"] = doorOpen ? "open" : "closed";
+  
+  // Include temperature (use last known value or default)
   JsonObject tempObj = doc.createNestedObject("temperatureC");
-  tempObj["air"] = -80.0;  // Default values for heartbeat
+  tempObj["air"] = -80.0;  // Default for heartbeat
   tempObj["mass"] = -75.0;
+  
+  // Note: vibRms is only included if vibration sensor is configured
+  doc["serviceStatus"] = "OK";
 
   String payload;
   serializeJson(doc, payload);
@@ -585,6 +809,7 @@ void setup() {
   Serial.println("BINDER UF - ESP32 Starting (Temp-only, Fixed Format)...");
 
   pinMode(STATUS_LED_PIN, OUTPUT);
+  pinMode(DOOR_SENSOR_PIN, INPUT_PULLUP);
 
   initializeSensors();
   initializeWiFi();
@@ -601,6 +826,46 @@ void loop() {
     Serial.println("⚠️ WiFi disconnected - attempting reconnection...");
     handleWiFiDisconnection();
     return;
+  }
+
+  // Check door status continuously for immediate updates and alerts
+  bool currentDoorState = readDoorOpen();
+  
+  // Detect door state change
+  if (currentDoorState != lastDoorState) {
+    if (currentDoorState) {
+      // Door just opened
+      doorOpenStartTime = millis();
+      doorOpenAlertSent = false;
+      Serial.println("🚪 Door opened at " + String(millis()) + " ms");
+      
+      // Update Firebase immediately with door open status
+      updateDoorStatusImmediately(true);
+    } else {
+      // Door just closed
+      doorOpenStartTime = 0;
+      doorOpenAlertSent = false;
+      Serial.println("🚪 Door closed at " + String(millis()) + " ms");
+      
+      // Update Firebase immediately with door closed status
+      updateDoorStatusImmediately(false);
+    }
+    lastDoorState = currentDoorState;
+  }
+  
+  // Check if door has been open too long (10 seconds)
+  if (currentDoorState && doorOpenStartTime > 0 && !doorOpenAlertSent) {
+    unsigned long doorOpenDuration = (millis() - doorOpenStartTime) / 1000;  // Convert to seconds
+    if (doorOpenDuration >= DOOR_OPEN_ALERT_SECONDS) {
+      sendAlert("door_open_long", "warning", 
+                "Door has been open for " + String(doorOpenDuration) + " seconds");
+      doorOpenAlertSent = true;
+    }
+  }
+  
+  // Reset door alert if door closes
+  if (!currentDoorState && doorOpenAlertSent) {
+    doorOpenAlertSent = false;
   }
 
   if (millis() - lastDataSend >= DATA_INTERVAL) {

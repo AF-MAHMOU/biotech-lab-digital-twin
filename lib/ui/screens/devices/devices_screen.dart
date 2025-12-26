@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/theme_utils.dart';
-import '../../../state/auth/auth_provider.dart';
 import '../../../state/devices/device_provider.dart';
-import '../../../data/models/device_model.dart';
 import 'add_device_wizard_screen.dart';
 import 'device_comparison_screen.dart';
 import 'utils/devices_view_model.dart';

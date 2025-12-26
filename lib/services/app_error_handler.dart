@@ -1,6 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import '../state/auth/auth_provider.dart' as app_auth;
 
 class AppErrorHandler {

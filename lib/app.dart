@@ -6,8 +6,6 @@ import 'state/auth/auth_provider.dart';
 import 'state/devices/device_provider.dart';
 import 'services/app_error_handler.dart';
 import 'services/theme_service.dart';
-import 'ui/screens/auth/login_screen.dart';
-import 'ui/screens/main/main_navigation_screen.dart';
 import 'ui/screens/splash_screen.dart';
 
 class BiotechLabApp extends StatelessWidget {

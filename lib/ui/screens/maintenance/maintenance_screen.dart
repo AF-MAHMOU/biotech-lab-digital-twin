@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:animations/animations.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
@@ -11,7 +9,6 @@ import '../../../state/auth/auth_provider.dart' as app_auth;
 import '../../../state/devices/device_provider.dart';
 import '../../../services/maintenance_service.dart';
 import '../../../data/sources/user_role_source.dart';
-import '../../../data/models/user_model.dart';
 import '../../widgets/device_image_widget.dart';
 
 class MaintenanceScreen extends StatefulWidget {

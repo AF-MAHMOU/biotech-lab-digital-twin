@@ -99,7 +99,7 @@ class DeviceControlBuilder {
     if (liveData?.temperatureC != null) {
       controls.add(_buildControlRow(
         'Temperature',
-        '${liveData!.temperatureC!.toStringAsFixed(1)}°C',
+        '${liveData!.temperatureC.toStringAsFixed(1)}°C',
       ));
     }
 
@@ -262,7 +262,7 @@ class DeviceControlBuilder {
         if (liveData?.temperatureC != null) {
           controls.add(_buildControlItem(
             'Temperature',
-            '${liveData!.temperatureC!.toStringAsFixed(1)}°C',
+            '${liveData!.temperatureC.toStringAsFixed(1)}°C',
           ));
         }
         if (liveData?.doorStatus != null) {

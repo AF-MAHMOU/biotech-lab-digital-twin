@@ -421,7 +421,7 @@ class MaintenanceService {
               // This is the new format - treat as a single failure prediction
               try {
                 allFailures.add({
-                  'id': 'probable_${deviceId}',
+                  'id': 'probable_$deviceId',
                   'deviceId': deviceId.toString(),
                   'healthIndex': probableMap['healthIndex'] is int 
                     ? (probableMap['healthIndex'] as int) / 100.0

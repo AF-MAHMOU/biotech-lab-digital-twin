@@ -134,7 +134,7 @@ class _OwnerManagementScreenState extends State<OwnerManagementScreen> with Tick
             ),
           ],
         ),
-        content: Container(
+        content: SizedBox(
           width: double.maxFinite,
           child: Column(
             mainAxisSize: MainAxisSize.min,
