@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../data/sources/user_role_source.dart';
 import '../../../data/sources/rtdb_source.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/models/device_model.dart';
+import '../../../state/auth/auth_provider.dart';
 
 class OwnerManagementScreen extends StatefulWidget {
   final int? initialIndex;
@@ -17,8 +19,7 @@ class OwnerManagementScreen extends StatefulWidget {
 
 class _OwnerManagementScreenState extends State<OwnerManagementScreen> with TickerProviderStateMixin {
   final UserRoleSource _userRoleSource = UserRoleSource();
-  final RTDBSource _rtdbSource = RTDBSource();
-  
+  late RTDBSource _rtdbSource;
   late TabController _tabController;
   List<UserModel> _users = [];
   List<DeviceModel> _devices = [];
@@ -28,6 +29,10 @@ class _OwnerManagementScreenState extends State<OwnerManagementScreen> with Tick
   @override
   void initState() {
     super.initState();
+    // Initialize RTDBSource with organizationId from AuthProvider
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    _rtdbSource = RTDBSource(organizationId: authProvider.activeOrgId);
+    
     _tabController = TabController(
       length: 5, 
       vsync: this, 
@@ -82,7 +87,18 @@ class _OwnerManagementScreenState extends State<OwnerManagementScreen> with Tick
   }
 
   Future<void> _changeUserRole(UserModel user, String newRole) async {
-    try {
+    // TODO: Multi-org refactor - update organization membership role instead
+    // Should call: OrganizationSource.updateMembershipRole(orgId, user.uid, newRole)
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('⚠️ Role management temporarily disabled - multi-org refactor in progress'),
+        backgroundColor: AppColors.warning,
+      ),
+    );
+    return; // TEMP: disabled for multi-org migration
+    
+    // TEMP: Commented out - roles are now per-organization
+    /* try {
       final success = await _userRoleSource.setUserRole(user.uid, newRole);
       if (success) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -106,7 +122,7 @@ class _OwnerManagementScreenState extends State<OwnerManagementScreen> with Tick
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       );
-    }
+    } */
   }
 
   void _showRoleChangeDialog(UserModel user) {
@@ -144,7 +160,8 @@ class _OwnerManagementScreenState extends State<OwnerManagementScreen> with Tick
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                   side: BorderSide(
-                    color: user.role == role 
+                    // TODO: Multi-org refactor - roles are now per-organization
+                    color: false // user.role == role  // TEMP: disabled for multi-org
                         ? _getRoleColor(role) 
                         : Colors.transparent,
                     width: 2,
@@ -181,19 +198,22 @@ class _OwnerManagementScreenState extends State<OwnerManagementScreen> with Tick
                   ),
                   trailing: Radio<String>(
                     value: role,
-                    groupValue: user.role,
+                    // TODO: Multi-org refactor - get role from organization membership
+                    groupValue: 'viewer', // user.role  // TEMP: placeholder
                     onChanged: (value) {
                       Navigator.pop(context);
-                      if (value != null && value != user.role) {
+                      // TODO: Multi-org refactor - update organization membership role
+                      if (value != null) { // && value != user.role) {
                         _changeUserRole(user, value);
                       }
                     },
                   ),
                   onTap: () {
                     Navigator.pop(context);
-                    if (role != user.role) {
+                    // TODO: Multi-org refactor - get role from organization membership
+                    // if (role != user.role) {
                       _changeUserRole(user, role);
-                    }
+                    // }
                   },
                 ),
               );
@@ -505,8 +525,9 @@ class _OwnerManagementScreenState extends State<OwnerManagementScreen> with Tick
                         shape: BoxShape.circle,
                         gradient: LinearGradient(
                           colors: [
-                            _getRoleColor(user.role),
-                            _getRoleColor(user.role).withOpacity(0.7),
+                            // TODO: Multi-org refactor - get role from organization membership
+                            _getRoleColor('viewer'), // user.role  // TEMP: placeholder
+                            _getRoleColor('viewer').withOpacity(0.7), // user.role  // TEMP: placeholder
                           ],
                         ),
                       ),
@@ -548,16 +569,18 @@ class _OwnerManagementScreenState extends State<OwnerManagementScreen> with Tick
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: _getRoleColor(user.role).withOpacity(0.1),
+                                // TODO: Multi-org refactor - get role from organization membership
+                                color: _getRoleColor('viewer').withOpacity(0.1), // user.role  // TEMP: placeholder
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: _getRoleColor(user.role).withOpacity(0.3),
+                                  color: _getRoleColor('viewer').withOpacity(0.3), // user.role  // TEMP: placeholder
                                 ),
                               ),
                               child: Text(
-                                user.role.toUpperCase(),
+                                // TODO: Multi-org refactor - get role from organization membership
+                                'VIEWER', // user.role.toUpperCase()  // TEMP: placeholder
                                 style: TextStyle(
-                                  color: _getRoleColor(user.role),
+                                  color: _getRoleColor('viewer'), // user.role  // TEMP: placeholder
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                 ),

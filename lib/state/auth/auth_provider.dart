@@ -2,28 +2,46 @@
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../data/models/user_model.dart';
+import '../../data/models/membership_model.dart';
 import '../../data/sources/firebase_auth_source.dart';
-import '../../data/sources/user_role_source.dart';
-import '../../core/constants/app_constants.dart';
+import '../../data/sources/organization_source.dart';
 import '../../core/utils/debug_logger.dart';
 import '../../services/auth_storage_service.dart';
 import '../../services/real_notification_service.dart';
 
 class AuthProvider with ChangeNotifier {
   FirebaseAuthSource? _authSource;
-  final UserRoleSource _userRoleSource = UserRoleSource();
+  final OrganizationSource _organizationSource = OrganizationSource();
   
   UserModel? _user;
+  String? _activeOrgId; // Currently active organization ID
+  Map<String, Membership> _userOrganizations = {}; // All organizations user belongs to
+  StreamSubscription? _userOrgsSubscription;
+  
   bool _isLoading = false;
   String? _error;
   bool _isInitialized = false;
   bool _isManualLogin = false; // Track if current login was manual (not auto-login)
 
   UserModel? get user => _user;
+  String? get activeOrgId => _activeOrgId;
+  Map<String, Membership> get userOrganizations => _userOrganizations;
+  Membership? get activeMembership => _activeOrgId != null ? _userOrganizations[_activeOrgId] : null;
   bool get isLoading => _isLoading;
   String? get error => _error;
   bool get isAuthenticated => _user != null;
   bool get isInitialized => _isInitialized;
+  bool get hasActiveOrganization => _activeOrgId != null && _userOrganizations.containsKey(_activeOrgId);
+  
+  // Role helpers (for backward compatibility and convenience)
+  String? get activeRole => activeMembership?.role;
+  bool get isOwner => activeMembership?.isOwner ?? false;
+  bool get isAdmin => activeMembership?.isAdmin ?? false;
+  bool get isTech => activeMembership?.isTech ?? false;
+  bool get isViewer => activeMembership?.isViewer ?? false;
+  String get roleDisplayName => activeMembership?.roleDisplayName ?? 'No Role';
+  
+  bool hasRole(String role) => activeMembership?.role == role;
 
   AuthProvider() {
     DebugLogger.log('🚀 AuthProvider: Constructor called');
@@ -172,31 +190,20 @@ class AuthProvider with ChangeNotifier {
       // Run heavy operations in background to prevent UI blocking
       await Future.microtask(() async {
         try {
-          // Get user role from database
-          String? role = await _userRoleSource.getUserRole(uid);
-          
-          // Default to 'viewer' if no role found (new user)
-          role ??= 'viewer';
-          
-          // Special case: If this is the owner account and no role exists, create it
-          if (uid == AppConstants.ownerUuid && role == 'viewer') {
-            role = 'owner';
-          }
-          
           // Get Firebase user data
           final firebaseUser = _authSource?.currentUser;
           if (firebaseUser != null) {
+            // Create/update user profile (without role - roles are now per-org)
             final userModel = UserModel(
               uid: firebaseUser.uid,
               email: firebaseUser.email ?? '',
-              displayName: firebaseUser.displayName ?? '',
-              role: role,
+              displayName: firebaseUser.displayName ?? firebaseUser.email?.split('@')[0] ?? 'User',
               createdAt: firebaseUser.metadata.creationTime ?? DateTime.now(),
               lastLogin: firebaseUser.metadata.lastSignInTime ?? DateTime.now(),
             );
             
-            // Update user data in database (preserve existing role if it was 'viewer' by default)
-            final dbSuccess = await _userRoleSource.createOrUpdateUser(userModel, preserveExistingRole: true);
+            // Update user profile in database (using compatibility method for transition period)
+            final dbSuccess = await _createOrUpdateUserProfile(userModel);
             
             if (!dbSuccess) {
               // If database operation fails, sign out the user
@@ -211,20 +218,17 @@ class AuthProvider with ChangeNotifier {
               return;
             }
             
-            // Reload the user to get the correct role (in case it was preserved)
-            final finalRole = await _userRoleSource.getUserRole(uid);
-            _user = UserModel(
-              uid: userModel.uid,
-              email: userModel.email,
-              displayName: userModel.displayName,
-              role: finalRole ?? role, // Use final role from DB
-              createdAt: userModel.createdAt,
-              lastLogin: userModel.lastLogin,
-            );            
+            _user = userModel;
+            
+            // Load user's organizations
+            await _loadUserOrganizations(uid);
+            
             // Register FCM token for background notifications
             await _registerFCMTokenForUser(userModel);
           } else {
             _user = null;
+            _activeOrgId = null;
+            _userOrganizations = {};
           }
           
           _isLoading = false;
@@ -259,39 +263,22 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
-  Future<void> _createNewUser(String uid) async {
+  /// Create user profile in database (using OrganizationSource for global users)
+  Future<bool> _createOrUpdateUserProfile(UserModel user) async {
     try {
-      final firebaseUser = _authSource?.currentUser;
-      if (firebaseUser == null) return;
-
-      final newUser = UserModel(
-        uid: uid,
-        email: firebaseUser.email ?? '',
-        displayName: firebaseUser.displayName ?? firebaseUser.email?.split('@')[0] ?? 'User',
-        role: AppConstants.roleViewer,
-        createdAt: DateTime.now(),
-        lastLogin: DateTime.now(),
-      );
-
-      try {
-        await _authSource?.createUserData(newUser);
-        _user = newUser;
-      } catch (e) {
-        // If database operation fails, sign out the user
-        try {
-          await _authSource?.signOut();
-        } catch (signOutError) {
-          print('❌ Error signing out user after DB failure: $signOutError');
-        }
-        
-        _error = 'Failed to create user profile. Please try again.';
-        debugPrint('Error creating user data: $e');
-      }
-    } catch (e) {
-      _error = e.toString();
-      debugPrint('Error creating new user: $e');
+      await _organizationSource.createOrUpdateUser(user);
+      print('✅ Successfully created/updated user profile in RTDB: ${user.uid}');
+      return true;
+    } catch (e, stackTrace) {
+      print('❌ Error creating/updating user profile: $e');
+      print('Stack trace: $stackTrace');
+      // Store error for debugging
+      _error = 'Database error: ${e.toString()}';
+      return false;
     }
-  }  Future<bool> signIn(String email, String password, {bool rememberMe = false}) async {
+  }
+
+  Future<bool> signIn(String email, String password, {bool rememberMe = false}) async {
     try {
       _isLoading = true;
       _error = null;
@@ -316,32 +303,18 @@ class AuthProvider with ChangeNotifier {
 
       if (userCredential.user != null) {
         final firebaseUser = userCredential.user!;
-        print('âœ… Firebase authentication successful for: ${firebaseUser.email}');
+        print('✅ Firebase authentication successful for: ${firebaseUser.email}');
         
-        // Get user role from database
-        String? role = await _userRoleSource.getUserRole(firebaseUser.uid);
-        print('👤 User role from database: $role');
-        
-        // Default to 'viewer' if no role found (new user)
-        role ??= 'viewer';
-        
-        // Special case: If this is the owner account and no role exists, create it
-        if (firebaseUser.uid == AppConstants.ownerUuid && role == 'viewer') {
-          role = 'owner';
-          print('🔑 Owner account detected, setting role to owner');
-        }
-        
-        // Create or update user profile in database
+        // Create or update user profile in database (without role - roles are per-org now)
         final userModel = UserModel(
           uid: firebaseUser.uid,
           email: firebaseUser.email ?? '',
-          displayName: firebaseUser.displayName ?? '',
-          role: role,
+          displayName: firebaseUser.displayName ?? firebaseUser.email?.split('@')[0] ?? 'User',
           createdAt: firebaseUser.metadata.creationTime ?? DateTime.now(),
           lastLogin: firebaseUser.metadata.lastSignInTime ?? DateTime.now(),
         );
         
-        final dbSuccess = await _userRoleSource.createOrUpdateUser(userModel, preserveExistingRole: true);
+        final dbSuccess = await _createOrUpdateUserProfile(userModel);
         
         if (!dbSuccess) {
           // If database operation fails, sign out the user
@@ -353,17 +326,13 @@ class AuthProvider with ChangeNotifier {
           
           _error = 'Failed to load user profile. Please try again.';
           return false;
-        }        
-        // Reload the user to get the correct role (in case it was preserved)
-        final finalRole = await _userRoleSource.getUserRole(firebaseUser.uid);
-        _user = UserModel(
-          uid: userModel.uid,
-          email: userModel.email,
-          displayName: userModel.displayName,
-          role: finalRole ?? role, // Use final role from DB
-          createdAt: userModel.createdAt,
-          lastLogin: userModel.lastLogin,
-        );
+        }
+        
+        _user = userModel;
+        
+        // Load user's organizations
+        await _loadUserOrganizations(firebaseUser.uid);
+        
         print('✅ User profile updated in database');
         
         // Save credentials if remember me is enabled
@@ -414,9 +383,10 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
-  /// Sign up a new user (internal method - accepts role parameter)
-  /// For normal self-signup, use signUpViewer() instead
-  Future<bool> signUp(String email, String password, String displayName, String role) async {
+  /// Sign up a new user with optional organization creation
+  /// If organizationName is provided, creates organization and sets user as owner
+  /// If organizationName is null, user can create/join organization later
+  Future<bool> signUp(String email, String password, String displayName, {String? organizationName}) async {
     try {
       _isLoading = true;
       _error = null;
@@ -427,6 +397,10 @@ class AuthProvider with ChangeNotifier {
         return false;
       }
       
+      // Mark this as a manual login BEFORE creating user
+      // This prevents _onAuthStateChanged from signing out the user during registration
+      _isManualLogin = true;
+      
       final userCredential = await _authSource!.createUserWithEmailAndPassword(
         email: email,
         password: password,
@@ -435,46 +409,168 @@ class AuthProvider with ChangeNotifier {
       if (userCredential.user != null) {
         final firebaseUser = userCredential.user!;
         
-        // Create user profile with role
+        // Create user profile (without role - roles are per-organization)
         final newUser = UserModel(
           uid: firebaseUser.uid,
           email: email,
           displayName: displayName.isNotEmpty ? displayName : email.split('@')[0],
-          role: role,
           createdAt: DateTime.now(),
           lastLogin: DateTime.now(),
         );
 
-        // Store user data in database with role
-        // Note: Firebase rules will enforce that only 'viewer' can be set on first creation
-        // unless called by owner/admin
-        final dbSuccess = await _userRoleSource.createOrUpdateUser(newUser);
+        // Store user data in database
+        final dbSuccess = await _createOrUpdateUserProfile(newUser);
         
         if (!dbSuccess) {
           // If database operation fails, delete the Firebase Auth user to maintain consistency
+          print('⚠️ RTDB write failed, attempting to delete Firebase Auth user to maintain consistency...');
           try {
             await firebaseUser.delete();
+            print('✅ Firebase Auth user deleted successfully');
+            _error = 'Failed to create user profile. Please try again.';
           } catch (deleteError) {
             print('❌ Error deleting Firebase user after DB failure: $deleteError');
+            // User might need to manually delete their account or contact support
+            _error = 'Account created but profile setup failed. Please try logging in or contact support.';
           }
           
-          _error = 'Failed to create user profile. Please try again.';
           return false;
         }
         
         // Set the user as current user
         _user = newUser;
         
-        // Update Firebase user display name
-        await firebaseUser.updateDisplayName(email.split('@')[0]);
+        // Reset manual login flag AFTER successful profile creation
+        // This allows the auth state listener to work normally for subsequent logins
+        _isManualLogin = false;
         
+        // Create organization if organizationName is provided
+        if (organizationName != null && organizationName.trim().isNotEmpty) {
+          try {
+            // Generate slug from organization name
+            final slug = _generateSlug(organizationName.trim());
+            
+            // Create organization
+            final orgId = await _organizationSource.createOrganization(
+              name: organizationName.trim(),
+              slug: slug,
+              createdBy: firebaseUser.uid,
+            );
+            
+            if (orgId != null) {
+              print('✅ Organization created during signup: $orgId');
+              // Load user's organizations (will include the new org)
+              await _loadUserOrganizations(firebaseUser.uid);
+              // Set the new organization as active
+              _activeOrgId = orgId;
+            } else {
+              print('⚠️ Failed to create organization, but user account created');
+              // Load user's organizations (will be empty)
+              await _loadUserOrganizations(firebaseUser.uid);
+            }
+          } catch (orgError) {
+            print('❌ Error creating organization during signup: $orgError');
+            // User account is created, but org creation failed
+            // Load user's organizations (will be empty)
+            await _loadUserOrganizations(firebaseUser.uid);
+            // Don't fail the signup - user can create org later
+          }
+        } else {
+          // No organization provided - load empty organizations
+          await _loadUserOrganizations(firebaseUser.uid);
+        }
+        
+        // Update Firebase user display name
+        await firebaseUser.updateDisplayName(displayName.isNotEmpty ? displayName : email.split('@')[0]);
+        
+        notifyListeners();
         return true;
       }
       return false;
     } on FirebaseAuthException catch (e) {
+      // If email already exists, try to sign in and complete profile setup
+      if (e.code == 'email-already-in-use') {
+        print('⚠️ Email already in use, attempting to sign in and complete profile setup...');
+        
+        try {
+          // Try to sign in with the provided credentials
+          final signInCredential = await _authSource!.signInWithEmailAndPassword(
+            email: email,
+            password: password,
+          );
+          
+          if (signInCredential.user != null) {
+            final firebaseUser = signInCredential.user!;
+            
+            // Check if RTDB profile exists
+            final existingProfile = await _organizationSource.getUserProfile(firebaseUser.uid);
+            
+            if (existingProfile == null) {
+              // Profile doesn't exist - create it now (recovery)
+              print('📝 RTDB profile missing, creating it now...');
+              final newUser = UserModel(
+                uid: firebaseUser.uid,
+                email: email,
+                displayName: displayName.isNotEmpty ? displayName : email.split('@')[0],
+                createdAt: firebaseUser.metadata.creationTime ?? DateTime.now(),
+                lastLogin: DateTime.now(),
+              );
+              
+              final dbSuccess = await _createOrUpdateUserProfile(newUser);
+              if (dbSuccess) {
+                print('✅ RTDB profile created successfully (recovery)');
+                _user = newUser;
+                
+                // Load organizations
+                await _loadUserOrganizations(firebaseUser.uid);
+                
+                // Update display name if needed
+                await firebaseUser.updateDisplayName(displayName.isNotEmpty ? displayName : email.split('@')[0]);
+                
+                notifyListeners();
+                return true;
+              } else {
+                _error = 'Account exists but profile setup failed. Please try logging in or contact support.';
+                return false;
+              }
+            } else {
+              // Profile exists - just sign them in
+              print('✅ RTDB profile exists, signing in...');
+              _user = existingProfile;
+              await _loadUserOrganizations(firebaseUser.uid);
+              
+              // Update last login
+              await _organizationSource.createOrUpdateUser(UserModel(
+                uid: existingProfile.uid,
+                email: existingProfile.email,
+                displayName: existingProfile.displayName,
+                createdAt: existingProfile.createdAt,
+                lastLogin: DateTime.now(),
+              ));
+              
+              notifyListeners();
+              return true;
+            }
+          }
+        } on FirebaseAuthException catch (signInError) {
+          print('❌ Failed to sign in with existing account: ${signInError.code}');
+          if (signInError.code == 'wrong-password' || signInError.code == 'invalid-credential') {
+            _error = 'An account with this email already exists, but the password is incorrect. Please sign in with the correct password or use password reset.';
+          } else {
+            _error = 'An account with this email already exists. Please sign in instead, or use a different email.';
+          }
+          return false;
+        } catch (signInError) {
+          print('❌ Failed to sign in with existing account: $signInError');
+          _error = 'An account with this email already exists. Please sign in instead, or use a different email.';
+          return false;
+        }
+      }
+      
       _error = _getAuthErrorMessage(e.code);
       return false;
     } catch (e) {
+      print('❌ Unexpected error during signup: $e');
       _error = e.toString();
       return false;
     } finally {
@@ -482,16 +578,23 @@ class AuthProvider with ChangeNotifier {
       notifyListeners();
     }
   }
-  /// Sign up a new user with 'viewer' role (for public self-registration)
-  /// Use this from the public signup screen - Firebase rules enforce viewer-only on first creation
+
+  /// Sign up a new user (alias for signUp - kept for backward compatibility)
+  /// Note: Roles are now per-organization, not per-user
+  @Deprecated('Use signUp instead. Roles are now per-organization.')
   Future<bool> signUpViewer(String email, String password, String displayName) async {
-    return signUp(email, password, displayName, AppConstants.roleViewer);
+    return signUp(email, password, displayName);
   }
 
   Future<void> signOut() async {
     try {
+      await _userOrgsSubscription?.cancel();
+      _userOrgsSubscription = null;
+      
       await _authSource?.signOut();
       _user = null;
+      _activeOrgId = null;
+      _userOrganizations = {};
       _error = null;
       
       // Clear saved credentials
@@ -504,6 +607,62 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
+  /// Switch to a different organization
+  Future<bool> switchOrganization(String orgId) async {
+    if (_user == null) return false;
+    if (!_userOrganizations.containsKey(orgId)) {
+      _error = 'You are not a member of this organization';
+      notifyListeners();
+      return false;
+    }
+    
+    _activeOrgId = orgId;
+    notifyListeners();
+    return true;
+  }
+
+  /// Load user's organizations from database
+  Future<void> _loadUserOrganizations(String userId) async {
+    try {
+      final orgs = await _organizationSource.getUserOrganizations(userId);
+      _userOrganizations = orgs;
+      
+      // Auto-select first organization if none is selected
+      if (_activeOrgId == null && orgs.isNotEmpty) {
+        _activeOrgId = orgs.keys.first;
+      }
+      
+      // Subscribe to changes in user's organizations
+      await _userOrgsSubscription?.cancel();
+      _userOrgsSubscription = _organizationSource
+          .watchUserOrganizations(userId)
+          .listen((orgs) {
+        _userOrganizations = orgs;
+        
+        // If current active org was removed, switch to first available
+        if (_activeOrgId != null && !orgs.containsKey(_activeOrgId)) {
+          _activeOrgId = orgs.isEmpty ? null : orgs.keys.first;
+        } else if (_activeOrgId == null && orgs.isNotEmpty) {
+          _activeOrgId = orgs.keys.first;
+        }
+        
+        notifyListeners();
+      });
+      
+      notifyListeners();
+    } catch (e) {
+      print('❌ Error loading user organizations: $e');
+      _userOrganizations = {};
+    }
+  }
+
+  /// Refresh user's organizations (public method)
+  Future<void> refreshUserOrganizations() async {
+    if (_user != null) {
+      await _loadUserOrganizations(_user!.uid);
+    }
+  }
+
   Future<bool> updateUserRole(String userId, String newRole) async {
     try {
       await _authSource?.updateUserRole(userId, newRole);
@@ -513,6 +672,25 @@ class AuthProvider with ChangeNotifier {
       notifyListeners();
       return false;
     }
+  }
+
+  /// Generate a URL-friendly slug from organization name
+  String _generateSlug(String name) {
+    // Convert to lowercase
+    String slug = name.toLowerCase();
+    
+    // Replace spaces and special characters with hyphens
+    slug = slug.replaceAll(RegExp(r'[^\w\s-]'), ''); // Remove special chars
+    slug = slug.replaceAll(RegExp(r'\s+'), '-'); // Replace spaces with hyphens
+    slug = slug.replaceAll(RegExp(r'-+'), '-'); // Replace multiple hyphens with single
+    slug = slug.replaceAll(RegExp(r'^-|-$'), ''); // Remove leading/trailing hyphens
+    
+    // Ensure slug is not empty
+    if (slug.isEmpty) {
+      slug = 'org-${DateTime.now().millisecondsSinceEpoch}';
+    }
+    
+    return slug;
   }
 
   String _getAuthErrorMessage(String errorCode) {

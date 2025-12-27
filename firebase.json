@@ -1,6 +1,6 @@
 {
   "database": {
-    "rules": "Firebase Data/fixed_rules.json"
+    "rules": "database.rules.json"
   },
   "functions": {
     "source": "functions",

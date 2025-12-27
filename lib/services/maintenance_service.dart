@@ -3,19 +3,36 @@ import 'package:firebase_database/firebase_database.dart';
 class MaintenanceService {
   static final DatabaseReference _database = FirebaseDatabase.instance.ref();
   
-  // Cache streams to prevent multiple listeners
-  static Stream<List<Map<String, dynamic>>>? _abnormalEventsStream;
-  static Stream<List<Map<String, dynamic>>>? _probableFailuresStream;
+  /// Helper method to build organization-scoped paths
+  static DatabaseReference _orgPath(String? organizationId, String path) {
+    if (organizationId != null && organizationId.isNotEmpty) {
+      return _database.child('organizations').child(organizationId).child(path);
+    }
+    // Fallback to root-level path if no orgId (backward compatibility)
+    print('⚠️ MaintenanceService: No organizationId provided, using root-level path for $path');
+    return _database.child(path);
+  }
+  
+  // Cache streams to prevent multiple listeners (keyed by organizationId)
+  static final Map<String, Stream<List<Map<String, dynamic>>>> _abnormalEventsStreams = {};
+  static final Map<String, Stream<List<Map<String, dynamic>>>> _probableFailuresStreams = {};
   
   /// Clear cached streams (useful for debugging or when data structure changes)
-  static void clearCache() {
-    _abnormalEventsStream = null;
-    _probableFailuresStream = null;
-    print('🧹 MaintenanceService: Cache cleared');
+  static void clearCache({String? organizationId}) {
+    if (organizationId != null) {
+      _abnormalEventsStreams.remove(organizationId);
+      _probableFailuresStreams.remove(organizationId);
+      print('🧹 MaintenanceService: Cache cleared for organization $organizationId');
+    } else {
+      _abnormalEventsStreams.clear();
+      _probableFailuresStreams.clear();
+      print('🧹 MaintenanceService: Cache cleared for all organizations');
+    }
   }
 
   /// Schedule a new maintenance task
   static Future<void> scheduleMaintenance({
+    required String? organizationId,
     required String deviceId,
     required String deviceName,
     required String deviceType,
@@ -47,7 +64,7 @@ class MaintenanceService {
         'notes': '',
       };
 
-      await _database.child('/maintenance/$maintenanceId').set(maintenanceData);
+      await _orgPath(organizationId, 'maintenance/$maintenanceId').set(maintenanceData);
           
     } catch (e) {
       throw Exception('Failed to schedule maintenance: $e');
@@ -55,8 +72,12 @@ class MaintenanceService {
   }
 
   /// Get maintenance tasks with optional status filtering and assigned user filtering
-  static Stream<List<Map<String, dynamic>>> getMaintenance({String? statusFilter, String? assignedTo}) {
-    return _database.child('/maintenance').onValue.map((event) {
+  static Stream<List<Map<String, dynamic>>> getMaintenance({
+    required String? organizationId,
+    String? statusFilter,
+    String? assignedTo,
+  }) {
+    return _orgPath(organizationId, 'maintenance').onValue.map((event) {
       if (event.snapshot.value == null) return <Map<String, dynamic>>[];
       
       final data = event.snapshot.value as Map<dynamic, dynamic>;
@@ -112,6 +133,7 @@ class MaintenanceService {
 
   /// Update maintenance task status
   static Future<void> updateMaintenanceStatus({
+    required String? organizationId,
     required String maintenanceId,
     required String status,
     String? assignedTo,
@@ -130,7 +152,7 @@ class MaintenanceService {
         updateData['completedAt'] = DateTime.now().millisecondsSinceEpoch;
       }
 
-      await _database.child('/maintenance/$maintenanceId').update(updateData);
+      await _orgPath(organizationId, 'maintenance/$maintenanceId').update(updateData);
           
     } catch (e) {
       throw Exception('Failed to update maintenance status: $e');
@@ -138,15 +160,15 @@ class MaintenanceService {
   }
 
   /// Create a backup of RTDB data within RTDB
-  static Future<Map<String, dynamic>> createBackup() async {
+  static Future<Map<String, dynamic>> createBackup({required String? organizationId}) async {
     try {
       final backupId = 'backup_${DateTime.now().millisecondsSinceEpoch}';
       final backupDate = DateTime.now();
       
       // Fetch all data from RTDB
-      final devicesSnapshot = await _database.child('/devices').get();
-      final alertsSnapshot = await _database.child('/alerts').get();
-      final maintenanceSnapshot = await _database.child('/maintenance').get();
+      final devicesSnapshot = await _orgPath(organizationId, 'devices').get();
+      final alertsSnapshot = await _orgPath(organizationId, 'alerts').get();
+      final maintenanceSnapshot = await _orgPath(organizationId, 'maintenance').get();
       
       // Prepare backup data
       final backupData = {
@@ -172,7 +194,7 @@ class MaintenanceService {
       };
 
       // Store backup in RTDB under /backups path
-      await _database.child('/backups/$backupId').set(backupData);
+      await _orgPath(organizationId, 'device_backup/$backupId').set(backupData);
 
       return {
         'success': true,
@@ -187,8 +209,8 @@ class MaintenanceService {
   }
 
   /// Get all backups from RTDB
-  static Stream<List<Map<String, dynamic>>> getBackups() {
-    return _database.child('/backups').orderByChild('createdAt').onValue.map((event) {
+  static Stream<List<Map<String, dynamic>>> getBackups({required String? organizationId}) {
+    return _orgPath(organizationId, 'device_backup').orderByChild('createdAt').onValue.map((event) {
       if (event.snapshot.value == null) return <Map<String, dynamic>>[];
       
       final data = event.snapshot.value as Map<dynamic, dynamic>;
@@ -211,19 +233,24 @@ class MaintenanceService {
   }
 
   /// Delete a maintenance task
-  static Future<void> deleteMaintenance(String maintenanceId) async {
+  static Future<void> deleteMaintenance({required String? organizationId, required String maintenanceId}) async {
     try {
-      await _database.child('/maintenance/$maintenanceId').remove();
+      await _orgPath(organizationId, 'maintenance/$maintenanceId').remove();
     } catch (e) {
       throw Exception('Failed to delete maintenance: $e');
     }
   }
 
   /// Get abnormal events for analytics
-  static Stream<List<Map<String, dynamic>>> getAbnormalEvents({String? deviceId}) {
+  static Stream<List<Map<String, dynamic>>> getAbnormalEvents({
+    required String? organizationId,
+    String? deviceId,
+  }) {
     // Use cached stream for all devices (most common case)
     if (deviceId == null) {
-      _abnormalEventsStream ??= _database.child('/analytics').onValue.map((event) {
+      final orgId = organizationId ?? 'default';
+      if (!_abnormalEventsStreams.containsKey(orgId)) {
+        _abnormalEventsStreams[orgId] = _orgPath(organizationId, 'analytics').onValue.map((event) {
         if (event.snapshot.value == null) return <Map<String, dynamic>>[];
         
         final allEvents = <Map<String, dynamic>>[];
@@ -267,12 +294,13 @@ class MaintenanceService {
         allEvents.sort((a, b) => (b['timestamp'] as DateTime).compareTo(a['timestamp'] as DateTime));
         
         return allEvents.take(20).toList(); // Limit to last 20 events
-      }).asBroadcastStream(); // Make it broadcastable
+        }).asBroadcastStream(); // Make it broadcastable
+      }
       
-      return _abnormalEventsStream!;
+      return _abnormalEventsStreams[orgId]!;
     } else {
       // Get data for specific device
-      return _database.child('/analytics/$deviceId/abnormal').onValue.map((event) {
+      return _orgPath(organizationId, 'analytics/$deviceId/abnormal').onValue.map((event) {
         if (event.snapshot.value == null) return <Map<String, dynamic>>[];
         
         final data = event.snapshot.value as Map<dynamic, dynamic>;
@@ -296,11 +324,14 @@ class MaintenanceService {
   }
 
   /// Get probable failures for analytics
-  static Stream<List<Map<String, dynamic>>> getProbableFailures({String? deviceId}) {
+  static Stream<List<Map<String, dynamic>>> getProbableFailures({
+    required String? organizationId,
+    String? deviceId,
+  }) {
     // Use cached stream for specific device if provided
     if (deviceId != null) {
       // Get data for specific device
-      return _database.child('/analytics/$deviceId/probable').onValue.map((event) {
+      return _orgPath(organizationId, 'analytics/$deviceId/probable').onValue.map((event) {
         if (event.snapshot.value == null) return <Map<String, dynamic>>[];
         
         final snapshotValue = event.snapshot.value;
@@ -394,7 +425,9 @@ class MaintenanceService {
       });
     } else {
       // Use cached stream for all devices (most common case)
-      _probableFailuresStream ??= _database.child('/analytics').onValue.map((event) {
+      final orgId = organizationId ?? 'default';
+      if (!_probableFailuresStreams.containsKey(orgId)) {
+        _probableFailuresStreams[orgId] = _orgPath(organizationId, 'analytics').onValue.map((event) {
         if (event.snapshot.value == null) return <Map<String, dynamic>>[];
         
         final allFailures = <Map<String, dynamic>>[];
@@ -490,9 +523,10 @@ class MaintenanceService {
         allFailures.sort((a, b) => (b['rulDays'] as int).compareTo(a['rulDays'] as int));
         
         return allFailures.take(10).toList(); // Limit to 10 most critical
-      }).asBroadcastStream(); // Make it broadcastable
+        }).asBroadcastStream(); // Make it broadcastable
+      }
       
-      return _probableFailuresStream!;
+      return _probableFailuresStreams[orgId]!;
     }
   }
 }

@@ -36,7 +36,7 @@ class DebugScreen extends StatelessWidget {
                 if (authProvider.user != null) ...[
                   Text('User UID: ${authProvider.user!.uid}'),
                   Text('User Email: ${authProvider.user!.email}'),
-                  Text('User Role: ${authProvider.user!.role}'),
+                  Text('User Role: ${authProvider.activeRole ?? "No role"}'),
                   Text('Display Name: ${authProvider.user!.displayName}'),
                 ] else ...[
                   const Text('No user data'),

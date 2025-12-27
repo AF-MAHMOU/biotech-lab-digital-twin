@@ -19,6 +19,8 @@ import '../device_detail/device_detail_screen.dart';
 import '../logs/logs_screen.dart';
 import '../tech/tech_setup_requests_screen.dart';
 import '../maintenance/maintenance_screen.dart';
+import '../settings/settings_screen.dart';
+import '../organization/organizations_homepage.dart';
 import '../../../services/maintenance_service.dart';
 
 class EnhancedDashboardScreen extends StatefulWidget {
@@ -45,6 +47,9 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    // Set organization ID for GlobalIntervalService
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    _globalIntervalService.setOrganizationId(authProvider.activeOrgId);
     _initializeDeviceSelection();
     _startAutoRefresh();
     _startMaintenanceCountListener();
@@ -56,10 +61,11 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
       final user = authProvider.user;
       
-      if (user?.role == AppConstants.roleTech) {
+      if (authProvider.isTech) {
         final techName = user?.displayName.isNotEmpty == true ? user?.displayName : user?.email;
         _maintenanceSubscription?.cancel();
         _maintenanceSubscription = MaintenanceService.getMaintenance(
+          organizationId: authProvider.activeOrgId,
           statusFilter: 'all',
           assignedTo: techName,
         ).listen((maintenances) {
@@ -204,12 +210,87 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
 
   AppBar _buildAppBar() {
     return AppBar(
-      title: const Text(AppText.dashboard),
-      leading: _buildUserMenu(),
+      title: _buildAppBarTitle(),
+      leading: null, // Remove leading, use title area instead
+      automaticallyImplyLeading: false,
       actions: [
-        _buildTechSetupRequestsButton(),
-        _buildOwnerManagementButton(),
+        // Back to Organizations Homepage button
+        IconButton(
+          icon: const Icon(Icons.business_center),
+          onPressed: () {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => const OrganizationsHomepage()),
+            );
+          },
+          tooltip: 'Back to Organizations',
+        ),
+        // User menu - always visible
+        _buildUserMenu(),
       ],
+    );
+  }
+
+  Widget _buildAppBarTitle() {
+    return Consumer<AuthProvider>(
+      builder: (context, authProvider, child) {
+        final user = authProvider.user;
+        if (user == null) {
+          return const Text(AppText.dashboard);
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              AppText.dashboard,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                Icon(
+                  Icons.person_outline,
+                  size: 12,
+                  color: Colors.white.withOpacity(0.8),
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    user.displayName.isNotEmpty ? user.displayName : user.email,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.white.withOpacity(0.8),
+                      fontWeight: FontWeight.normal,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    authProvider.roleDisplayName,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -226,30 +307,109 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
               color: Colors.white.withOpacity(0.2),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(Icons.person, color: Colors.white),
+            padding: const EdgeInsets.all(8),
+            child: const Icon(Icons.more_vert, color: Colors.white, size: 20),
           ),
-          onSelected: (value) => value == 'signout' ? _showSignOutDialog(context) : null,
+          onSelected: (value) {
+            if (value == 'signout') {
+              _showSignOutDialog(context);
+            } else if (value == 'settings') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const SettingsScreen()),
+              );
+            }
+          },
           itemBuilder: (context) => [
             PopupMenuItem(
               value: 'profile',
-              child: Row(
+              enabled: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.person),
-                  const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+                  Row(
                     children: [
-                      Text(user.displayName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      Text(user.roleDisplayName, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                      CircleAvatar(
+                        radius: 20,
+                        backgroundColor: AppColors.primary.withOpacity(0.1),
+                        child: Text(
+                          user.displayName.isNotEmpty 
+                              ? user.displayName[0].toUpperCase()
+                              : user.email[0].toUpperCase(),
+                          style: TextStyle(
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              user.displayName.isNotEmpty ? user.displayName : 'User',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                            Text(
+                              user.email,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey[600],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.business, size: 14, color: AppColors.primary),
+                        const SizedBox(width: 4),
+                        Text(
+                          authProvider.roleDisplayName,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
+            const PopupMenuDivider(),
+            const PopupMenuItem(
+              value: 'settings',
+              child: Row(children: [
+                Icon(Icons.settings, size: 20),
+                SizedBox(width: 12),
+                Text('Settings'),
+              ]),
+            ),
             const PopupMenuItem(
               value: 'signout',
-              child: Row(children: [Icon(Icons.logout), SizedBox(width: 8), Text('Sign Out')]),
+              child: Row(children: [
+                Icon(Icons.logout, size: 20, color: Colors.red),
+                SizedBox(width: 12),
+                Text('Sign Out', style: TextStyle(color: Colors.red)),
+              ]),
             ),
           ],
         );
@@ -260,8 +420,8 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
   Widget _buildTechSetupRequestsButton() {
     return Consumer<AuthProvider>(
       builder: (context, authProvider, child) {
-        final user = authProvider.user;
-        if (user?.role != AppConstants.roleTech) {
+        // Only show for actual tech role, not owners/admins (even though they inherit tech permissions)
+        if (authProvider.activeRole != 'tech') {
           return const SizedBox.shrink();
         }
         
@@ -385,8 +545,7 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
   Widget _buildOwnerManagementButton() {
     return Consumer<AuthProvider>(
       builder: (context, authProvider, child) {
-        final user = authProvider.user;
-        if (user?.role != AppConstants.roleOwner) return const SizedBox.shrink();
+        if (!authProvider.isOwner) return const SizedBox.shrink();
         
         return IconButton(
           icon: const Icon(Icons.admin_panel_settings),
@@ -2290,8 +2449,7 @@ class _AlertItem extends StatelessWidget {
           const SizedBox(width: 8),
           Consumer2<AuthProvider, DeviceProvider>(
             builder: (context, authProvider, deviceProvider, child) {
-              final user = authProvider.user;
-              final canDelete = user?.role == AppConstants.roleOwner || user?.role == AppConstants.roleAdmin;
+              final canDelete = authProvider.isOwner || authProvider.isAdmin;
               
               if (!canDelete) {
                 return const SizedBox.shrink();
@@ -2383,11 +2541,14 @@ class _DeviceCard extends StatefulWidget {
 class _DeviceCardState extends State<_DeviceCard> {
   Map<String, dynamic>? _latestTimeseriesEntry;
   bool _isLoadingLatest = false;
-  final RTDBSource _rtdbSource = RTDBSource();
+  late RTDBSource _rtdbSource;
 
   @override
   void initState() {
     super.initState();
+    // Initialize RTDBSource with organizationId from AuthProvider
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    _rtdbSource = RTDBSource(organizationId: authProvider.activeOrgId);
     // Load latest timeseries data if liveData is not available
     if (widget.device.liveData == null) {
       _loadLatestTimeseriesData();

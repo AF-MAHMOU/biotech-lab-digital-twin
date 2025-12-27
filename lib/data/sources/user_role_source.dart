@@ -52,7 +52,9 @@ class UserRoleSource {
     }
   }
 
-  /// Get all users with their roles
+  /// Get all users (DEPRECATED: Roles are now per-organization)
+  /// This method is kept for backward compatibility but does not include roles
+  @Deprecated('Use OrganizationSource methods instead. Roles are now per-organization.')
   Future<List<UserModel>> getAllUsers() async {
     try {
       final snapshot = await _database.child('users').get();
@@ -64,7 +66,6 @@ class UserRoleSource {
             uid: entry.key,
             email: userData['email'] ?? '',
             displayName: userData['displayName'] ?? '',
-            role: userData['role'] ?? 'viewer',
             createdAt: userData['createdAt'] != null 
                 ? DateTime.fromMillisecondsSinceEpoch(userData['createdAt'])
                 : DateTime.now(),
@@ -81,39 +82,15 @@ class UserRoleSource {
     }
   }
 
-  /// Create or update user profile (preserves existing role if new role is 'viewer' and user already exists)
+  /// Create or update user profile (DEPRECATED: Roles are now per-organization)
+  /// This method is kept for backward compatibility but does not handle roles
+  @Deprecated('Use OrganizationSource.createOrUpdateUser instead. Roles are now per-organization.')
   Future<bool> createOrUpdateUser(UserModel user, {bool preserveExistingRole = true}) async {
     try {
-      // If preserveExistingRole is true and role is 'viewer', check if user exists with a different role
-      if (preserveExistingRole && user.role == 'viewer') {
-        try {
-          final existingUser = await _database.child('users').child(user.uid).get();
-          if (existingUser.exists) {
-            final existingData = Map<String, dynamic>.from(existingUser.value as Map);
-            final existingRole = existingData['role'] as String?;
-            if (existingRole != null && existingRole != 'viewer') {
-              print('⚠️ Preserving existing role "$existingRole" instead of overwriting with "viewer"');
-              // Update with existing role preserved
-              await _database.child('users').child(user.uid).update({
-                'email': user.email,
-                'displayName': user.displayName,
-                'role': existingRole, // Preserve existing role
-                'lastLogin': user.lastLogin.millisecondsSinceEpoch,
-                'updatedAt': DateTime.now().millisecondsSinceEpoch,
-              });
-              return true;
-            }
-          }
-        } catch (e) {
-          print('⚠️ Could not check existing role, proceeding with update: $e');
-        }
-      }
-      
-      // Normal update (new user or role is not 'viewer')
+      // Normal update (no role field - roles are now per-organization)
       await _database.child('users').child(user.uid).set({
         'email': user.email,
         'displayName': user.displayName,
-        'role': user.role,
         'createdAt': user.createdAt.millisecondsSinceEpoch,
         'lastLogin': user.lastLogin.millisecondsSinceEpoch,
         'updatedAt': DateTime.now().millisecondsSinceEpoch,

@@ -9,6 +9,8 @@ import '../devices/devices_screen.dart';
 import '../maintenance/maintenance_homepage.dart';
 import '../logs/logs_screen.dart';
 import '../settings/settings_screen.dart';
+import '../organization/organizations_homepage.dart';
+import '../organization/organization_management_screen.dart';
 
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
@@ -24,8 +26,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     const EnhancedDashboardScreen(), // Index 0: Dashboard
     const DevicesScreen(),           // Index 1: Devices  
     const MaintenanceHomepage(),       // Index 2: Maintenance
-    const LogsScreen(),              // Index 3: Logs
-    const SettingsScreen(),         // Index 4: Settings
+    const OrganizationManagementScreen(), // Index 3: Organization
+    const LogsScreen(),              // Index 4: Logs
+    const SettingsScreen(),         // Index 5: Settings
   ];
 
   @override
@@ -64,6 +67,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               ),
             ),
           );
+        }
+
+        // Show organizations homepage if no active organization
+        // Otherwise show the main app navigation with dashboard
+        if (!authProvider.hasActiveOrganization) {
+          return const OrganizationsHomepage();
         }
 
         return Scaffold(
@@ -206,7 +215,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     ),
                     label: 'Maintenance',
                   ),
-                  // Index 3: Logs
+                  // Index 3: Organization
                   BottomNavigationBarItem(
                     icon: Container(
                       padding: const EdgeInsets.all(8),
@@ -217,9 +226,41 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                             : Colors.transparent,
                       ),
                       child: Icon(
-                        Icons.history_rounded,
+                        Icons.business_center_rounded,
                         size: 24,
                         color: _currentIndex == 3 
+                            ? AppColors.primary
+                            : AppColors.textSecondary.withOpacity(0.6),
+                      ),
+                    ),
+                    activeIcon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: AppColors.primary.withOpacity(0.1),
+                      ),
+                      child: Icon(
+                        Icons.business_center_rounded,
+                        size: 24,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    label: 'Organization',
+                  ),
+                  // Index 4: Logs
+                  BottomNavigationBarItem(
+                    icon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: _currentIndex == 4 
+                            ? AppColors.primary.withOpacity(0.1)
+                            : Colors.transparent,
+                      ),
+                      child: Icon(
+                        Icons.history_rounded,
+                        size: 24,
+                        color: _currentIndex == 4 
                             ? AppColors.primary
                             : AppColors.textSecondary.withOpacity(0.6),
                       ),
@@ -238,20 +279,20 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     ),
                     label: 'Logs',
                   ),
-                  // Index 4: Settings
+                  // Index 5: Settings
                   BottomNavigationBarItem(
                     icon: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
-                        color: _currentIndex == 4 
+                        color: _currentIndex == 5 
                             ? AppColors.primary.withOpacity(0.1)
                             : Colors.transparent,
                       ),
                       child: Icon(
                         Icons.settings_rounded,
                         size: 24,
-                        color: _currentIndex == 4 
+                        color: _currentIndex == 5 
                             ? AppColors.primary
                             : AppColors.textSecondary.withOpacity(0.6),
                       ),

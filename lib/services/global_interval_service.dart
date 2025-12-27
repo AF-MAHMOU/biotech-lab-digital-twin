@@ -11,10 +11,28 @@ class GlobalIntervalService {
   final SettingsService _settingsService = SettingsService();
   final FirebaseDatabase _database = FirebaseDatabase.instance;
   
-  // Cache for device intervals to avoid repeated Firebase calls
-  final Map<String, int?> _deviceIntervals = {};
-  DateTime? _lastCacheUpdate;
+  // Cache for device intervals to avoid repeated Firebase calls (keyed by organizationId)
+  final Map<String, Map<String, int?>> _deviceIntervalsCache = {};
+  final Map<String, DateTime?> _lastCacheUpdate = {};
+  String? _organizationId;
   static const Duration _cacheExpiry = Duration(minutes: 5);
+
+  /// Set the active organization ID
+  void setOrganizationId(String? organizationId) {
+    _organizationId = organizationId;
+    print('📋 GlobalIntervalService: Organization ID set to $organizationId');
+  }
+
+  /// Helper method to get organization-scoped path
+  DatabaseReference _orgPath(String path) {
+    final orgId = _organizationId;
+    if (orgId != null && orgId.isNotEmpty) {
+      return _database.ref('organizations/$orgId/$path');
+    }
+    // Fallback to root-level path if no orgId (backward compatibility)
+    print('⚠️ GlobalIntervalService: No organizationId set, using root-level path for $path');
+    return _database.ref(path);
+  }
 
   /// Get the effective refresh interval (personal settings can override device config)
   /// This is for app refresh frequency - users can choose their own refresh rate
@@ -79,33 +97,39 @@ class GlobalIntervalService {
   /// Get device data interval from Firebase
   Future<int?> _getDeviceDataInterval() async {
     await _updateDeviceIntervalsCache();
-    return _deviceIntervals['dataInterval'];
+    final orgId = _organizationId ?? 'default';
+    return _deviceIntervalsCache[orgId]?['dataInterval'];
   }
 
   /// Get device heartbeat interval from Firebase
   Future<int?> _getDeviceHeartbeatInterval() async {
     await _updateDeviceIntervalsCache();
-    return _deviceIntervals['heartbeatInterval'];
+    final orgId = _organizationId ?? 'default';
+    return _deviceIntervalsCache[orgId]?['heartbeatInterval'];
   }
 
   /// Get device alert threshold from Firebase
   Future<int?> _getDeviceAlertThreshold() async {
     await _updateDeviceIntervalsCache();
-    return _deviceIntervals['alertThreshold'];
+    final orgId = _organizationId ?? 'default';
+    return _deviceIntervalsCache[orgId]?['alertThreshold'];
   }
 
   /// Update device intervals cache from Firebase
   Future<void> _updateDeviceIntervalsCache() async {
+    final orgId = _organizationId ?? 'default';
+    
     // Check if cache is still valid
-    if (_lastCacheUpdate != null && 
-        DateTime.now().difference(_lastCacheUpdate!) < _cacheExpiry) {
+    final lastUpdate = _lastCacheUpdate[orgId];
+    if (lastUpdate != null && 
+        DateTime.now().difference(lastUpdate) < _cacheExpiry) {
       return; // Cache is still valid
     }
 
     try {
-      print('🔄 GlobalInterval: Updating device intervals cache from Firebase...');
+      print('🔄 GlobalInterval: Updating device intervals cache from Firebase for org: $orgId...');
       
-      final devicesSnapshot = await _database.ref('devices').get();
+      final devicesSnapshot = await _orgPath('devices').get();
       
       if (devicesSnapshot.exists) {
         final devicesData = devicesSnapshot.value as Map<dynamic, dynamic>;
@@ -141,26 +165,27 @@ class GlobalIntervalService {
         });
 
         // Use minimum intervals across all devices (most responsive)
-        _deviceIntervals.clear();
-        _deviceIntervals['dataInterval'] = intervals['dataInterval']!.isEmpty 
+        final deviceIntervals = <String, int?>{};
+        deviceIntervals['dataInterval'] = intervals['dataInterval']!.isEmpty 
             ? null 
             : intervals['dataInterval']!.reduce((a, b) => a < b ? a : b);
-        _deviceIntervals['heartbeatInterval'] = intervals['heartbeatInterval']!.isEmpty 
+        deviceIntervals['heartbeatInterval'] = intervals['heartbeatInterval']!.isEmpty 
             ? null 
             : intervals['heartbeatInterval']!.reduce((a, b) => a < b ? a : b);
-        _deviceIntervals['alertThreshold'] = intervals['alertThreshold']!.isEmpty 
+        deviceIntervals['alertThreshold'] = intervals['alertThreshold']!.isEmpty 
             ? null 
             : intervals['alertThreshold']!.reduce((a, b) => a < b ? a : b);
 
-        _lastCacheUpdate = DateTime.now();
+        _deviceIntervalsCache[orgId] = deviceIntervals;
+        _lastCacheUpdate[orgId] = DateTime.now();
         
-        print('✅ GlobalInterval: Cache updated - Data: ${_deviceIntervals['dataInterval']}s, '
-              'Heartbeat: ${_deviceIntervals['heartbeatInterval']}s, '
-              'Alert: ${_deviceIntervals['alertThreshold']}s');
+        print('✅ GlobalInterval: Cache updated for org $orgId - Data: ${deviceIntervals['dataInterval']}s, '
+              'Heartbeat: ${deviceIntervals['heartbeatInterval']}s, '
+              'Alert: ${deviceIntervals['alertThreshold']}s');
       } else {
-        print('ℹ️ GlobalInterval: No devices found in Firebase');
-        _deviceIntervals.clear();
-        _lastCacheUpdate = DateTime.now();
+        print('ℹ️ GlobalInterval: No devices found in Firebase for org $orgId');
+        _deviceIntervalsCache[orgId] = {};
+        _lastCacheUpdate[orgId] = DateTime.now();
       }
     } catch (e) {
       print('❌ GlobalInterval: Error updating cache: $e');
@@ -170,32 +195,40 @@ class GlobalIntervalService {
 
   /// Force refresh the device intervals cache
   Future<void> refreshDeviceIntervals() async {
-    _lastCacheUpdate = null; // Force cache refresh
+    final orgId = _organizationId ?? 'default';
+    _lastCacheUpdate[orgId] = null; // Force cache refresh
     await _updateDeviceIntervalsCache();
   }
 
   /// Get current device intervals (for debugging/info)
   Map<String, int?> getCurrentDeviceIntervals() {
-    return Map.from(_deviceIntervals);
+    final orgId = _organizationId ?? 'default';
+    final intervals = _deviceIntervalsCache[orgId];
+    return intervals != null ? Map.from(intervals) : {};
   }
 
   /// Check if device intervals are being used (vs personal settings)
   bool isUsingDeviceIntervals() {
-    return _deviceIntervals.isNotEmpty && 
-           _deviceIntervals.values.any((interval) => interval != null);
+    final orgId = _organizationId ?? 'default';
+    final intervals = _deviceIntervalsCache[orgId];
+    return intervals != null && 
+           intervals.isNotEmpty && 
+           intervals.values.any((interval) => interval != null);
   }
 
   /// Get interval source info for UI display
   Map<String, String> getIntervalSourceInfo() {
+    final orgId = _organizationId ?? 'default';
+    final intervals = _deviceIntervalsCache[orgId] ?? {};
     return {
-      'dataInterval': _deviceIntervals['dataInterval'] != null 
-          ? 'Device Config (${_deviceIntervals['dataInterval']}s)' 
+      'dataInterval': intervals['dataInterval'] != null 
+          ? 'Device Config (${intervals['dataInterval']}s)' 
           : 'Personal Settings',
-      'heartbeatInterval': _deviceIntervals['heartbeatInterval'] != null 
-          ? 'Device Config (${_deviceIntervals['heartbeatInterval']}s)' 
+      'heartbeatInterval': intervals['heartbeatInterval'] != null 
+          ? 'Device Config (${intervals['heartbeatInterval']}s)' 
           : 'Default (30s)',
-      'alertThreshold': _deviceIntervals['alertThreshold'] != null 
-          ? 'Device Config (${_deviceIntervals['alertThreshold']}s)' 
+      'alertThreshold': intervals['alertThreshold'] != null 
+          ? 'Device Config (${intervals['alertThreshold']}s)' 
           : 'Default (60s)',
     };
   }

@@ -295,9 +295,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
             child: Consumer<app_auth.AuthProvider>(
               builder: (context, authProvider, child) {
                 final user = authProvider.user;
-                final isTechOrAdmin = user?.role == AppConstants.roleTech || 
-                                     user?.role == AppConstants.roleAdmin ||
-                                     user?.role == AppConstants.roleOwner;
+                final isTechOrAdmin = authProvider.isTech || authProvider.isAdmin || authProvider.isOwner;
 
                 return ListView(
                   padding: const EdgeInsets.all(16),
@@ -457,12 +455,13 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
           Consumer<app_auth.AuthProvider>(
             builder: (context, authProvider, child) {
               final user = authProvider.user;
-              final assignedTo = user?.role == AppConstants.roleTech 
+              final assignedTo = authProvider.isTech 
                   ? (user?.displayName.isNotEmpty == true ? user?.displayName : user?.email)
                   : null;
               
               return StreamBuilder<List<Map<String, dynamic>>>(
                 stream: MaintenanceService.getMaintenance(
+                  organizationId: authProvider.activeOrgId,
                   statusFilter: _statusFilter,
                   assignedTo: assignedTo,
                 ),
@@ -606,9 +605,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
               Consumer<app_auth.AuthProvider>(
                 builder: (context, authProvider, child) {
                   final user = authProvider.user;
-                  final canComplete = user?.role == AppConstants.roleTech || 
-                                   user?.role == AppConstants.roleAdmin ||
-                                   user?.role == AppConstants.roleOwner;
+                  final canComplete = authProvider.isTech || authProvider.isAdmin || authProvider.isOwner;
                   
                   if (canComplete) {
                     return SizedBox(
@@ -632,8 +629,7 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
               Consumer<app_auth.AuthProvider>(
                 builder: (context, authProvider, child) {
                   final user = authProvider.user;
-                  final canDelete = user?.role == AppConstants.roleAdmin ||
-                                   user?.role == AppConstants.roleOwner;
+                  final canDelete = authProvider.isAdmin || authProvider.isOwner;
                   
                   return SizedBox(
                     width: double.infinity,
@@ -906,7 +902,11 @@ class _MaintenanceScreenState extends State<MaintenanceScreen> with SingleTicker
 
   Future<void> _deleteMaintenance(MaintenanceItem maintenance) async {
     try {
-      await MaintenanceService.deleteMaintenance(maintenance.id);
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+      await MaintenanceService.deleteMaintenance(
+        organizationId: authProvider.activeOrgId,
+        maintenanceId: maintenance.id,
+      );
       
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1149,12 +1149,8 @@ class _AnimatedMaintenanceCardState extends State<AnimatedMaintenanceCard> with 
                   // Action Buttons
                   Consumer<app_auth.AuthProvider>(
                     builder: (context, authProvider, child) {
-                      final user = authProvider.user;
-                      final canComplete = user?.role == AppConstants.roleTech || 
-                                       user?.role == AppConstants.roleAdmin ||
-                                       user?.role == AppConstants.roleOwner;
-                      final canDelete = user?.role == AppConstants.roleAdmin ||
-                                     user?.role == AppConstants.roleOwner;
+                      final canComplete = authProvider.isTech || authProvider.isAdmin || authProvider.isOwner;
+                      final canDelete = authProvider.isAdmin || authProvider.isOwner;
                       
                       if (!isCompleted && canComplete) {
                         return Container(
@@ -1353,38 +1349,15 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
   Future<void> _loadTechUsers() async {
     setState(() => _isLoadingUsers = true);
     try {
-      print('🔄 Loading tech users for maintenance assignment...');
-      final allUsers = await _userRoleSource.getAllUsers();
-      print('📊 Total users loaded: ${allUsers.length}');
-      
-      // Debug: Print all users and their roles
-      for (final user in allUsers) {
-        print('👤 User: ${user.displayName} (${user.email}) - Role: "${user.role}"');
-      }
-      
-      final techUsers = allUsers
-          .where((user) {
-            final role = user.role.toLowerCase().trim();
-            final expectedRole = AppConstants.roleTech.toLowerCase();
-            final isTech = role == expectedRole;
-            print('🔍 Checking user ${user.email}: role="$role" (expected: "$expectedRole"), isTech=$isTech');
-            return isTech;
-          })
-          .map((user) {
-            final displayName = user.displayName.isNotEmpty ? user.displayName : user.email;
-            print('✅ Adding tech user: $displayName');
-            return displayName;
-          })
-          .toList();
+      // TODO: Refactor to use OrganizationSource to get tech members from active organization
+      // For now, return empty list - roles are now per-organization, not global
+      print('⚠️ _loadTechUsers: TODO - Refactor to use OrganizationSource for multi-org support');
       
       setState(() {
-        _techUsers = techUsers;
+        _techUsers = [];
       });
       
-      print('✅ Loaded ${_techUsers.length} tech users for maintenance assignment');
-      if (_techUsers.isEmpty) {
-        print('⚠️ No tech users found! Check if users have role="tech" in database');
-      }
+      print('✅ Loaded ${_techUsers.length} tech users for maintenance assignment (TODO: multi-org support)');
     } catch (e, stackTrace) {
       print('❌ Error loading tech users: $e');
       print('❌ Stack trace: $stackTrace');
@@ -1918,9 +1891,11 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
       // Get current user info
       final user = FirebaseAuth.instance.currentUser;
       final scheduledBy = user?.email ?? 'Unknown';
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
       
       // Use MaintenanceService to save to Firestore
       await MaintenanceService.scheduleMaintenance(
+        organizationId: authProvider.activeOrgId,
         deviceId: deviceId,
         deviceName: deviceName,
         deviceType: deviceType,
@@ -2354,7 +2329,9 @@ class _CompletionDialogState extends State<_CompletionDialog> {
       
       print('🔍 DEBUG: Final status being sent to database = "$status"');
 
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
       await MaintenanceService.updateMaintenanceStatus(
+        organizationId: authProvider.activeOrgId,
         maintenanceId: widget.maintenance.id,
         status: status,
         notes: combinedNotes,

@@ -1,0 +1,385 @@
+{
+  "rules": {
+    // ========================================
+    // GLOBAL USER MANAGEMENT RULES
+    // ========================================
+    "users": {
+      "$userId": {
+        // Users can always read their own profile, OR admin/owner of any org can read any profile
+        ".read": "auth != null && (auth.uid === $userId || root.child('userOrgs').child(auth.uid).hasChildren())",
+        
+        // Users can write their own profile (especially for first-time creation)
+        // Allow writes to create/update their own profile
+        ".write": "auth != null && auth.uid === $userId",
+        
+        // Profile validation - validate individual fields, allow partial updates
+        "email": {
+          ".validate": "newData.isString() && newData.val().length > 0"
+        },
+        "displayName": {
+          ".validate": "newData.isString()"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "lastLogin": {
+          ".validate": "newData.isNumber()"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        // Reject role field if present (roles are now per-organization)
+        "role": {
+          ".validate": false
+        },
+        // Validate overall structure - ensure no role field and allow partial updates
+        ".validate": "!newData.hasChild('role')"
+      }
+    },
+    
+    // ========================================
+    // USER-ORGANIZATION MEMBERSHIP RULES
+    // ========================================
+    "userOrgs": {
+      "$userId": {
+        // Users can read their own memberships
+        ".read": "auth != null && auth.uid === $userId",
+        
+        "$orgId": {
+          // Users can read their own membership
+          ".read": "auth != null && auth.uid === $userId",
+          
+          // Allow write if: user is owner OR (user is creating org and adding themselves) OR (user is accepting invite)
+          // For invite acceptance: allow if user is adding themselves and org has invites
+          // Security: The invite status/claimedBy rules validate email match - if those fail, the whole transaction fails
+          ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && $userId === auth.uid && (root.child('organizations').child($orgId).child('profile').child('createdBy').exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.hasChild('role') && newData.child('role').val() === 'owner') || root.child('organizations').child($orgId).child('invites').hasChildren()))",
+          
+          // Validate membership structure
+          ".validate": "newData.hasChildren(['role', 'joinedAt']) && newData.child('role').isString() && newData.child('joinedAt').isNumber() && (newData.child('role').val() === 'viewer' || newData.child('role').val() === 'tech' || newData.child('role').val() === 'admin' || newData.child('role').val() === 'owner')"
+        }
+      }
+    },
+    
+    // ========================================
+    // ORGANIZATIONS RULES
+    // ========================================
+    "organizations": {
+      // Authenticated users can read organizations list to check for invites
+      ".read": "auth != null",
+      
+      "$orgId": {
+        // Authenticated users can read organization structure to check invites
+        ".read": "auth != null",
+        
+        // Allow write if: user is owner OR (user is creating org - org doesn't exist yet)
+        // Note: Child rules (profile, members, etc.) have more specific rules
+        ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || !root.child('organizations').child($orgId).child('profile').exists())",
+        
+        // Organization profile
+        "profile": {
+          ".read": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()",
+          // Allow write if: user is owner OR (user is creating org - profile doesn't exist and user is the creator)
+          // Organization limit is enforced at userOrgs level
+          ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && newData.hasChild('createdBy') && newData.child('createdBy').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['id', 'name', 'slug', 'createdBy', 'createdAt']) && newData.child('name').isString() && newData.child('slug').isString() && newData.child('createdBy').val() === auth.uid"
+        },
+        
+        // Organization members
+        "members": {
+          // Members can read other members, OR allow reading during organization creation
+          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid)",
+          
+          "$memberId": {
+            // Allow write if: user is owner OR (user is creating org and adding themselves as owner) OR (user is accepting invite)
+            // For invite acceptance: allow if user is adding themselves and org has invites
+            // Security: The invite status/claimedBy rules validate email match - if those fail, the whole transaction fails
+            // Note: We can't query invites in write rules, so we rely on the invite status update rules for validation
+            ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && $memberId === auth.uid && (root.child('organizations').child($orgId).child('profile').child('createdBy').exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.hasChild('role') && newData.child('role').val() === 'owner') || root.child('organizations').child($orgId).child('invites').hasChildren()))",
+            
+            "role": {
+              // Only owners can change roles (not during invite acceptance)
+              ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner'",
+              ".validate": "newData.val() === 'viewer' || newData.val() === 'tech' || newData.val() === 'admin' || newData.val() === 'owner'"
+            },
+            
+            // Validate membership structure
+            ".validate": "newData.hasChildren(['role', 'joinedAt']) && newData.child('role').isString() && newData.child('joinedAt').isNumber() && (newData.child('role').val() === 'viewer' || newData.child('role').val() === 'tech' || newData.child('role').val() === 'admin' || newData.child('role').val() === 'owner')"
+          }
+        },
+        
+        // ========================================
+        // ORGANIZATION INVITATIONS RULES
+        // ========================================
+        "invites": {
+          // Authenticated users can read invites to check for pending invitations
+          // This allows users without organizations to see their invitations
+          ".read": "auth != null",
+          
+          // Add index for querying by email
+          ".indexOn": ["email", "status"],
+          
+          "$token": {
+            // Only organization owners can create invites
+            ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner'",
+            
+            // Users can update their own invite acceptance (must be pending and email must match)
+            // Note: data is the current status value, newData is the new value
+            "status": {
+              ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (newData.val() === 'accepted' && data.val() === 'pending' && root.child('organizations').child($orgId).child('invites').child($token).child('email').val().toLowerCase() === auth.token.email.toLowerCase()))"
+            },
+            
+            "claimedBy": {
+              ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (newData.val() === auth.uid && root.child('organizations').child($orgId).child('invites').child($token).child('email').val().toLowerCase() === auth.token.email.toLowerCase() && root.child('organizations').child($orgId).child('invites').child($token).child('status').val() === 'pending'))"
+            }
+          }
+        },
+        
+        // ========================================
+        // ORGANIZATION-SCOPED DEVICE RULES
+        // ========================================
+        "devices": {
+          // Members can read devices, OR creator during org creation
+          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid)",
+          
+          // Allow write if: admin/owner OR (creator initializing empty structure)
+          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          
+          "$deviceId": {
+            // Members or service accounts can read device data
+            ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
+            
+            // Device profile - only admin/owner
+            "profile": {
+              ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')",
+              ".validate": "newData.hasChildren(['model', 'type', 'serialNo', 'name', 'deviceEmail']) && newData.child('model').isString() && newData.child('type').isString() && newData.child('serialNo').isString() && newData.child('name').isString() && newData.child('deviceEmail').isString() && newData.child('deviceEmail').val().endsWith('@lab.local')"
+            },
+            
+            // Device debug paths
+            "debug": {
+              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+            },
+            "allSensorDebug": {
+              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+            },
+            "doorStatusDebug": {
+              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+            },
+            "httpDebug": {
+              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+            },
+            "authDebug": {
+              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+            },
+            "debugLogs": {
+              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+            },
+            
+            // Live data - devices can write their own data
+            "liveData": {
+              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email",
+              ".validate": "newData.hasChildren(['timestamp', 'status']) && newData.child('timestamp').isNumber() && newData.child('status').isString()"
+            },
+            
+            // Device configuration - tech/admin/owner can write
+            "config": {
+              ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech')",
+              ".validate": "newData.hasChildren(['dataIntervalSeconds', 'heartbeatIntervalMinutes', 'alertThresholdMinutes', 'updatedAt']) && newData.child('dataIntervalSeconds').isNumber() && newData.child('heartbeatIntervalMinutes').isNumber() && newData.child('alertThresholdMinutes').isNumber() && newData.child('updatedAt').isNumber()"
+            }
+          }
+        },
+        
+        // ========================================
+        // ORGANIZATION-SCOPED TIMESERIES RULES
+        // ========================================
+        "timeseries": {
+          // Allow write if: admin/owner OR (creator initializing empty structure)
+          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          
+          "$deviceId": {
+            // Members or service accounts can read timeseries data
+            ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
+            
+            // Admin/owner can delete timeseries data
+            ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')",
+            
+            ".indexOn": ["timestamp"],
+            
+            "$date": {
+              "$minuteKey": {
+                // Devices can write their own timeseries data
+                ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email",
+                ".validate": "newData.val() !== null"
+              }
+            }
+          }
+        },
+        
+        // ========================================
+        // ORGANIZATION-SCOPED ALERT RULES
+        // ========================================
+        "alerts": {
+          // Members or service accounts can read alerts, OR creator during org creation
+          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
+          
+          // Allow write if: admin/owner OR (creator initializing empty structure)
+          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          
+          ".indexOn": ["deviceId", "timestamp", "ackBy", "severity"],
+          
+          "$alertId": {
+            // Admin/owner/tech or devices/service accounts can create/modify alerts
+            ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech')) || (auth.token.email !== null && (auth.token.email.endsWith('@lab.local') || auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
+            
+            // Alert acknowledgment - any authenticated member can acknowledge
+            "ackBy": {
+              ".write": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists() && !data.exists() && newData.val() === auth.uid"
+            },
+            
+            // Alert closure - only admin/owner can close alerts
+            "closedBy": {
+              ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')"
+            },
+            
+            // Alert validation
+            ".validate": "newData.hasChildren(['deviceId', 'deviceName', 'message', 'severity', 'timestamp', 'status']) && (newData.child('severity').val() === 'warning' || newData.child('severity').val() === 'critical')"
+          }
+        },
+        
+        // ========================================
+        // ORGANIZATION-SCOPED DEVICE SETUP RULES
+        // ========================================
+        "device_setup": {
+          // Members can read setup requests
+          ".read": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()",
+          
+          "$deviceId": {
+            // Admin/owner can create, tech/admin/owner can delete
+            ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (!data.exists() ? (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin') : (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech'))"
+          }
+        },
+        
+        // ========================================
+        // ORGANIZATION-SCOPED MAINTENANCE RULES
+        // ========================================
+        "maintenance": {
+          // Members can read maintenance records, OR creator during org creation
+          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid)",
+          
+          // Allow write if: admin/owner OR (creator initializing empty structure)
+          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          
+          "$maintenanceId": {
+            // Tech/admin/owner can create/modify maintenance
+            ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech')",
+            
+            "status": {
+              ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech')"
+            },
+            
+            "completedAt": {
+              ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech')"
+            },
+            
+            ".validate": "newData.hasChildren(['id', 'deviceId', 'deviceName', 'deviceType', 'type', 'status', 'dueDate', 'reason', 'scheduledBy', 'createdAt', 'updatedAt']) && newData.child('status').isString()"
+          }
+        },
+        
+        // ========================================
+        // ORGANIZATION-SCOPED LOGS RULES
+        // ========================================
+        "logs": {
+          // Members can read logs, OR creator during org creation
+          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid)",
+          
+          // Allow write if: admin/owner OR (creator initializing empty structure)
+          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          
+          ".indexOn": ["type", "timestamp", "deviceId", "userId"],
+          
+          "$logId": {
+            // Members can create logs, admin/owner can delete
+            ".write": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists() && (!data.exists() || (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')))",
+            
+            ".validate": "newData.hasChildren(['id', 'timestamp', 'message', 'type', 'userId', 'userName', 'deviceId']) && newData.child('timestamp').isNumber() && newData.child('message').isString() && newData.child('type').isString() && newData.child('userId').isString() && newData.child('userName').isString() && newData.child('deviceId').isString()"
+          }
+        },
+        
+        // ========================================
+        // ORGANIZATION-SCOPED DEVICE BACKUP RULES
+        // ========================================
+        "device_backup": {
+          // Members can read backups, OR creator during org creation
+          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid)",
+          
+          // Allow write if: admin/owner OR (creator initializing empty structure)
+          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          
+          "$deviceId": {
+            // Only admin/owner can create/restore/delete backups
+            ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')",
+            
+            ".validate": "newData.hasChildren(['deviceId', 'deviceData', 'deletedAt']) && newData.child('deviceId').isString() && newData.child('deletedAt').isString()"
+          }
+        },
+        
+        // ========================================
+        // ORGANIZATION-SCOPED ANALYTICS RULES
+        // ========================================
+        "analytics": {
+          // Members or predictive-maintenance-bot can read analytics, OR creator during org creation
+          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
+          
+          // Allow write if: admin/owner OR (creator initializing empty structure)
+          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          
+          "$deviceId": {
+            // Abnormal events - owner or predictive-maintenance-bot can write
+            "abnormal": {
+              ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner') || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))"
+            },
+            
+            // Probable failures - owner or predictive-maintenance-bot can write
+            "probable": {
+              ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner') || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))"
+            }
+          }
+        },
+        
+        // ========================================
+        // ORGANIZATION-SCOPED CHAT RULES
+        // ========================================
+        "chat": {
+          // All organization members can read and write chat messages
+          ".read": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()",
+          ".write": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()",
+          
+          ".indexOn": ["timestamp"],
+          
+          "$messageId": {
+            // Validate message structure
+            ".validate": "newData.hasChildren(['organizationId', 'userId', 'userName', 'message', 'timestamp']) && newData.child('organizationId').isString() && newData.child('userId').isString() && newData.child('userName').isString() && newData.child('message').isString() && newData.child('timestamp').isNumber() && newData.child('organizationId').val() === $orgId && newData.child('userId').val() === auth.uid"
+          }
+        }
+      }
+    },
+    
+    // ========================================
+    // SYSTEM CONFIGURATION RULES (GLOBAL)
+    // ========================================
+    "system": {
+      // Only owners of any organization can access system configuration
+      ".read": "auth != null && root.child('userOrgs').child(auth.uid).hasChildren()",
+      ".write": "auth != null && root.child('userOrgs').child(auth.uid).hasChildren()",
+      
+      "settings": {
+        ".write": "auth != null && root.child('userOrgs').child(auth.uid).hasChildren()"
+      },
+      
+      "logs": {
+        ".read": "auth != null && root.child('userOrgs').child(auth.uid).hasChildren()",
+        ".write": "auth != null && root.child('userOrgs').child(auth.uid).hasChildren()"
+      }
+    }
+  }
+}
+

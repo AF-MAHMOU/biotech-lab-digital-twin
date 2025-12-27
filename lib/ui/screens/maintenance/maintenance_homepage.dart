@@ -64,8 +64,12 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
 
   Future<void> _loadData() async {
     try {
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
       // Load all non-completed maintenance count
-      final maintenanceStream = MaintenanceService.getMaintenance(statusFilter: 'all');
+      final maintenanceStream = MaintenanceService.getMaintenance(
+        organizationId: authProvider.activeOrgId,
+        statusFilter: 'all',
+      );
       maintenanceStream.listen((maintenanceList) {
         if (mounted) {
           // Filter out completed maintenance
@@ -77,7 +81,9 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
       });
 
       // Load anomalies count
-      final abnormalStream = MaintenanceService.getAbnormalEvents();
+      final abnormalStream = MaintenanceService.getAbnormalEvents(
+        organizationId: authProvider.activeOrgId,
+      );
       abnormalStream.listen((abnormalList) {
         if (mounted) {
           setState(() {
@@ -87,7 +93,9 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
       });
 
       // Load at-risk devices count (probable failures)
-      final failuresStream = MaintenanceService.getProbableFailures();
+      final failuresStream = MaintenanceService.getProbableFailures(
+        organizationId: authProvider.activeOrgId,
+      );
       failuresStream.listen((failuresList) {
         if (mounted) {
           setState(() {
@@ -152,9 +160,7 @@ class _MaintenanceHomepageState extends State<MaintenanceHomepage> with SingleTi
       body: Consumer<AuthProvider>(
         builder: (context, authProvider, child) {
           final user = authProvider.user;
-          final isTechOrAdmin = user?.role == AppConstants.roleTech || 
-                               user?.role == AppConstants.roleAdmin ||
-                               user?.role == AppConstants.roleOwner;
+          final isTechOrAdmin = authProvider.isTech || authProvider.isAdmin || authProvider.isOwner;
 
           return FadeTransition(
             opacity: _fadeAnimation,

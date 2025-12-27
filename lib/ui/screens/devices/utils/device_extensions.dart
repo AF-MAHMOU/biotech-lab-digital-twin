@@ -23,15 +23,13 @@ extension DeviceExtensions on DeviceModel {
   }
 
   bool canBeDeletedByUser(BuildContext context) {
-    final user = Provider.of<AuthProvider>(context, listen: false).user;
-    return user?.isOwner == true || user?.isAdmin == true;
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    return authProvider.isOwner || authProvider.isAdmin;
   }
 
   bool canBeConfiguredByUser(BuildContext context) {
-    final user = Provider.of<AuthProvider>(context, listen: false).user;
-    return user?.role == AppConstants.roleOwner ||
-        user?.role == AppConstants.roleAdmin ||
-        user?.role == AppConstants.roleTech;
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    return authProvider.isOwner || authProvider.isAdmin || authProvider.isTech;
   }
 }
 

@@ -29,7 +29,7 @@ class AddDeviceWizardScreen extends StatefulWidget {
 
 class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with TickerProviderStateMixin {
   final PageController _pageController = PageController();
-  final RTDBSource _rtdbSource = RTDBSource();
+  late RTDBSource _rtdbSource;
   final ImageService _imageService = ImageService(); // CloudinaryImageService
   
   bool _isExistingDevice = false; // True if device already exists in DB (for management mode via deviceId)
@@ -136,6 +136,10 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
   @override
   void initState() {
     super.initState();
+    // Initialize RTDBSource with organizationId from AuthProvider
+    final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+    _rtdbSource = RTDBSource(organizationId: authProvider.activeOrgId);
+    
     _searchAnimationController = AnimationController(
       duration: const Duration(seconds: 2),
       vsync: this,
@@ -268,7 +272,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
         builder: (context, authProvider, child) {
           final user = authProvider.user;
           // Check if user is owner or admin - use isOwner/isAdmin properties which handle special cases
-          final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
+          final canAddDevice = authProvider.isOwner || authProvider.isAdmin;
           
           if (_isLoadingDevice) {
             return Center(child: CircularProgressIndicator());
@@ -1531,7 +1535,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
           Consumer<app_auth.AuthProvider>(
             builder: (context, authProvider, child) {
               final user = authProvider.user;
-              final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
+              final canAddDevice = authProvider.isOwner || authProvider.isAdmin;
               
               if (!canAddDevice) {
                 return Container(
@@ -2539,8 +2543,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
     } else if (_currentStep == 2) {
       // Check permissions BEFORE attempting upload
       final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
-      final user = authProvider.user;
-      final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
+      final canAddDevice = authProvider.isOwner || authProvider.isAdmin;
       
       // Allow navigation to code generation even without upload permission
       // Code generation doesn't require Firebase upload - it can work offline
@@ -3408,8 +3411,13 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
     try {
       setState(() => _isUploading = true);
       
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
       final databaseRef = FirebaseDatabase.instance.ref();
-      await databaseRef.child('device_setup').child(_resolvedDeviceId!).set(setupData);
+      final orgId = authProvider.activeOrgId;
+      final deviceSetupPath = orgId != null && orgId.isNotEmpty 
+          ? databaseRef.child('organizations').child(orgId).child('device_setup')
+          : databaseRef.child('device_setup');
+      await deviceSetupPath.child(_resolvedDeviceId!).set(setupData);
       
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -3725,8 +3733,7 @@ Generated: ${DateTime.now().toString().split('.')[0]}
     
     // Check user permissions first
     final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
-    final user = authProvider.user;
-    final canAddDevice = user?.isOwner == true || user?.isAdmin == true;
+    final canAddDevice = authProvider.isOwner || authProvider.isAdmin;
     
     if (!canAddDevice) {
       if (mounted) {

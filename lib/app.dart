@@ -23,7 +23,15 @@ class BiotechLabApp extends StatelessWidget {
           Future.microtask(() => authProvider.initialize());
           return authProvider;
         }),
-        ChangeNotifierProvider(create: (_) => DeviceProvider()),
+        ChangeNotifierProxyProvider<AuthProvider, DeviceProvider>(
+          create: (_) => DeviceProvider(organizationId: null),
+          update: (_, authProvider, previous) {
+            final orgId = authProvider.activeOrgId;
+            previous ??= DeviceProvider(organizationId: orgId);
+            previous.updateOrganizationId(orgId);
+            return previous;
+          },
+        ),
         ChangeNotifierProvider(create: (_) => ThemeService()),
       ],
       child: Consumer2<AuthProvider, ThemeService>(

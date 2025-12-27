@@ -26,7 +26,7 @@ class DeviceDetailScreen extends StatefulWidget {
 }
 
 class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
-  final RTDBSource _rtdbSource = RTDBSource();
+  late RTDBSource _rtdbSource;
   String _selectedMetric = 'Temperature (°C)';
   String _selectedTimeRange = 'Last 24h';
   List<Map<String, dynamic>> _timeseriesData = [];
@@ -53,6 +53,9 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   @override
   void initState() {
     super.initState();
+    // Initialize RTDBSource with organizationId from AuthProvider
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    _rtdbSource = RTDBSource(organizationId: authProvider.activeOrgId);
     _loadTimeseriesData();
     _loadLatestTimeseriesData(); // Load latest entry for live data display
     _loadHealthMetrics();
@@ -67,10 +70,14 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
 
   void _loadHealthMetrics() {
     setState(() => _isLoadingHealthMetrics = true);
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     // Load probable failures for this device
     _probableFailuresSubscription?.cancel();
-    _probableFailuresSubscription = MaintenanceService.getProbableFailures(deviceId: widget.device.id).listen(
+    _probableFailuresSubscription = MaintenanceService.getProbableFailures(
+      organizationId: authProvider.activeOrgId,
+      deviceId: widget.device.id,
+    ).listen(
       (failures) {
         if (mounted) {
           setState(() {
@@ -98,7 +105,10 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
 
     // Load abnormal behaviors for this device
     _abnormalBehaviorsSubscription?.cancel();
-    _abnormalBehaviorsSubscription = MaintenanceService.getAbnormalEvents(deviceId: widget.device.id).listen(
+    _abnormalBehaviorsSubscription = MaintenanceService.getAbnormalEvents(
+      organizationId: authProvider.activeOrgId,
+      deviceId: widget.device.id,
+    ).listen(
       (events) {
         if (mounted) {
           setState(() {
@@ -394,8 +404,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   Widget _buildAppBarAction() {
     return Consumer<AuthProvider>(
       builder: (context, authProvider, child) {
-        final userRole = authProvider.user?.role;
-        final canConfigure = userRole == AppConstants.roleOwner || userRole == AppConstants.roleAdmin;
+        final canConfigure = authProvider.isOwner || authProvider.isAdmin;
         
         if (!canConfigure) return const SizedBox.shrink();
         
@@ -421,8 +430,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       title: AppText.deviceInfo,
       trailing: Consumer<AuthProvider>(
         builder: (context, authProvider, child) {
-          final userRole = authProvider.user?.role;
-          final canConfigure = userRole == AppConstants.roleOwner || userRole == AppConstants.roleAdmin;
+          final canConfigure = authProvider.isOwner || authProvider.isAdmin;
           
           if (!canConfigure) return const SizedBox.shrink();
           
@@ -450,8 +458,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         const SizedBox(height: 16),
         Consumer<AuthProvider>(
           builder: (context, authProvider, child) {
-            final userRole = authProvider.user?.role;
-            final canConfigure = userRole == AppConstants.roleOwner || userRole == AppConstants.roleAdmin;
+            final canConfigure = authProvider.isOwner || authProvider.isAdmin;
             
             if (!canConfigure) return const SizedBox.shrink();
             

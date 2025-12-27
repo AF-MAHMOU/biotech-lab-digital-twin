@@ -17,11 +17,29 @@ class BackgroundMonitoringService {
   bool _isMonitoring = false;
   final Set<String> _notifiedAlerts = {};
   final RealNotificationService _notificationService = RealNotificationService();
+  String? _organizationId;
 
   bool get isMonitoring => _isMonitoring;
 
+  /// Helper method to build organization-scoped paths
+  DatabaseReference _orgPath(FirebaseDatabase database, String path) {
+    final orgId = _organizationId;
+    if (orgId != null && orgId.isNotEmpty) {
+      return database.ref('organizations/$orgId/$path');
+    }
+    // Fallback to root-level path if no orgId (backward compatibility)
+    print('⚠️ BackgroundMonitoringService: No organizationId set, using root-level path for $path');
+    return database.ref(path);
+  }
+
+  /// Set the active organization ID for monitoring
+  void setOrganizationId(String? organizationId) {
+    _organizationId = organizationId;
+    print('📋 BackgroundMonitoringService: Organization ID set to $organizationId');
+  }
+
   /// Start background monitoring like Outlook
-  Future<void> startBackgroundMonitoring() async {
+  Future<void> startBackgroundMonitoring({String? organizationId}) async {
     if (_isMonitoring) return;
 
     DebugLogger.log('🔄 Starting background monitoring service...');
@@ -37,7 +55,28 @@ class BackgroundMonitoringService {
         return;
       }
       
-      DebugLogger.success('User authenticated (${user.email}) - starting background monitoring');
+      // Set organization ID if provided, otherwise try to fetch from user data
+      if (organizationId != null) {
+        _organizationId = organizationId;
+      } else {
+        // Try to fetch user's active organization from database
+        try {
+          final database = FirebaseDatabase.instance;
+          final userOrgsSnapshot = await database.ref('userOrgs/${user.uid}').get();
+          if (userOrgsSnapshot.exists) {
+            final userOrgs = userOrgsSnapshot.value as Map<dynamic, dynamic>?;
+            if (userOrgs != null && userOrgs.isNotEmpty) {
+              // Get the first organization ID (could be enhanced to get "active" org)
+              _organizationId = userOrgs.keys.first.toString();
+              DebugLogger.log('Found organization ID from userOrgs: $_organizationId');
+            }
+          }
+        } catch (e) {
+          DebugLogger.warning('Could not fetch organization ID: $e');
+        }
+      }
+      
+      DebugLogger.success('User authenticated (${user.email}) - starting background monitoring for org: $_organizationId');
       
       // Initialize notification service
       await _notificationService.initialize();
@@ -87,7 +126,7 @@ class BackgroundMonitoringService {
       
       // Get alerts from Firebase
       final database = FirebaseDatabase.instance;
-      final alertsSnapshot = await database.ref('alerts').get();
+      final alertsSnapshot = await _orgPath(database, 'alerts').get();
       
       if (alertsSnapshot.exists) {
         final alertsData = alertsSnapshot.value as Map<dynamic, dynamic>;
@@ -149,7 +188,7 @@ class BackgroundMonitoringService {
   Future<int> _getDeviceHeartbeatInterval() async {
     try {
       final database = FirebaseDatabase.instance;
-      final devicesSnapshot = await database.ref('devices').get();
+      final devicesSnapshot = await _orgPath(database, 'devices').get();
       
       if (devicesSnapshot.exists) {
         final devicesData = devicesSnapshot.value as Map<dynamic, dynamic>;
@@ -187,9 +226,11 @@ class BackgroundMonitoringService {
 }
 
 /// Get device heartbeat interval in isolate context
+/// Note: Isolate doesn't have organization context, so this uses root path
 Future<int> _getDeviceHeartbeatIntervalInIsolate() async {
   try {
     final database = FirebaseDatabase.instance;
+    // Note: Isolate doesn't have access to organizationId, using root path
     final devicesSnapshot = await database.ref('devices').get();
     
     if (devicesSnapshot.exists) {
@@ -228,9 +269,11 @@ void backgroundMonitoringIsolate(SendPort sendPort) async {
     await notificationService.initialize();
     
     // Monitor alerts in background isolate - use device-specific heartbeat interval
+    // Note: Isolate doesn't have access to organizationId, using root path
     final heartbeatInterval = await _getDeviceHeartbeatIntervalInIsolate();
     Timer.periodic(Duration(seconds: heartbeatInterval), (timer) async {
       try {
+        // Note: Isolate doesn't have organization context, using root path
         final alertsSnapshot = await database.ref('alerts').get();
         
         if (alertsSnapshot.exists) {

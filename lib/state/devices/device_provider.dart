@@ -12,7 +12,7 @@ import '../../services/global_interval_service.dart';
 import '../../services/alert_audio_service.dart';
 
 class DeviceProvider with ChangeNotifier {
-  final RTDBSource _rtdbSource = RTDBSource();
+  RTDBSource _rtdbSource;
   final GlobalIntervalService _globalIntervalService = GlobalIntervalService();
 
   List<DeviceModel> _devices = [];
@@ -23,6 +23,7 @@ class DeviceProvider with ChangeNotifier {
   Timer? _notificationTimer;
   final Set<String> _notifiedAlerts = {}; // Track which alerts we've already notified about
   DateTime? _lastNotificationCheck; // Track last notification check time
+  String? _organizationId;
 
   List<DeviceModel> get devices => _devices;
   List<AlertModel> get alerts => _alerts;
@@ -31,8 +32,23 @@ class DeviceProvider with ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get error => _error;
 
-  DeviceProvider() {
+  DeviceProvider({String? organizationId}) 
+      : _organizationId = organizationId,
+        _rtdbSource = RTDBSource(organizationId: organizationId) {
     _init();
+  }
+
+  /// Update organization ID and recreate RTDBSource
+  void updateOrganizationId(String? organizationId) {
+    if (_organizationId != organizationId) {
+      _organizationId = organizationId;
+      _rtdbSource = RTDBSource(organizationId: organizationId);
+      // Update GlobalIntervalService with new organization context
+      _globalIntervalService.setOrganizationId(organizationId);
+      // Restart services with new organization context
+      restartServices();
+      notifyListeners();
+    }
   }
 
   void _init() {

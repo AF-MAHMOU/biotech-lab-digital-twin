@@ -5,20 +5,18 @@ import '../../../../state/auth/auth_provider.dart';
 
 class DevicesViewModel {
   static bool canAddDevice(BuildContext context) {
-    final user = Provider.of<AuthProvider>(context, listen: false).user;
-    return user?.isOwner == true || user?.isAdmin == true;
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    return authProvider.isOwner || authProvider.isAdmin;
   }
 
   static bool canConfigureDevice(BuildContext context) {
-    final user = Provider.of<AuthProvider>(context, listen: false).user;
-    return user?.role == AppConstants.roleOwner ||
-        user?.role == AppConstants.roleAdmin ||
-        user?.role == AppConstants.roleTech;
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    return authProvider.isOwner || authProvider.isAdmin || authProvider.isTech;
   }
 
   static bool canViewDeviceControls(BuildContext context) {
-    final user = Provider.of<AuthProvider>(context, listen: false).user;
-    return user?.role != AppConstants.roleViewer;
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    return !authProvider.isViewer;
   }
 }
 

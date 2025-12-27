@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../services/maintenance_service.dart';
+import '../../../state/auth/auth_provider.dart';
 
 class AbnormalBehaviorScreen extends StatefulWidget {
   const AbnormalBehaviorScreen({super.key});
@@ -19,15 +21,21 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
   void initState() {
     super.initState();
     // Clear cache to ensure fresh data
-    MaintenanceService.clearCache();
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    MaintenanceService.clearCache(organizationId: authProvider.activeOrgId);
     _loadDeviceNames();
     _loadAnomaliesData();
   }
 
   /// Load device names from devices collection
   void _loadDeviceNames() {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final database = FirebaseDatabase.instance.ref();
-    database.child('devices').once().then((snapshot) {
+    final orgId = authProvider.activeOrgId;
+    final devicesPath = orgId != null && orgId.isNotEmpty 
+        ? database.child('organizations').child(orgId).child('devices')
+        : database.child('devices');
+    devicesPath.once().then((snapshot) {
       if (!mounted) return;
       
       final devicesData = snapshot.snapshot.value;
@@ -72,7 +80,8 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
 
   void _loadAnomaliesData() {
     // Use MaintenanceService to get abnormal events
-    MaintenanceService.getAbnormalEvents().listen((events) {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    MaintenanceService.getAbnormalEvents(organizationId: authProvider.activeOrgId).listen((events) {
       if (mounted) {
         setState(() {
           _anomaliesData = events;

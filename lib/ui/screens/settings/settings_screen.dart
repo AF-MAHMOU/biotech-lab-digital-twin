@@ -17,6 +17,8 @@ import '../../../data/models/user_model.dart';
 import '../auth/login_screen.dart';
 import '../owner/owner_management_screen.dart';
 import '../devices/deleted_devices_screen.dart';
+import '../../widgets/organization_switcher.dart';
+import '../organization/invite_user_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -42,6 +44,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    // Set organization ID for GlobalIntervalService
+    final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+    _globalIntervalService.setOrganizationId(authProvider.activeOrgId);
     _loadSettings();
     _loadCurrentUser();
   }
@@ -109,6 +114,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         iconTheme: const IconThemeData(color: Colors.white),
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(right: 8.0),
+            child: OrganizationSwitcherButton(),
+          ),
+        ],
       ),
       body: Consumer<app_auth.AuthProvider>(
         builder: (context, authProvider, child) {
@@ -130,7 +141,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // User Profile Section
-                _buildUserProfileSection(user),
+                _buildUserProfileSection(user, authProvider),
                 const SizedBox(height: 28),
                 
                 // App Settings Section
@@ -138,9 +149,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 28),
                 
                 // Role-specific Settings
-                if (user.role == AppConstants.roleOwner || 
-                    user.role == AppConstants.roleAdmin)
+                // TODO: Update for multi-org - check activeMembership role
+                if (authProvider.isOwner || authProvider.isAdmin) ...[
+                  _buildInvitationSection(authProvider),
+                  const SizedBox(height: 28),
                   _buildAdminSettingsSection(),
+                ],
                 
                 const SizedBox(height: 28),
                 
@@ -154,7 +168,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildUserProfileSection(user) {
+  Widget _buildUserProfileSection(UserModel user, app_auth.AuthProvider authProvider) {
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -203,8 +217,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
-                        _getRoleColor(user.role),
-                        _getRoleColor(user.role).withOpacity(0.8),
+                        _getRoleColor(authProvider.activeRole ?? 'viewer'),
+                        _getRoleColor(authProvider.activeRole ?? 'viewer').withOpacity(0.8),
                       ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -212,7 +226,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: _getRoleColor(user.role).withOpacity(0.3),
+                        color: _getRoleColor(authProvider.activeRole ?? 'viewer').withOpacity(0.3),
                         blurRadius: 8,
                         offset: const Offset(0, 4),
                       ),
@@ -257,18 +271,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         decoration: BoxDecoration(
-                          color: _getRoleColor(user.role).withOpacity(0.1),
+                          color: _getRoleColor(authProvider.activeRole ?? 'viewer').withOpacity(0.1),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: _getRoleColor(user.role).withOpacity(0.2),
+                            color: _getRoleColor(authProvider.activeRole ?? 'viewer').withOpacity(0.2),
                           ),
                         ),
                         child: Text(
-                          user.roleDisplayName.toUpperCase(),
+                          authProvider.roleDisplayName.toUpperCase(),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: _getRoleColor(user.role),
+                            color: _getRoleColor(authProvider.activeRole ?? 'viewer'),
                             letterSpacing: 0.5,
                           ),
                         ),
@@ -423,6 +437,73 @@ class _SettingsScreenState extends State<SettingsScreen> {
       barrierColor: Colors.black87,
       barrierDismissible: false,
       builder: (context) => const _TutorialVideoDialog(),
+    );
+  }
+
+  Widget _buildInvitationSection(app_auth.AuthProvider authProvider) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.group_add, color: AppColors.primary),
+                const SizedBox(width: 8),
+                const Text(
+                  'Team Invitations',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Invite users to join your organization',
+              style: TextStyle(
+                fontSize: 14,
+                color: context.themeTextSecondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: () async {
+                final orgId = authProvider.activeOrgId;
+                final userId = authProvider.user?.uid;
+                if (orgId == null || userId == null) return;
+
+                final result = await showDialog<bool>(
+                  context: context,
+                  builder: (context) => InviteUserDialog(
+                    organizationId: orgId,
+                    createdBy: userId,
+                  ),
+                );
+
+                if (result == true && mounted) {
+                  // Invitation sent successfully
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Invitation sent!'),
+                      backgroundColor: AppColors.success,
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.person_add),
+              label: const Text('Invite User by Email'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1720,9 +1801,11 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
       // Get current user info
       final user = FirebaseAuth.instance.currentUser;
       final scheduledBy = user?.email ?? 'Unknown';
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
       
       // Use MaintenanceService to save to Firestore
       await MaintenanceService.scheduleMaintenance(
+        organizationId: authProvider.activeOrgId,
         deviceId: deviceId,
         deviceName: deviceName,
         deviceType: deviceType,
@@ -1852,8 +1935,9 @@ class _BackupDialogState extends State<_BackupDialog> {
     setState(() => _isCreatingBackup = true);
     
     try {
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
       // Use MaintenanceService to create real backup
-      final backupResult = await MaintenanceService.createBackup();
+      final backupResult = await MaintenanceService.createBackup(organizationId: authProvider.activeOrgId);
       
       if (mounted) {
         Navigator.pop(context);
@@ -1942,7 +2026,7 @@ class _UserManagementDialogState extends State<_UserManagementDialog> {
     return Consumer<app_auth.AuthProvider>(
       builder: (context, authProvider, child) {
         final currentUser = authProvider.user;
-        final isOwner = currentUser?.role == AppConstants.roleOwner;
+        final isOwner = authProvider.isOwner;
         
         return AlertDialog(
           title: Row(
@@ -2026,18 +2110,19 @@ class _UserManagementDialogState extends State<_UserManagementDialog> {
                     ),
                   ),
                   const SizedBox(height: 4),
+                  // TODO: Multi-org refactor - get role from organization membership for this user
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: _getRoleColor(user.role).withOpacity(0.1),
+                      color: _getRoleColor('viewer').withOpacity(0.1), // TEMP: placeholder
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      user.role.toUpperCase(),
+                      'VIEWER', // TEMP: placeholder - TODO: get from org membership
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
-                        color: _getRoleColor(user.role),
+                        color: _getRoleColor('viewer'), // TEMP: placeholder
                       ),
                     ),
                   ),
@@ -2126,7 +2211,6 @@ class _UserManagementDialogState extends State<_UserManagementDialog> {
                   uid: user.uid,
                   email: user.email,
                   displayName: nameController.text.trim(),
-                  role: user.role,
                   createdAt: user.createdAt,
                   lastLogin: user.lastLogin,
                 );
@@ -2167,7 +2251,10 @@ class _UserManagementDialogState extends State<_UserManagementDialog> {
   }
 
   void _showEditRoleDialog(UserModel user) {
-    String? selectedRole = user.role;
+    // TODO: Refactor for multi-org - roles are now per-organization
+    // Get role from activeMembership instead of user.role
+    final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+    String? selectedRole = authProvider.activeRole;
     
     showDialog(
       context: context,
@@ -2176,7 +2263,7 @@ class _UserManagementDialogState extends State<_UserManagementDialog> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Current role: ${user.role.toUpperCase()}'),
+            Text('Current role: ${(authProvider.activeRole ?? 'viewer').toUpperCase()}'),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               value: selectedRole,
@@ -2203,7 +2290,8 @@ class _UserManagementDialogState extends State<_UserManagementDialog> {
           ),
           ElevatedButton(
             onPressed: () async {
-              if (selectedRole != null && selectedRole != user.role) {
+              // TODO: Refactor for multi-org - update organization membership role instead
+              if (selectedRole != null && selectedRole != authProvider.activeRole) {
                 try {
                   final success = await _userRoleSource.setUserRole(user.uid, selectedRole!);
                   if (success) {

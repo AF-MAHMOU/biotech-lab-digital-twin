@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'package:flutter_feather_icons/flutter_feather_icons.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../../core/utils/theme_utils.dart';
+import '../../../services/theme_service.dart';
 import '../../../state/auth/auth_provider.dart' as app_auth;
 import '../../../services/auth_storage_service.dart';
 import '../../widgets/tutorial_video_overlay.dart';
@@ -24,8 +26,9 @@ class _LoginScreenState extends State<LoginScreen> {
   final _confirmPasswordController = TextEditingController();
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
+  final _organizationNameController = TextEditingController();
   
-  bool _isSignUp = false;
+  bool _isSignUp = true; // Default to registration
   bool _rememberMe = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
@@ -43,6 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _confirmPasswordController.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
+    _organizationNameController.dispose();
     super.dispose();
   }
 
@@ -73,11 +77,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (_isSignUp) {
       final fullName = '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'.trim();
+      final organizationName = _organizationNameController.text.trim();
       success = await authProvider.signUp(
         _emailController.text.trim(),
         _passwordController.text,
         fullName,
-        AppConstants.roleViewer, // Always create as viewer
+        organizationName: organizationName.isNotEmpty ? organizationName : null,
       );
     } else {
       // If "Remember Me" is unchecked, clear any existing auto-login flag first
@@ -180,6 +185,27 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
         children: [
+          // Dark mode toggle button
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Consumer<ThemeService>(
+                  builder: (context, themeService, child) {
+                    return IconButton(
+                      icon: Icon(
+                        themeService.isDarkMode ? FeatherIcons.sun : FeatherIcons.moon,
+                        size: 24,
+                      ),
+                      onPressed: () => themeService.toggleTheme(),
+                      tooltip: themeService.isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
           // Login form content
           SafeArea(
         child: SingleChildScrollView(
@@ -223,22 +249,22 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      const Text(
+                      Text(
                         AppText.appName,
                         style: TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
+                          color: context.themeTextPrimary,
                           letterSpacing: 0.5,
                         ),
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 8),
-                      const Text(
+                      Text(
                         AppText.appSubtitle,
                         style: TextStyle(
                           fontSize: 16,
-                          color: AppColors.textSecondary,
+                          color: context.themeTextSecondary,
                           fontWeight: FontWeight.w400,
                         ),
                         textAlign: TextAlign.center,
@@ -284,10 +310,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         children: [
                           Text(
                             _isSignUp ? AppText.createAccount : AppText.signIn,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
+                              color: context.themeTextPrimary,
                             ),
                             textAlign: TextAlign.center,
                           ),
@@ -296,9 +322,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             _isSignUp 
                                 ? 'Create your account to get started'
                                 : 'Welcome back! Please sign in to continue',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14,
-                              color: AppColors.textSecondary,
+                              color: context.themeTextSecondary,
                             ),
                             textAlign: TextAlign.center,
                           ),
@@ -451,11 +477,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  const Text(
+                                  Text(
                                     'Remember Me',
                                     style: TextStyle(
                                       fontSize: 14,
-                                      color: AppColors.textSecondary,
+                                      color: context.themeTextSecondary,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
@@ -484,6 +510,27 @@ class _LoginScreenState extends State<LoginScreen> {
                                 }
                                 return null;
                               },
+                            ),
+                            const SizedBox(height: 20),
+                            
+                            // Organization Name Field (Sign Up only, optional)
+                            _buildTextField(
+                              controller: _organizationNameController,
+                              label: 'Organization Name (Optional)',
+                              prefixIcon: Icons.business_outlined,
+                              validator: (value) {
+                                // Optional field - no validation required
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Create an organization now, or join one later',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: context.themeTextSecondary,
+                                fontStyle: FontStyle.italic,
+                              ),
                             ),
                             const SizedBox(height: 20),
                           ],
@@ -579,8 +626,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                     _isSignUp
                                         ? 'Already have an account?'
                                         : "Don't have an account?",
-                                    style: const TextStyle(
-                                      color: AppColors.textSecondary,
+                                    style: TextStyle(
+                                      color: context.themeTextSecondary,
                                       fontWeight: FontWeight.w500,
                                     ),
                                     textAlign: TextAlign.center,

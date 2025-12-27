@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../../data/models/device_model.dart';
 import '../../../../data/sources/rtdb_source.dart';
+import '../../../../state/auth/auth_provider.dart';
 
 class DeviceDeleteDialog extends StatefulWidget {
   final DeviceModel device;
@@ -132,7 +134,9 @@ class _DeviceDeleteDialogState extends State<DeviceDeleteDialog> {
         ),
       );
 
-      final rtdbSource = RTDBSource();
+      // Get organizationId from AuthProvider
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final rtdbSource = RTDBSource(organizationId: authProvider.activeOrgId);
       await rtdbSource.deleteDevice(
         widget.device.id,
         deleteTimeseries: _deleteTimeseries,

@@ -5,10 +5,27 @@ import '../../services/device_auth_service.dart';
 
 class RTDBSource {
   final DatabaseReference _database = FirebaseDatabase.instance.ref();
+  final String? _organizationId; // Organization ID for scoped paths
+
+  RTDBSource({String? organizationId}) : _organizationId = organizationId;
+
+  /// Helper method to build organization-scoped paths
+  /// Returns path under /organizations/{orgId}/ if orgId is provided
+  /// Otherwise returns root-level path (for backward compatibility during migration)
+  DatabaseReference _orgPath(String path) {
+    final orgId = _organizationId;
+    if (orgId != null && orgId.isNotEmpty) {
+      return _database.child('organizations').child(orgId).child(path);
+    }
+    // Fallback to root-level path if no orgId (backward compatibility)
+    // TODO: Remove this fallback after migration is complete
+    print('⚠️ RTDBSource: No organizationId provided, using root-level path for $path');
+    return _database.child(path);
+  }
 
   // Device operations
   Stream<List<DeviceModel>> getDevicesStream() {
-    return _database.child('devices').onValue.map((event) {
+    return _orgPath('devices').onValue.map((event) {
       if (event.snapshot.exists) {
         final rawData = event.snapshot.value;
         if (rawData is Map) {
@@ -34,7 +51,7 @@ class RTDBSource {
 
   Future<List<DeviceModel>> getDevices() async {
     try {
-      final snapshot = await _database.child('devices').get();
+      final snapshot = await _orgPath('devices').get();
       
       if (snapshot.exists) {
         final data = Map<String, dynamic>.from(snapshot.value as Map);
@@ -57,7 +74,7 @@ class RTDBSource {
 
   Future<DeviceModel?> getDeviceById(String deviceId) async {
     try {
-      final snapshot = await _database.child('devices/$deviceId').get();
+      final snapshot = await _orgPath('devices').child(deviceId).get();
       
       if (snapshot.exists) {
         final data = Map<String, dynamic>.from(snapshot.value as Map);
@@ -71,7 +88,7 @@ class RTDBSource {
 
   Future<void> updateDeviceConfig(String deviceId, Map<String, dynamic> config) async {
     try {
-      await _database.child('configs/$deviceId').update(config);
+      await _orgPath('devices').child(deviceId).child('config').update(config);
     } catch (e) {
       throw Exception('Failed to update device config: $e');
     }
@@ -79,7 +96,7 @@ class RTDBSource {
 
   Future<void> updateDeviceLiveData(String deviceId, Map<String, dynamic> liveData) async {
     try {
-      await _database.child('devices/$deviceId/liveData').set(liveData);
+      await _orgPath('devices').child(deviceId).child('liveData').set(liveData);
     } catch (e) {
       throw Exception('Failed to update device live data: $e');
     }
@@ -87,7 +104,7 @@ class RTDBSource {
 
   // Alert operations
   Stream<List<AlertModel>> getAlertsStream() {
-    return _database.child('alerts').onValue.map((event) {
+    return _orgPath('alerts').onValue.map((event) {
       if (event.snapshot.exists) {
         final rawData = event.snapshot.value;
         if (rawData is Map) {
@@ -111,7 +128,7 @@ class RTDBSource {
 
   Future<List<AlertModel>> getAlerts() async {
     try {
-      final snapshot = await _database.child('alerts').get();
+      final snapshot = await _orgPath('alerts').get();
       
       if (snapshot.exists) {
         final rawData = snapshot.value;
@@ -137,7 +154,7 @@ class RTDBSource {
 
   Future<List<AlertModel>> getAlertsByDevice(String deviceId) async {
     try {
-      final snapshot = await _database.child('alerts').get();
+      final snapshot = await _orgPath('alerts').get();
       
       if (snapshot.exists) {
         final rawData = snapshot.value;
@@ -174,7 +191,7 @@ class RTDBSource {
 
   Future<void> acknowledgeAlert(String alertId, String userId) async {
     try {
-      await _database.child('alerts/$alertId').update({
+      await _orgPath('alerts').child(alertId).update({
         'status': 'acknowledged',
         'acknowledgedBy': userId,
         'acknowledgedAt': DateTime.now().millisecondsSinceEpoch ~/ 1000, // Convert to seconds
@@ -186,7 +203,7 @@ class RTDBSource {
 
   Future<void> resolveAlert(String alertId, String userId) async {
     try {
-      await _database.child('alerts/$alertId').update({
+      await _orgPath('alerts').child(alertId).update({
         'status': 'resolved',
         'resolvedBy': userId,
         'resolvedAt': DateTime.now().millisecondsSinceEpoch ~/ 1000, // Convert to seconds
@@ -198,7 +215,7 @@ class RTDBSource {
 
   Future<void> deleteAlert(String alertId) async {
     try {
-      await _database.child('alerts/$alertId').remove();
+      await _orgPath('alerts').child(alertId).remove();
     } catch (e) {
       throw Exception('Failed to delete alert: $e');
     }
@@ -206,7 +223,7 @@ class RTDBSource {
 
   Future<void> clearAllAlerts() async {
     try {
-      await _database.child('alerts').remove();
+      await _orgPath('alerts').remove();
     } catch (e) {
       throw Exception('Failed to clear all alerts: $e');
     }
@@ -214,7 +231,7 @@ class RTDBSource {
 
   Future<void> clearAllTimeseriesData() async {
     try {
-      await _database.child('timeseries').remove();
+      await _orgPath('timeseries').remove();
     } catch (e) {
       throw Exception('Failed to clear all timeseries data: $e');
     }
@@ -222,7 +239,7 @@ class RTDBSource {
 
   Future<void> clearAllMaintenanceLogs() async {
     try {
-      await _database.child('maintenance').remove();
+      await _orgPath('maintenance').remove();
     } catch (e) {
       throw Exception('Failed to clear all maintenance logs: $e');
     }
@@ -231,7 +248,7 @@ class RTDBSource {
   // Log operations
   Future<void> saveLog(Map<String, dynamic> logData) async {
     try {
-      final logRef = _database.child('logs').push();
+      final logRef = _orgPath('logs').push();
       await logRef.set({
         ...logData,
         'id': logRef.key,
@@ -243,8 +260,8 @@ class RTDBSource {
 
   Future<List<Map<String, dynamic>>> getLogs() async {
     try {
-      print('📋 RTDBSource: Fetching logs from /logs path...');
-      final snapshot = await _database.child('logs').get();
+      print('📋 RTDBSource: Fetching logs from organization-scoped path...');
+      final snapshot = await _orgPath('logs').get();
       
       if (snapshot.exists) {
         final rawData = snapshot.value;
@@ -285,7 +302,7 @@ class RTDBSource {
 
   Future<List<Map<String, dynamic>>> getLogsByType(String type) async {
     try {
-      final snapshot = await _database.child('logs').get();
+      final snapshot = await _orgPath('logs').get();
       
       if (snapshot.exists) {
         final data = Map<String, dynamic>.from(snapshot.value as Map);
@@ -305,7 +322,7 @@ class RTDBSource {
 
   Future<void> clearLogsByType(String type) async {
     try {
-      final snapshot = await _database.child('logs').get();
+      final snapshot = await _orgPath('logs').get();
       
       if (snapshot.exists) {
         final data = Map<String, dynamic>.from(snapshot.value as Map);
@@ -319,7 +336,7 @@ class RTDBSource {
         }
         
         if (updates.isNotEmpty) {
-          await _database.child('logs').update(updates);
+          await _orgPath('logs').update(updates);
         }
       }
     } catch (e) {
@@ -329,7 +346,7 @@ class RTDBSource {
 
   Future<void> clearAllLogs() async {
     try {
-      await _database.child('logs').remove();
+      await _orgPath('logs').remove();
     } catch (e) {
       throw Exception('Failed to clear all logs: $e');
     }
@@ -337,7 +354,7 @@ class RTDBSource {
 
   Future<void> createAlert(Map<String, dynamic> alertData) async {
     try {
-      final alertRef = _database.child('alerts').push();
+      final alertRef = _orgPath('alerts').push();
       await alertRef.set(alertData);
     } catch (e) {
       throw Exception('Failed to create alert: $e');
@@ -347,7 +364,7 @@ class RTDBSource {
   /// Create an abnormal behavior record in analytics
   Future<void> createAbnormalBehaviorRecord(String deviceId, Map<String, dynamic> abnormalData) async {
     try {
-      final abnormalRef = _database.child('analytics').child(deviceId).child('abnormal').push();
+      final abnormalRef = _orgPath('analytics').child(deviceId).child('abnormal').push();
       await abnormalRef.set({
         ...abnormalData,
         'id': abnormalRef.key,
@@ -363,7 +380,7 @@ class RTDBSource {
   // Maintenance operations
   Future<void> createMaintenanceLog(Map<String, dynamic> logData) async {
     try {
-      final maintenanceRef = _database.child('maintenance').push();
+      final maintenanceRef = _orgPath('maintenance').push();
       await maintenanceRef.set(logData);
     } catch (e) {
       throw Exception('Failed to create maintenance log: $e');
@@ -372,7 +389,7 @@ class RTDBSource {
 
   Future<List<Map<String, dynamic>>> getMaintenanceLogs() async {
     try {
-      final snapshot = await _database.child('maintenance').get();
+      final snapshot = await _orgPath('maintenance').get();
       
       if (snapshot.exists) {
         final data = Map<String, dynamic>.from(snapshot.value as Map);
@@ -391,7 +408,7 @@ class RTDBSource {
 
   Future<List<Map<String, dynamic>>> getMaintenanceLogsByDevice(String deviceId) async {
     try {
-      final snapshot = await _database.child('maintenance').get();
+      final snapshot = await _orgPath('maintenance').get();
       
       if (snapshot.exists) {
         final data = Map<String, dynamic>.from(snapshot.value as Map);
@@ -413,10 +430,10 @@ class RTDBSource {
   Future<void> addTimeseriesData(String deviceId, Map<String, dynamic> data) async {
     try {
       final now = DateTime.now();
-      final dateKey = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      final minuteKey = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+      final dateKey = '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+      final minuteKey = '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
       
-      await _database.child('timeseries/$deviceId/$dateKey/$minuteKey').set(data);
+      await _orgPath('timeseries').child(deviceId).child(dateKey).child(minuteKey).set(data);
     } catch (e) {
       throw Exception('Failed to add timeseries data: $e');
     }
@@ -441,7 +458,7 @@ class RTDBSource {
       // Fetch data for each date
       for (final dateKey in dateKeys) {
         try {
-          final snapshot = await _database.child('timeseries/$deviceId/$dateKey').get();
+          final snapshot = await _orgPath('timeseries').child(deviceId).child(dateKey).get();
           
           if (snapshot.exists) {
             final dayData = Map<String, dynamic>.from(snapshot.value as Map);
@@ -480,14 +497,17 @@ class RTDBSource {
                     // Check if entry is within the date range
                     if (entryDate.isAfter(startDate.subtract(const Duration(minutes: 1))) && 
                         entryDate.isBefore(endDate.add(const Duration(minutes: 1)))) {
+                      // Remove timestamp from entry before spreading to avoid duplicate key
+                      final entryWithoutTimestamp = Map<String, dynamic>.from(entry);
+                      entryWithoutTimestamp.remove('timestamp');
+                      
                       data.add({
                         'id': '${dateKey}_$timeKey',
                         'deviceId': deviceId,
                         'timestamp': msTimestamp,
                         'dateKey': dateKey,
                         'timeKey': timeKey,
-                        ...entry,
-                        'timestamp': msTimestamp, // Override with converted version
+                        ...entryWithoutTimestamp,
                       });
                     }
                   }
@@ -516,14 +536,17 @@ class RTDBSource {
                         // Check if entry is within the date range
                         if (entryDate.isAfter(startDate.subtract(const Duration(minutes: 1))) && 
                             entryDate.isBefore(endDate.add(const Duration(minutes: 1)))) {
+                          // Remove timestamp from entry before spreading to avoid duplicate key
+                          final entryWithoutTimestamp = Map<String, dynamic>.from(entry);
+                          entryWithoutTimestamp.remove('timestamp');
+                          
                           data.add({
                             'id': entryId,
                             'deviceId': deviceId,
                             'timestamp': msTimestamp, // Already converted to milliseconds
                             'dateKey': dateKey,
                             'timeKey': timeKey,
-                            ...entry,
-                            'timestamp': msTimestamp, // Override the original timestamp with converted version
+                            ...entryWithoutTimestamp,
                           });
                         }
                       }
@@ -592,7 +615,7 @@ class RTDBSource {
     try {
       print('🔧 Registering device $serial...');
       
-      final deviceRef = _database.child('devices').child(serial);
+      final deviceRef = _orgPath('devices').child(serial);
       
       // Get current device data to preserve profile and liveData
       final snapshot = await deviceRef.get();
@@ -625,7 +648,7 @@ class RTDBSource {
       
       print('✅ Device $serial registered successfully');
       
-      // Optional: Update device registry for tracking
+      // Optional: Update device registry for tracking (global, not org-scoped)
       final registryRef = _database.child('deviceRegistry').child('registrations').child(serial);
       await registryRef.set({
         'serial': serial,
@@ -644,7 +667,7 @@ class RTDBSource {
 
   Future<List<Map<String, dynamic>>> getUnregisteredDevices() async {
     try {
-      final devicesRef = _database.child('devices');
+      final devicesRef = _orgPath('devices');
       final snapshot = await devicesRef.get();
       
       List<Map<String, dynamic>> unregisteredDevices = [];
@@ -688,7 +711,7 @@ class RTDBSource {
     try {
       print('🔄 RTDBSource: Updating device $deviceId field $field to $value');
       
-      final deviceRef = _database.child('devices').child(deviceId);
+      final deviceRef = _orgPath('devices').child(deviceId);
       
       // Update the field in the profile section
       await deviceRef.child('profile').child(field).set(value);
@@ -705,7 +728,7 @@ class RTDBSource {
     try {
       print('🔄 RTDBSource: Updating device $deviceId with data: $updateData');
       
-      final deviceRef = _database.child('devices').child(deviceId);
+      final deviceRef = _orgPath('devices').child(deviceId);
       
       // Prepare profile update data
       final profileUpdateData = <String, dynamic>{};
@@ -762,7 +785,7 @@ class RTDBSource {
     try {
       print('🔄 RTDBSource: Soft-deleting device $deviceId');
       
-      final deviceRef = _database.child('devices').child(deviceId);
+      final deviceRef = _orgPath('devices').child(deviceId);
       final snapshot = await deviceRef.get();
       
       if (!snapshot.exists) {
@@ -781,15 +804,15 @@ class RTDBSource {
         'restored': false,
       };
       
-      // Store backup
-      await _database.child('device_backup').child(deviceId).set(backupData);
+      // Store backup (organization-scoped)
+      await _orgPath('device_backup').child(deviceId).set(backupData);
       
       // Soft delete from devices (remove from main collection)
       await deviceRef.remove();
       
       // Optionally delete timeseries data
       if (deleteTimeseries) {
-        await _database.child('timeseries').child(deviceId).remove();
+        await _orgPath('timeseries').child(deviceId).remove();
         print('⚠️ RTDBSource: Timeseries data deleted (cannot be restored)');
       }
       
@@ -817,7 +840,7 @@ class RTDBSource {
     try {
       print('🔄 RTDBSource: Restoring device $deviceId');
       
-      final backupRef = _database.child('device_backup').child(deviceId);
+      final backupRef = _orgPath('device_backup').child(deviceId);
       final snapshot = await backupRef.get();
       
       if (!snapshot.exists) {
@@ -828,7 +851,7 @@ class RTDBSource {
       final deviceData = backupData['deviceData'] as Map;
       
       // Restore device to main devices collection
-      await _database.child('devices').child(deviceId).set(deviceData);
+      await _orgPath('devices').child(deviceId).set(deviceData);
       
       // Mark backup as restored
       await backupRef.update({'restored': true});
@@ -846,10 +869,10 @@ class RTDBSource {
       print('🔄 RTDBSource: Permanently deleting device backup $deviceId');
       
       // Delete backup
-      await _database.child('device_backup').child(deviceId).remove();
+      await _orgPath('device_backup').child(deviceId).remove();
       
       // Delete timeseries data if it exists
-      await _database.child('timeseries').child(deviceId).remove();
+      await _orgPath('timeseries').child(deviceId).remove();
       
       print('✅ RTDBSource: Device permanently deleted');
     } catch (e) {
@@ -860,7 +883,7 @@ class RTDBSource {
   
   /// Get list of deleted devices (backups)
   Stream<List<Map<String, dynamic>>> getDeletedDevicesStream() {
-    return _database.child('device_backup').onValue.map((event) {
+    return _orgPath('device_backup').onValue.map((event) {
       if (event.snapshot.exists) {
         final rawData = event.snapshot.value;
         if (rawData is Map) {
@@ -883,7 +906,7 @@ class RTDBSource {
       print('🔄 RTDBSource: Creating device $deviceId');
       
       // Create device profile
-      await _database.child('devices').child(deviceId).child('profile').set({
+      await _orgPath('devices').child(deviceId).child('profile').set({
         ...profileData,
         'createdAt': DateTime.now().toIso8601String(),
         'updatedAt': DateTime.now().toIso8601String(),
@@ -892,13 +915,13 @@ class RTDBSource {
       });
       
       // Create device config
-      await _database.child('devices').child(deviceId).child('config').set({
+      await _orgPath('devices').child(deviceId).child('config').set({
         ...configData,
         'updatedAt': DateTime.now().millisecondsSinceEpoch,
       });
       
       // Initialize live data
-      await _database.child('devices').child(deviceId).child('liveData').set({
+      await _orgPath('devices').child(deviceId).child('liveData').set({
         'status': 'offline',
         'timestamp': DateTime.now().millisecondsSinceEpoch,
       });
@@ -915,7 +938,8 @@ class RTDBSource {
   /// Get all device setup requests
   Future<List<Map<String, dynamic>>> getDeviceSetupRequests() async {
     try {
-      final snapshot = await _database.child('device_setup').get();
+      // device_setup is organization-scoped
+      final snapshot = await _orgPath('device_setup').get();
       
       if (!snapshot.exists) {
         return [];
@@ -947,7 +971,7 @@ class RTDBSource {
 
   /// Get stream of device setup requests
   Stream<List<Map<String, dynamic>>> getDeviceSetupRequestsStream() {
-    return _database.child('device_setup').onValue.map((event) {
+    return _orgPath('device_setup').onValue.map((event) {
       if (!event.snapshot.exists) {
         return <Map<String, dynamic>>[];
       }
@@ -976,7 +1000,7 @@ class RTDBSource {
   /// Delete a device setup request (mark as complete)
   Future<void> deleteDeviceSetupRequest(String deviceId) async {
     try {
-      await _database.child('device_setup').child(deviceId).remove();
+      await _orgPath('device_setup').child(deviceId).remove();
       print('✅ Device setup request deleted: $deviceId');
     } catch (e) {
       print('❌ Error deleting device setup request: $e');

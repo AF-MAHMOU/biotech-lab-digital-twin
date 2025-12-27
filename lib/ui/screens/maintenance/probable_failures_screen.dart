@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:provider/provider.dart';
 import 'dart:async';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/utils/theme_utils.dart';
+import '../../../state/auth/auth_provider.dart';
 
 class ProbableFailuresScreen extends StatefulWidget {
   const ProbableFailuresScreen({super.key});
@@ -61,13 +63,18 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
   }
   
   void _loadDeviceNames() {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final database = FirebaseDatabase.instance.ref();
+    final orgId = authProvider.activeOrgId;
     
     // Cancel existing subscription if any
     _devicesSubscription?.cancel();
     
     // Use stream listener to keep devices updated in real-time
-    _devicesSubscription = database.child('devices').onValue.listen((event) {
+    final devicesPath = orgId != null && orgId.isNotEmpty 
+        ? database.child('organizations').child(orgId).child('devices')
+        : database.child('devices');
+    _devicesSubscription = devicesPath.onValue.listen((event) {
       if (!mounted) return;
       
       final devicesData = event.snapshot.value;
@@ -167,11 +174,16 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
   void _loadProbableFailures() {
     print('🔍 ProbableFailures: Loading data from database...');
     
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
     _analyticsSubscription?.cancel();
     _debounceTimer?.cancel();
     
     final database = FirebaseDatabase.instance.ref();
-    _analyticsSubscription = database.child('analytics').onValue.listen((event) {
+    final orgId = authProvider.activeOrgId;
+    final analyticsPath = orgId != null && orgId.isNotEmpty 
+        ? database.child('organizations').child(orgId).child('analytics')
+        : database.child('analytics');
+    _analyticsSubscription = analyticsPath.onValue.listen((event) {
       if (!mounted) return;
       
       _debounceTimer?.cancel();

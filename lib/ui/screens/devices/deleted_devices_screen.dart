@@ -15,9 +15,17 @@ class DeletedDevicesScreen extends StatefulWidget {
 }
 
 class _DeletedDevicesScreenState extends State<DeletedDevicesScreen> {
-  final RTDBSource _rtdbSource = RTDBSource();
+  late RTDBSource _rtdbSource;
   bool _isRestoring = false;
   String? _restoringDeviceId;
+
+  @override
+  void initState() {
+    super.initState();
+    // Initialize RTDBSource with organizationId from AuthProvider
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    _rtdbSource = RTDBSource(organizationId: authProvider.activeOrgId);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,8 +38,7 @@ class _DeletedDevicesScreenState extends State<DeletedDevicesScreen> {
       body: Consumer<AuthProvider>(
         builder: (context, authProvider, child) {
           final user = authProvider.user;
-          final canRestore = user?.role == AppConstants.roleOwner || 
-                            user?.role == AppConstants.roleAdmin;
+          final canRestore = authProvider.isOwner || authProvider.isAdmin;
           
           if (!canRestore) {
             return Center(

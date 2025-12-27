@@ -267,7 +267,8 @@ class _LogsScreenState extends State<LogsScreen> {
       final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
       
       // Get maintenance data from Firebase using a timeout
-      final maintenanceStream = MaintenanceService.getMaintenance();
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final maintenanceStream = MaintenanceService.getMaintenance(organizationId: authProvider.activeOrgId);
       final maintenanceRecords = await maintenanceStream.first.timeout(
         const Duration(seconds: 10),
         onTimeout: () {
@@ -522,7 +523,7 @@ class _LogsScreenState extends State<LogsScreen> {
           Consumer2<AuthProvider, DeviceProvider>(
             builder: (context, authProvider, deviceProvider, child) {
               final user = authProvider.user;
-              final canClearLogs = user?.role == AppConstants.roleOwner || user?.role == AppConstants.roleAdmin;
+              final canClearLogs = authProvider.isOwner || authProvider.isAdmin;
               
               if (!canClearLogs) {
                 return const SizedBox.shrink();
@@ -624,7 +625,7 @@ class _LogsScreenState extends State<LogsScreen> {
           // Sort all logs by timestamp (newest first)
           allLogs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
           
-          final filteredLogs = _getFilteredLogsFromList(allLogs, user.role);
+          final filteredLogs = _getFilteredLogsFromList(allLogs, authProvider.activeRole ?? 'viewer');
           
           print('🎯 After filtering "$_selectedFilter": ${filteredLogs.length} logs');
           
@@ -667,7 +668,7 @@ class _LogsScreenState extends State<LogsScreen> {
                                 fontSize: 14,
                               ),
                               icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.themeTextSecondary),
-                              items: _getFilterOptions(user.role).map((filter) {
+                              items: _getFilterOptions(authProvider.activeRole ?? 'viewer').map((filter) {
                                 return DropdownMenuItem(
                                   value: filter,
                                   child: Text(
@@ -827,7 +828,7 @@ class _LogsScreenState extends State<LogsScreen> {
                           if (log.type == 'alert_action') {
                             deviceProvider.markAlertAsViewed(log.id);
                           }
-                          return _buildLogItem(log, user.role);
+                          return _buildLogItem(log, authProvider.activeRole ?? 'viewer');
                         },
                       ),
               ),
