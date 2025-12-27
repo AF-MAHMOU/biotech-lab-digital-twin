@@ -27,10 +27,8 @@ class _LogsScreenState extends State<LogsScreen> {
   void initState() {
     super.initState();
     print('🔄 LogsScreen: initState() called');
-    // Set filter from arguments if provided
-    if (widget.arguments != null && widget.arguments!['filter'] == 'alerts') {
-      _selectedFilter = 'Alert Actions';
-    }
+    // Always default to 'All' filter
+    _selectedFilter = 'All';
     
     // Load device action logs from real Firebase data
     print('🔄 LogsScreen: Calling _loadDeviceActionLogs()...');

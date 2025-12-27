@@ -1449,16 +1449,17 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                       );
                     }
                     
-                    return DropdownButtonFormField<String>(
-                      value: _selectedDeviceId,
-                      style: TextStyle(color: context.themeTextPrimary, fontSize: 14),
-                      decoration: InputDecoration(
-                        labelText: 'Device',
-                        labelStyle: TextStyle(color: context.themeTextSecondary),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                        prefixIcon: Icon(Icons.devices, color: context.themeTextSecondary),
-                      ),
-                      items: devices.map((device) {
+                  return DropdownButtonFormField<String>(
+                    value: _selectedDeviceId,
+                    isExpanded: true,
+                    style: TextStyle(color: context.themeTextPrimary, fontSize: 14),
+                    decoration: InputDecoration(
+                      labelText: 'Device',
+                      labelStyle: TextStyle(color: context.themeTextSecondary),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      prefixIcon: Icon(Icons.devices, color: context.themeTextSecondary),
+                    ),
+                    items: devices.map((device) {
                         final displayName = device.name ?? device.model ?? 'Unknown Device';
                         final location = device.location ?? 'Unknown Location';
                         final deviceType = device.type ?? 'other';
@@ -1469,6 +1470,7 @@ class _ScheduleMaintenanceDialogState extends State<_ScheduleMaintenanceDialog> 
                           child: Text(
                             displayText,
                             overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
                             style: TextStyle(fontSize: 14, color: context.themeTextPrimary),
                           ),
                         );

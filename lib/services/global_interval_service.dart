@@ -96,28 +96,43 @@ class GlobalIntervalService {
 
   /// Get device data interval from Firebase
   Future<int?> _getDeviceDataInterval() async {
+    if (_organizationId == null || _organizationId!.isEmpty) {
+      return null;
+    }
     await _updateDeviceIntervalsCache();
-    final orgId = _organizationId ?? 'default';
+    final orgId = _organizationId!;
     return _deviceIntervalsCache[orgId]?['dataInterval'];
   }
 
   /// Get device heartbeat interval from Firebase
   Future<int?> _getDeviceHeartbeatInterval() async {
+    if (_organizationId == null || _organizationId!.isEmpty) {
+      return null;
+    }
     await _updateDeviceIntervalsCache();
-    final orgId = _organizationId ?? 'default';
+    final orgId = _organizationId!;
     return _deviceIntervalsCache[orgId]?['heartbeatInterval'];
   }
 
   /// Get device alert threshold from Firebase
   Future<int?> _getDeviceAlertThreshold() async {
+    if (_organizationId == null || _organizationId!.isEmpty) {
+      return null;
+    }
     await _updateDeviceIntervalsCache();
-    final orgId = _organizationId ?? 'default';
+    final orgId = _organizationId!;
     return _deviceIntervalsCache[orgId]?['alertThreshold'];
   }
 
   /// Update device intervals cache from Firebase
   Future<void> _updateDeviceIntervalsCache() async {
-    final orgId = _organizationId ?? 'default';
+    // Check if organizationId is set
+    if (_organizationId == null || _organizationId!.isEmpty) {
+      print('⚠️ GlobalIntervalService: Cannot update cache - no organizationId set');
+      return;
+    }
+    
+    final orgId = _organizationId!;
     
     // Check if cache is still valid
     final lastUpdate = _lastCacheUpdate[orgId];

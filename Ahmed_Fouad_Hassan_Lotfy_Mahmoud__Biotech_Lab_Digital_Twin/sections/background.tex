@@ -1,0 +1,160 @@
+\chapter{Background}\label{chap:background}
+
+\section{Internet of Things in Laboratory Environments} \label{sec:iot_labs}
+
+The Internet of Things (IoT) has revolutionized monitoring and control systems across various domains, including industrial automation, smart cities, and healthcare. In laboratory environments, IoT technologies enable continuous monitoring of critical parameters that were previously checked manually or through basic alarm systems.
+
+Laboratory equipment monitoring systems have evolved from simple temperature loggers to sophisticated networked systems capable of real-time data transmission, remote access, and intelligent analysis. Modern IoT-based monitoring solutions offer several advantages:
+
+\begin{itemize}
+    \item \textbf{Continuous Monitoring}: Unlike manual checks performed at specific intervals, IoT sensors provide continuous data streams, enabling immediate detection of anomalies.
+    
+    \item \textbf{Remote Access}: Cloud-connected systems allow researchers and facility managers to monitor equipment status from anywhere, supporting remote work and distributed teams.
+    
+    \item \textbf{Data Analytics}: Historical data collection enables trend analysis, predictive maintenance, and optimization of equipment usage patterns.
+    
+    \item \textbf{Automated Alerts}: Intelligent alerting systems can notify personnel immediately when parameters exceed thresholds or anomalies are detected.
+\end{itemize}
+
+\section{Digital Twin Technology} \label{sec:digital_twin}
+
+Digital Twin technology represents a virtual representation of physical systems that mirrors their real-world counterparts in real-time. In the context of laboratory equipment, a digital twin provides:
+
+\begin{itemize}
+    \item Real-time synchronization between physical equipment and virtual models
+    \item Historical data tracking and analysis capabilities
+    \item Predictive modeling for maintenance and optimization
+    \item Simulation capabilities for scenario planning
+\end{itemize}
+
+The Biotech Lab Digital Twin system implements a simplified digital twin approach, focusing on real-time telemetry synchronization, historical data analysis, and predictive maintenance rather than full physical modeling.
+
+\section{Multi-Tenant Architecture} \label{sec:multi_tenant}
+
+Multi-tenant architecture enables a single application instance to serve multiple organizations (tenants) while maintaining data isolation and security. This architecture is essential for laboratory management systems that may serve:
+
+\begin{itemize}
+    \item Multiple research groups within the same institution
+    \item Different facilities or locations
+    \item External collaborators or partners
+    \item Separate organizations with shared infrastructure
+\end{itemize}
+
+Key requirements for multi-tenant systems include:
+
+\begin{itemize}
+    \item \textbf{Data Isolation}: Complete separation of data between tenants to ensure privacy and security
+    \item \textbf{Scalability}: Ability to add new tenants without affecting existing ones
+    \item \textbf{Customization}: Support for tenant-specific configurations and preferences
+    \item \textbf{Security}: Robust access control mechanisms to prevent unauthorized data access
+\end{itemize}
+
+\section{Predictive Maintenance} \label{sec:predictive_maintenance}
+
+Predictive maintenance uses data analysis and machine learning techniques to predict when equipment failures might occur, enabling maintenance to be scheduled before failures happen. This approach offers significant advantages over reactive (fix when broken) or preventive (schedule-based) maintenance:
+
+\begin{itemize}
+    \item \textbf{Reduced Downtime}: Maintenance is performed only when needed, minimizing equipment unavailability
+    \item \textbf{Cost Optimization}: Resources are allocated efficiently, avoiding unnecessary maintenance while preventing costly failures
+    \item \textbf{Extended Equipment Life}: Early detection of degradation patterns allows intervention before irreversible damage occurs
+    \item \textbf{Improved Reliability}: Continuous monitoring and analysis improve overall system reliability
+\end{itemize}
+
+The system implements predictive maintenance through:
+
+\begin{itemize}
+    \item Health Index calculation based on anomaly detection and alert frequency
+    \item Remaining Useful Life (RUL) estimation using degradation rate analysis
+    \item Abnormal event detection through statistical analysis of telemetry data
+    \item Risk level assessment combining current health and predicted failure time
+\end{itemize}
+
+\section{Related Work} \label{sec:related_work}
+
+Several commercial and research systems address laboratory equipment monitoring, each with different approaches and capabilities:
+
+\subsection{Commercial Monitoring Systems}
+
+Commercial solutions such as TempTrak, SensoScientific, and Vaisala provide temperature and environmental monitoring for laboratories. These systems typically offer:
+
+\begin{itemize}
+    \item Wireless sensor networks
+    \item Cloud-based data storage
+    \item Mobile applications for monitoring
+    \item Alert notification systems
+\end{itemize}
+
+However, most commercial solutions are limited to specific equipment types, lack predictive maintenance capabilities, and do not support multi-tenant architectures suitable for collaborative research environments.
+
+\subsection{Research Systems}
+
+Academic research has explored various aspects of IoT-based laboratory monitoring:
+
+\begin{itemize}
+    \item \textbf{Sensor Integration}: Research on integrating various sensor types (temperature, humidity, CO\textsubscript{2}) with IoT platforms
+    \item \textbf{Data Analytics}: Machine learning approaches for anomaly detection and predictive maintenance
+    \item \textbf{Cloud Architectures}: Scalable cloud-based architectures for IoT data management
+    \item \textbf{Security}: Security frameworks for IoT devices and cloud communication
+\end{itemize}
+
+This thesis builds upon these foundations while addressing specific gaps in multi-tenant support, predictive maintenance integration, and visual evidence capture.
+
+\section{Technology Stack} \label{sec:tech_stack}
+
+The system leverages modern technologies chosen for their suitability to the project requirements:
+
+\subsection{Mobile and Web Platform: Flutter}
+
+Flutter was selected for cross-platform development, enabling a single codebase to target iOS, Android, and Web platforms. Key advantages include:
+
+\begin{itemize}
+    \item Consistent user experience across platforms
+    \item Hot reload for rapid development
+    \item Rich widget library for complex UIs
+    \item Strong performance characteristics
+\end{itemize}
+
+\subsection{Backend: Firebase}
+
+Firebase provides a comprehensive backend-as-a-service platform offering:
+
+\begin{itemize}
+    \item \textbf{Realtime Database}: Real-time data synchronization without custom server infrastructure
+    \item \textbf{Authentication}: Secure user and device authentication
+    \item \textbf{Storage}: Cloud storage for images and files
+    \item \textbf{Hosting}: Web application hosting
+\end{itemize}
+
+\subsection{Automation: GitHub Actions}
+
+GitHub Actions enables automated background services without dedicated server infrastructure:
+
+\begin{itemize}
+    \item Scheduled tasks (cron-based)
+    \item Manual triggers for testing
+    \item Scalable execution environment
+    \item Integrated with version control
+\end{itemize}
+
+\subsection{Image Management: Cloudinary}
+
+Cloudinary provides cloud-based image management with:
+
+\begin{itemize}
+    \item Automatic optimization and transformation
+    \item CDN delivery for fast image loading
+    \item Face detection and blur capabilities
+    \item Flexible storage and organization
+\end{itemize}
+
+\subsection{Embedded Systems: ESP32}
+
+ESP32 microcontrollers provide:
+
+\begin{itemize}
+    \item WiFi connectivity
+    \item Sufficient processing power for sensor reading and data transmission
+    \item Low power consumption
+    \item Rich peripheral support (GPIO, ADC, I2C, SPI)
+    \item Cost-effective deployment
+\end{itemize}

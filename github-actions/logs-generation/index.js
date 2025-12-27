@@ -254,9 +254,9 @@ async function generateLogsFromDevice(deviceId, deviceName, timeseriesData) {
 /**
  * Get timeseries data for a device
  */
-async function getTimeseriesData(deviceId, startTime, endTime) {
+async function getTimeseriesData(deviceId, startTime, endTime, organizationId) {
   try {
-    const timeseriesRef = db.ref(`timeseries/${deviceId}`);
+    const timeseriesRef = db.ref(`organizations/${organizationId}/timeseries/${deviceId}`);
     const snapshot = await timeseriesRef.once('value');
     
     if (!snapshot.exists()) {
@@ -324,9 +324,9 @@ async function getTimeseriesData(deviceId, startTime, endTime) {
 /**
  * Check if log already exists
  */
-async function logExists(logId) {
+async function logExists(logId, organizationId) {
   try {
-    const logRef = db.ref(`logs/${logId}`);
+    const logRef = db.ref(`organizations/${organizationId}/logs/${logId}`);
     const snapshot = await logRef.once('value');
     return snapshot.exists();
   } catch (error) {
@@ -338,15 +338,15 @@ async function logExists(logId) {
 /**
  * Save log to Firebase
  */
-async function saveLog(log) {
+async function saveLog(log, organizationId) {
   try {
     // Check if log already exists to avoid duplicates
-    const exists = await logExists(log.id);
+    const exists = await logExists(log.id, organizationId);
     if (exists) {
       return false; // Skip duplicate
     }
     
-    const logRef = db.ref(`logs/${log.id}`);
+    const logRef = db.ref(`organizations/${organizationId}/logs/${log.id}`);
     await logRef.set(log);
     return true;
   } catch (error) {
@@ -362,19 +362,18 @@ async function main() {
   console.log('🚀 Starting logs generation...');
   
   try {
-    // Get all devices
-    const devicesRef = db.ref('devices');
-    const devicesSnapshot = await devicesRef.once('value');
+    // Get all organizations
+    const orgsRef = db.ref('organizations');
+    const orgsSnapshot = await orgsRef.once('value');
     
-    if (!devicesSnapshot.exists()) {
-      console.log('⚠️ No devices found');
+    if (!orgsSnapshot.exists()) {
+      console.log('⚠️ No organizations found');
       return;
     }
     
-    const devices = devicesSnapshot.val();
-    const deviceIds = Object.keys(devices);
-    
-    console.log(`📱 Found ${deviceIds.length} devices`);
+    const organizations = orgsSnapshot.val();
+    const orgIds = Object.keys(organizations);
+    console.log(`🏢 Found ${orgIds.length} organizations`);
     
     // Get timeseries data for last 24 hours (to catch all recent changes)
     // This ensures we don't miss data even if the script runs less frequently
@@ -384,44 +383,74 @@ async function main() {
     let totalLogsGenerated = 0;
     let totalLogsSaved = 0;
     
-    for (const deviceId of deviceIds) {
+    // Process each organization
+    for (const orgId of orgIds) {
+      try {
+        const orgProfileRef = db.ref(`organizations/${orgId}/profile`);
+        const orgProfileSnapshot = await orgProfileRef.once('value');
+        const orgProfile = orgProfileSnapshot.val();
+        const orgName = orgProfile?.name || 'Unknown Organization';
+        
+        console.log(`\n📊 Processing organization: ${orgName} (${orgId})`);
+        
+        // Get devices for this organization
+        const devicesRef = db.ref(`organizations/${orgId}/devices`);
+        const devicesSnapshot = await devicesRef.once('value');
+        
+        if (!devicesSnapshot.exists()) {
+          console.log(`   ⚠️ No devices found for ${orgName}`);
+          continue;
+        }
+        
+        const devices = devicesSnapshot.val();
+        const deviceIds = Object.keys(devices);
+        
+        console.log(`   📱 Found ${deviceIds.length} devices in ${orgName}`);
+        
+        for (const deviceId of deviceIds) {
       try {
         const device = devices[deviceId];
         const deviceName = device.profile?.name || device.profile?.model || `Device ${deviceId}`;
         
-        console.log(`\n🔍 Processing ${deviceName} (${deviceId})...`);
+          console.log(`   🔍 Processing ${deviceName} (${deviceId})...`);
+          
+          // Get recent timeseries data (last 24 hours)
+          const timeseriesData = await getTimeseriesData(deviceId, twentyFourHoursAgo, now, orgId);
         
-        // Get recent timeseries data (last 24 hours)
-        const timeseriesData = await getTimeseriesData(deviceId, twentyFourHoursAgo, now);
-        
-        if (timeseriesData.length < 2) {
-          console.log(`   ⏭️  Not enough timeseries data (${timeseriesData.length} entries)`);
-          continue;
-        }
-        
-        console.log(`   📊 Found ${timeseriesData.length} timeseries entries`);
-        
-        // Generate logs from timeseries changes
-        const logs = await generateLogsFromDevice(deviceId, deviceName, timeseriesData);
-        
-        console.log(`   📝 Generated ${logs.length} logs`);
-        totalLogsGenerated += logs.length;
-        
-        // Save logs to Firebase
-        for (const log of logs) {
-          const saved = await saveLog(log);
-          if (saved) {
-            totalLogsSaved++;
+          if (timeseriesData.length < 2) {
+            console.log(`      ⏭️  Not enough timeseries data (${timeseriesData.length} entries)`);
+            continue;
           }
+          
+          console.log(`      📊 Found ${timeseriesData.length} timeseries entries`);
+          
+          // Generate logs from timeseries changes
+          const logs = await generateLogsFromDevice(deviceId, deviceName, timeseriesData);
+          
+          console.log(`      📝 Generated ${logs.length} logs`);
+          totalLogsGenerated += logs.length;
+          
+          // Save logs to Firebase (organization-scoped)
+          for (const log of logs) {
+            const saved = await saveLog(log, orgId);
+            if (saved) {
+              totalLogsSaved++;
+            }
+          }
+          
+          if (logs.length > 0) {
+            console.log(`      ✅ Saved ${logs.length} new logs`);
+          }
+        } catch (error) {
+          console.error(`   ❌ Error processing device ${deviceId}:`, error.message);
         }
-        
-        if (logs.length > 0) {
-          console.log(`   ✅ Saved ${totalLogsSaved} new logs`);
-        }
-      } catch (error) {
-        console.error(`❌ Error processing device ${deviceId}:`, error.message);
       }
+      
+      console.log(`   ✅ Finished processing ${orgName}`);
+    } catch (error) {
+      console.error(`❌ Error processing organization ${orgId}:`, error);
     }
+  }
     
     console.log(`\n✅ Logs generation complete!`);
     console.log(`   Generated: ${totalLogsGenerated} logs`);

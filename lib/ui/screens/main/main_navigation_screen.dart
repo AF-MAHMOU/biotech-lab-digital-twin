@@ -245,7 +245,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                         color: AppColors.primary,
                       ),
                     ),
-                    label: 'Organization',
+                    label: 'Org',
                   ),
                   // Index 4: Logs
                   BottomNavigationBarItem(

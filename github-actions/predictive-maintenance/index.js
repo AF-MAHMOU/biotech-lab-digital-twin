@@ -69,24 +69,22 @@ async function main() {
   console.log(`📅 Analyzing last ${ANALYSIS_DAYS} days of data`);
   
   try {
-    const devicesRef = db.ref('devices');
-    const devicesSnapshot = await devicesRef.once('value');
-    const devices = devicesSnapshot.val();
+    // Get all organizations
+    const orgsRef = db.ref('organizations');
+    const orgsSnapshot = await orgsRef.once('value');
     
-    if (!devices) {
-      console.log('ℹ️ No devices found - this is normal if no devices are registered yet');
+    if (!orgsSnapshot.exists()) {
+      console.log('ℹ️ No organizations found - this is normal if no organizations are registered yet');
       return;
     }
     
-    const deviceIds = Object.keys(devices);
-    console.log(`📊 Found ${deviceIds.length} devices`);
+    const organizations = orgsSnapshot.val();
+    const orgIds = Object.keys(organizations);
+    console.log(`🏢 Found ${orgIds.length} organizations`);
     
-    // Analyze each device
-    const analysisPromises = deviceIds.map((deviceId) =>
-      analyzeDevice(deviceId, devices[deviceId])
-    );
-    
-    await Promise.all(analysisPromises);
+    // Process each organization
+    const orgPromises = orgIds.map((orgId) => processOrganization(orgId));
+    await Promise.all(orgPromises);
     
     console.log('✅ Predictive maintenance analysis finished');
   } catch (error) {
@@ -96,9 +94,47 @@ async function main() {
 }
 
 /**
+ * Process all devices in an organization
+ */
+async function processOrganization(orgId) {
+  try {
+    // Get organization profile for logging
+    const orgProfileRef = db.ref(`organizations/${orgId}/profile`);
+    const orgProfileSnapshot = await orgProfileRef.once('value');
+    const orgProfile = orgProfileSnapshot.val();
+    const orgName = orgProfile?.name || 'Unknown Organization';
+    
+    console.log(`\n📊 Processing organization: ${orgName} (${orgId})`);
+    
+    // Get devices for this organization
+    const devicesRef = db.ref(`organizations/${orgId}/devices`);
+    const devicesSnapshot = await devicesRef.once('value');
+    const devices = devicesSnapshot.val();
+    
+    if (!devices) {
+      console.log(`   ℹ️ No devices found for ${orgName}`);
+      return;
+    }
+    
+    const deviceIds = Object.keys(devices);
+    console.log(`   📊 Found ${deviceIds.length} devices in ${orgName}`);
+    
+    // Analyze each device (pass orgId for data collection)
+    const analysisPromises = deviceIds.map((deviceId) =>
+      analyzeDevice(deviceId, devices[deviceId], orgId)
+    );
+    
+    await Promise.all(analysisPromises);
+    console.log(`   ✅ Finished processing ${orgName}`);
+  } catch (error) {
+    console.error(`❌ Error processing organization ${orgId}:`, error);
+  }
+}
+
+/**
  * Analyze a single device
  */
-async function analyzeDevice(deviceId, deviceData) {
+async function analyzeDevice(deviceId, deviceData, organizationId) {
   try {
     console.log(`\n📱 Analyzing device: ${deviceId}`);
     
@@ -111,8 +147,8 @@ async function analyzeDevice(deviceId, deviceData) {
     
     // Collect data for analysis period
     const [timeseries, alerts] = await Promise.all([
-      collectTimeseriesData(deviceId, ANALYSIS_DAYS),
-      collectAlerts(deviceId, ANALYSIS_DAYS),
+      collectTimeseriesData(deviceId, ANALYSIS_DAYS, organizationId),
+      collectAlerts(deviceId, ANALYSIS_DAYS, organizationId),
     ]);
     
     console.log(`   Timeseries samples: ${timeseries.length}`);
@@ -143,7 +179,7 @@ async function analyzeDevice(deviceId, deviceData) {
     // Get previous analytics to calculate degradation rate
     let previousAnalytics = null;
     try {
-      const analyticsRef = db.ref(`analytics/${deviceId}/probable`);
+      const analyticsRef = db.ref(`organizations/${organizationId}/analytics/${deviceId}/probable`);
       const analyticsSnapshot = await analyticsRef.once('value');
       previousAnalytics = analyticsSnapshot.val();
     } catch (error) {
@@ -158,7 +194,7 @@ async function analyzeDevice(deviceId, deviceData) {
     console.log(`   RUL: ${probableData.rulDays} days`);
     
     // Write results (idempotent - overwrites probable, cleans old abnormal events)
-    await writeAnalytics(deviceId, abnormalEvents, probableData);
+    await writeAnalytics(deviceId, abnormalEvents, probableData, organizationId);
     
   } catch (error) {
     console.error(`❌ Error analyzing device ${deviceId}:`, error);
@@ -169,9 +205,9 @@ async function analyzeDevice(deviceId, deviceData) {
  * Collect timeseries data for the last N days
  * Efficient: only reads data from the analysis period
  */
-async function collectTimeseriesData(deviceId, days) {
+async function collectTimeseriesData(deviceId, days, organizationId) {
   try {
-    const timeseriesRef = db.ref(`timeseries/${deviceId}`);
+    const timeseriesRef = db.ref(`organizations/${organizationId}/timeseries/${deviceId}`);
     const snapshot = await timeseriesRef.once('value');
     const data = snapshot.val();
     
@@ -244,9 +280,9 @@ async function collectTimeseriesData(deviceId, days) {
 /**
  * Collect alerts for the last N days
  */
-async function collectAlerts(deviceId, days) {
+async function collectAlerts(deviceId, days, organizationId) {
   try {
-    const alertsRef = db.ref('alerts');
+    const alertsRef = db.ref(`organizations/${organizationId}/alerts`);
     const snapshot = await alertsRef.once('value');
     const alerts = snapshot.val() || {};
     
@@ -1271,9 +1307,9 @@ function analyzeProbableFailures(deviceId, deviceType, deviceConfig, timeseries,
  * Write analytics results to Firebase
  * Idempotent: overwrites probable, cleans old abnormal events
  */
-async function writeAnalytics(deviceId, abnormalEvents, probableData) {
+async function writeAnalytics(deviceId, abnormalEvents, probableData, organizationId) {
   try {
-    const analyticsRef = db.ref(`analytics/${deviceId}`);
+    const analyticsRef = db.ref(`organizations/${organizationId}/analytics/${deviceId}`);
     
     // 1. Write probable failures (overwrite - last run wins)
     await analyticsRef.child('probable').set(probableData);

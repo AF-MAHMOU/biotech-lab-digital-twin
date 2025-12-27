@@ -1,0 +1,507 @@
+\chapter{System Design}\label{chap:system_design}
+
+\section{System Architecture Overview} \label{sec:architecture_overview}
+
+The Biotech Lab Digital Twin system follows a three-tier architecture consisting of:
+
+\begin{enumerate}
+    \item \textbf{Device Layer}: ESP32 microcontrollers with sensors that collect telemetry data
+    \item \textbf{Cloud Layer}: Firebase services providing data storage, authentication, and real-time synchronization
+    \item \textbf{Application Layer}: Flutter mobile and web applications providing user interfaces
+\end{enumerate}
+
+Additionally, background services running on GitHub Actions provide automated monitoring and analysis capabilities.
+
+\subsection{Technology Selection Rationale} \label{sec:tech_selection}
+
+The selection of Firebase Realtime Database over traditional SQL databases or other NoSQL solutions was driven by several critical requirements specific to IoT monitoring systems:
+
+\textbf{Real-Time Synchronization Requirements:} Laboratory equipment monitoring requires immediate updates to be propagated to all clients (mobile apps, web interfaces, multiple users) simultaneously. Firebase Realtime Database's native real-time synchronization eliminates the need for polling mechanisms, reducing latency to sub-second levels and minimizing unnecessary network traffic. This is essential for critical alert scenarios where delayed updates could result in sample loss.
+
+\textbf{Latency Advantages:} The real-time nature of Firebase Realtime Database means that when an ESP32 device sends telemetry data, all connected clients receive updates within milliseconds. This low-latency architecture is superior to traditional request-response models that would require periodic polling (every 5-30 seconds), creating delays in critical alert situations. For laboratory equipment monitoring, where temperature fluctuations can occur rapidly, this real-time capability is a critical advantage.
+
+\textbf{Offline Tolerance:} ESP32 devices operating in laboratory environments may experience intermittent network connectivity. Firebase Realtime Database provides automatic retry mechanisms and local queue management, ensuring that data is eventually synchronized even after network interruptions. This offline tolerance is essential for maintaining data integrity in environments where network stability cannot be guaranteed.
+
+\textbf{Scalability Without Infrastructure Management:} Firebase automatically handles database scaling, sharding, and load distribution without requiring dedicated database administration or server infrastructure. This serverless approach is particularly valuable for laboratory environments where IT resources may be limited, enabling the system to scale from a single device to hundreds of devices without architectural changes or performance degradation.
+
+\textbf{Integrated Security Model:} Firebase provides built-in authentication and security rules that integrate seamlessly with the database, enabling fine-grained access control at the database level. This integrated security model ensures that data access is enforced even if application-level security is compromised, providing defense-in-depth essential for multi-tenant systems.
+
+While traditional SQL databases offer stronger query capabilities and ACID guarantees, these advantages are outweighed by the real-time synchronization, offline tolerance, and operational simplicity required for IoT monitoring systems where data freshness and automatic synchronization are more critical than complex relational queries.
+
+\section{Multi-Tenant Data Architecture} \label{sec:data_architecture}
+
+\subsection{Organization-Scoped Structure}
+
+All data in the system is organized under an organization hierarchy:
+
+\begin{verbatim}
+/organizations/
+  {orgId}/
+    profile/          # Organization metadata
+    members/          # User memberships and roles
+    invites/          # Pending invitations
+    devices/          # Device configurations and live data
+    alerts/           # Alert records
+    timeseries/       # Historical telemetry data
+    analytics/        # Predictive maintenance data
+    logs/             # Activity logs
+    maintenance/      # Maintenance schedules
+    chat/             # Organization chat messages
+    snapshots/        # Device snapshot metadata
+\end{verbatim}
+
+This structure ensures complete data isolation between organizations while maintaining efficient query capabilities.
+
+\subsection{Global Indexes}
+
+For efficient user-organization lookup, global indexes are maintained:
+
+\begin{verbatim}
+/users/
+  {userId}/
+    email, displayName, createdAt, etc.
+
+/userOrgs/
+  {userId}/
+    {orgId}/          # User's role in organization
+      role: "owner" | "admin" | "tech" | "viewer"
+\end{verbatim}
+
+\subsection{Data Isolation Mechanisms}
+
+Data isolation is enforced at multiple levels:
+
+\begin{itemize}
+    \item \textbf{Database Structure}: All data paths include organization ID
+    \item \textbf{Security Rules}: Firebase rules validate organization membership
+    \item \textbf{Application Logic}: All queries filtered by organization ID
+    \item \textbf{User Interface}: Organization context enforced in UI
+\end{itemize}
+
+\subsection{Multi-Organization Production Readiness}
+
+The multi-organization architecture is not limited to single-laboratory deployments. This design enables the system to scale beyond a single laboratory, supporting multiple independent research facilities within the same infrastructure. The organization-scoped data structure, combined with complete tenant isolation, makes the system production-ready for commercial deployment where multiple organizations need to share infrastructure while maintaining strict data privacy and security. This architecture supports future commercialization scenarios where the platform could serve multiple institutions, laboratories, or research groups with complete operational independence.
+
+\section{Security Design} \label{sec:security_design}
+
+\subsection{Authentication Model}
+
+The system implements two distinct authentication models, each tailored to its use case.
+
+\subsubsection{User Authentication}
+
+Users authenticate using Firebase Authentication with email and password:
+
+\begin{itemize}
+    \item Standard Firebase Auth flow with session management
+    \item Automatic token refresh to maintain active sessions
+    \item Password reset capabilities for account recovery
+    \item Account creation with email verification to prevent unauthorized access
+\end{itemize}
+
+\textbf{Design Rationale}: Firebase Authentication was selected over custom authentication implementations because it provides enterprise-grade security, handles token lifecycle management, and eliminates the need for custom password storage and encryption. The email verification requirement ensures that only legitimate users with valid email addresses can access the system.
+
+\subsubsection{Device Authentication}
+
+Devices authenticate using dedicated Firebase Auth accounts with the following characteristics:
+
+\begin{itemize}
+    \item \textbf{Device Email Pattern}: \texttt{deviceId@lab.local} (where \texttt{deviceId} is the device identifier) ensures unique identification
+    \item \textbf{Password Storage}: Hardcoded password in firmware (compiled at device setup time)
+    \item \textbf{Service Accounts}: Background services use Firebase service account credentials with elevated permissions
+    \item \textbf{Token Management}: Devices implement automatic token refresh to maintain persistent connections
+\end{itemize}
+
+\textbf{Design Rationale}: Given the controlled laboratory environment, a pragmatic security model was selected. Device credentials are hardcoded in firmware rather than using certificates or OTP systems because:
+
+\begin{enumerate}
+    \item \textbf{Simplicity}: Hardcoded credentials eliminate the complexity of certificate management and rotation
+    \item \textbf{Controlled Environment}: Laboratory equipment is physically secured, reducing risk of credential theft
+    \item \textbf{Recovery Process}: If credentials are compromised, devices can be reflashed with new credentials, which is acceptable for lab-managed equipment
+    \item \textbf{Cost-Benefit}: The added complexity of certificate management does not provide proportional security benefits in this controlled environment
+\end{enumerate}
+
+\textbf{Credential Management}:
+\begin{itemize}
+    \item \textbf{Creation}: Device credentials are created during initial device setup using the mobile application's device registration wizard
+    \item \textbf{Storage}: Credentials are stored in Firebase Authentication system, not in the Realtime Database
+    \item \textbf{Rotation}: If compromised, credentials must be rotated by reflashing device firmware
+    \item \textbf{Compromise Response}: In case of credential compromise, the device account can be disabled in Firebase Auth, forcing the device to fail authentication until reflashed
+\end{itemize}
+
+\subsection{Authorization and Access Control}
+
+\subsubsection{Role-Based Access Control}
+
+The system implements a four-tier role-based access control (RBAC) system with explicit permissions for each role. This section defines what each role \textit{can see}, \textit{can modify}, and \textit{cannot do}.
+
+\begin{enumerate}
+    \item \textbf{Owner}
+    \begin{itemize}
+        \item \textbf{Can See}: All organization data, all device telemetry, all alerts, all members and their roles, all invitations, analytics and maintenance data, chat messages, account settings
+        \item \textbf{Can Modify}: Organization profile (name, description), organization member roles, send and revoke invitations, device configurations, maintenance schedules, resolve alerts, delete organization, delete devices
+        \item \textbf{Cannot Do}: Cannot be removed from organization (must transfer ownership first), cannot exceed 3 organizations total
+    \end{itemize}
+    
+    \item \textbf{Admin}
+    \begin{itemize}
+        \item \textbf{Can See}: All organization data (same as Owner), device telemetry, alerts, members, invitations, analytics
+        \item \textbf{Can Modify}: Device configurations, maintenance schedules, send invitations (cannot revoke), acknowledge and resolve alerts, modify own profile
+        \item \textbf{Cannot Do}: Cannot modify organization profile, cannot change member roles (except assign Tech/Viewer to new invites), cannot delete organization or devices, cannot remove Owners
+    \end{itemize}
+    
+    \item \textbf{Tech}
+    \begin{itemize}
+        \item \textbf{Can See}: Device telemetry and status, alerts assigned to them, maintenance schedules, basic device information, organization chat
+        \item \textbf{Can Modify}: Acknowledge and resolve alerts, update maintenance task status, modify device configurations within assigned scope
+        \item \textbf{Cannot Do}: Cannot view or modify member list, cannot send invitations, cannot access analytics or predictive maintenance data, cannot modify organization settings
+    \end{itemize}
+    
+    \item \textbf{Viewer}
+    \begin{itemize}
+        \item \textbf{Can See}: Device telemetry and status (read-only), alert history (read-only), basic device information, organization chat
+        \item \textbf{Can Modify}: Only own user profile (display name, preferences)
+        \item \textbf{Cannot Do}: Cannot acknowledge or resolve alerts, cannot modify device configurations, cannot view member list or invitations, cannot access analytics or maintenance data, cannot send messages in organization chat
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Design Rationale}: The RBAC model follows the principle of least privilege, ensuring users have access only to the resources necessary for their role. This design enables:
+
+\begin{itemize}
+    \item \textbf{Organizational Governance}: Clear separation of responsibilities between management (Owner/Admin) and operations (Tech/Viewer)
+    \item \textbf{Security}: Minimizes risk of accidental or malicious data modification
+    \item \textbf{Auditability}: Role-based access enables clear audit trails of who performed which actions
+\end{itemize}
+
+\subsection{Security Rule Architecture}
+
+Firebase Realtime Database security rules enforce access control at the database level, providing defense-in-depth beyond application-level checks. The rules validate:
+
+\begin{itemize}
+    \item \textbf{Organization Membership}: Users can only access organizations they belong to
+    \item \textbf{Role Validation}: Role checks use path \texttt{root.child('organizations').child(orgId).child('members').child(auth.uid).child('role')} (where \texttt{orgId} is the organization identifier)
+    \item \textbf{Data Validation}: Schema validation ensures data integrity (e.g., email format, timestamp ranges)
+    \item \textbf{Service Account Access}: Background services have appropriate permissions for automated operations
+\end{itemize}
+
+\textbf{Design Rationale}: Database-level security rules were implemented rather than relying solely on application-level checks because:
+
+\begin{enumerate}
+    \item \textbf{Defense in Depth}: Rules enforce security even if application logic contains bugs
+    \item \textbf{Direct API Access Protection}: Prevents unauthorized access if database URLs are exposed
+    \item \textbf{Server-Side Validation}: Rules execute on Firebase servers, independent of client code
+\end{enumerate}
+
+\subsubsection{Firebase Security Rules}
+
+Security rules enforce access control at the database level:
+
+\begin{itemize}
+    \item Organization membership validation
+    \item Role-based read/write permissions
+    \item Data validation and schema enforcement
+    \item Service account access for background services
+\end{itemize}
+
+\section{Component Design} \label{sec:component_design}
+
+This section defines the responsibility boundaries for each system component, ensuring clear separation of concerns.
+
+\subsection{Separation of Concerns Architecture}
+
+The system architecture enforces strict separation of concerns across four distinct layers:
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{|l|p{10cm}|}
+\hline
+\textbf{Layer} & \textbf{Responsibility} \\
+\hline
+Device Firmware & Data acquisition only. Reads sensors, formats data, transmits to cloud. No business logic. \\
+\hline
+Cloud Backend & Coordination and persistence. Validates data, enforces business rules, stores data, triggers background services. \\
+\hline
+Background Services & Automated analysis and monitoring. Runs scheduled tasks, generates alerts, calculates analytics. Stateless operations. \\
+\hline
+Application Layer & Visualization and user interaction. Displays data, handles user input, enforces UI-level access control. \\
+\hline
+\end{tabular}
+\caption{Separation of Concerns by Layer}
+\label{tab:separation_concerns}
+\end{table}
+
+\textbf{Design Rationale}: This separation ensures that:
+\begin{itemize}
+    \item Business logic resides in cloud services, not in device firmware
+    \item Device firmware remains simple and maintainable
+    \item Components can be independently developed, tested, and deployed
+    \item System behavior is predictable and debuggable
+\end{itemize}
+
+\subsection{ESP32 Device Firmware}
+
+\textbf{Responsibility}: Data acquisition and transmission only.
+
+The main ESP32 firmware (sensor device) implements:
+
+\begin{itemize}
+    \item Sensor reading and calibration (temperature, humidity, door status, etc.)
+    \item WiFi connectivity with auto-reconnection
+    \item Firebase authentication and token management
+    \item Telemetry data transmission (liveData and timeseries)
+    \item Alert generation for threshold violations (device-local threshold checking)
+\end{itemize}
+
+\textbf{What it does NOT do}:
+\begin{itemize}
+    \item Does not perform predictive maintenance calculations
+    \item Does not decide alert severity or business logic
+    \item Does not coordinate with other devices
+    \item Does not manage user permissions
+\end{itemize}
+
+\textbf{Design Rationale}: The firmware's minimal responsibility reduces complexity and maintenance burden. Business logic (such as predictive maintenance) is handled by cloud services, allowing algorithms to be updated without firmware changes.
+
+\subsection{ESP32 Snapshot Agent}
+
+\textbf{Responsibility}: Visual evidence capture triggered by cloud state changes.
+
+The snapshot agent firmware (ESP32-WROVER-DEV) implements:
+
+\begin{itemize}
+    \item Camera initialization and configuration
+    \item Firebase door status polling (every 2 seconds)
+    \item State transition detection (closed $\rightarrow$ open)
+    \item JPEG image capture
+    \item Cloudinary image upload
+    \item Snapshot metadata storage in Firebase
+\end{itemize}
+
+\textbf{Key Design Decision}: The snapshot agent monitors cloud state rather than local hardware signals.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Decoupling}: No physical connection required between sensor device and snapshot agent
+    \item \textbf{Scalability}: Multiple snapshot agents can monitor the same device
+    \item \textbf{Simplicity}: Polling eliminates need for complex GPIO interrupts and hardware wiring
+    \item \textbf{Flexibility}: Snapshot functionality can be enabled/disabled per device without firmware changes
+    \item \textbf{Separation of Concerns}: Visual monitoring is independent from sensor monitoring
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{Hardware Integration}: Connecting snapshot agent directly to door sensor via GPIO interrupt. \textit{Rejected because} it requires physical wiring and couples hardware components.
+    \item \textbf{MQTT Pub/Sub}: Using MQTT broker for event-driven snapshots. \textit{Rejected because} it adds infrastructure complexity (MQTT broker) and polling with 2-second interval provides acceptable latency.
+\end{itemize}
+
+\subsection{Mobile Application Architecture}
+
+\textbf{Responsibility}: User interface and interaction, data visualization.
+
+The Flutter application follows a provider-based state management pattern:
+
+\begin{itemize}
+    \item \textbf{AuthProvider}: User authentication state and organization context (UI state management only)
+    \item \textbf{DeviceProvider}: Device data and telemetry management (data fetching and caching)
+    \item \textbf{ThemeService}: Application theme management (light/dark mode)
+\end{itemize}
+
+\textbf{What it does NOT do}:
+\begin{itemize}
+    \item Does not enforce business rules (enforced by Firebase security rules)
+    \item Does not perform data analysis (handled by background services)
+    \item Does not store business logic (cloud services handle logic)
+\end{itemize}
+
+Key screens include:
+
+\begin{itemize}
+    \item \textbf{OrganizationsHomepage}: Organization selection and management
+    \item \textbf{EnhancedDashboard}: Real-time device monitoring
+    \item \textbf{DeviceDetailScreen}: Detailed device information and history
+    \item \textbf{OrganizationManagementScreen}: Member and invitation management
+    \item \textbf{SettingsScreen}: Configuration and maintenance scheduling
+\end{itemize}
+
+\textbf{Design Rationale}: The application layer focuses solely on presentation and user interaction. Business logic remains in cloud services, enabling consistent behavior across different client platforms (mobile, web) and ensuring logic updates don't require client app updates.
+
+\subsection{Background Services}
+
+\textbf{Responsibility}: Automated analysis, monitoring, and reporting. Stateless operations.
+
+GitHub Actions provide automated background services:
+
+\begin{itemize}
+    \item \textbf{Logical Alerts Service}: Checks device conditions every 5 minutes, creates alerts based on business rules
+    \item \textbf{Predictive Maintenance}: Weekly analysis of device health, calculates health indexes and RUL
+    \item \textbf{Device Status Check}: Updates online/offline status every 5 minutes
+    \item \textbf{Weekly Reports}: Email reports sent every Monday
+    \item \textbf{Logs Generation}: Activity log creation from telemetry data
+\end{itemize}
+
+\textbf{Design Rationale}: GitHub Actions were selected over dedicated servers because:
+
+\begin{enumerate}
+    \item \textbf{Cost Efficiency}: No server infrastructure costs (free tier sufficient for this use case)
+    \item \textbf{Scalability}: Automatic scaling with usage
+    \item \textbf{Reliability}: GitHub's infrastructure ensures high availability
+    \item \textbf{Version Control}: Services are version-controlled with application code
+    \item \textbf{Simplicity}: No server management or deployment pipelines required
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{Dedicated Server}: Traditional server running cron jobs. \textit{Rejected because} it requires server management, maintenance, and incurs ongoing costs.
+    \item \textbf{Cloud Functions}: Firebase Cloud Functions. \textit{Rejected because} GitHub Actions provides better integration with codebase version control and cost structure.
+    \item \textbf{Device-Side Logic}: Running analysis on ESP32 devices. \textit{Rejected because} devices lack processing power and would drain battery, and business logic updates would require firmware updates.
+\end{itemize}
+
+All services are organization-aware and process data per organization, ensuring complete data isolation.
+
+\section{Data Flow} \label{sec:data_flow}
+
+This section describes the data flow through the system, illustrating how data moves between components and validating the separation of concerns.
+
+\subsection{Architectural Consistency}
+
+Throughout the system, data flows follow consistent patterns:
+\begin{itemize}
+    \item All data paths are organization-scoped: \texttt{/organizations/orgId/...} (where \texttt{orgId} is the organization identifier)
+    \item Device credentials follow consistent pattern: \texttt{deviceId@lab.local} (where \texttt{deviceId} is the device identifier)
+    \item Role names are consistent: \texttt{owner}, \texttt{admin}, \texttt{tech}, \texttt{viewer}
+    \item Device lifecycle is consistent: \texttt{provision} $\rightarrow$ \texttt{operate} $\rightarrow$ \texttt{maintain}
+\end{itemize}
+
+\subsection{Telemetry Data Flow}
+
+\begin{enumerate}
+    \item ESP32 reads sensors at configured intervals (default: 30 seconds)
+    \item Data is formatted and timestamped (milliseconds)
+    \item Live data sent to: \texttt{/orgs/\char`\{orgId\char`\}/devices/\char`\{deviceId\char`\}/liveData}
+    \item Timeseries data sent to: \texttt{/orgs/\char`\{orgId\char`\}/timeseries/\char`\{deviceId\char`\}/\char`\{date\char`\}/\char`\{time\char`\}}
+    \item Firebase Realtime Database triggers listeners in mobile app
+    \item Mobile app updates UI in real-time
+\end{enumerate}
+
+\subsection{Alert Generation Flow}
+
+\begin{enumerate}
+    \item ESP32 detects threshold violation or anomaly
+    \item Alert created in: \texttt{/organizations/\char`\{orgId\char`\}/alerts}
+    \item Background service (GitHub Actions) may also generate alerts
+    \item Mobile app receives alert notification
+    \item User can acknowledge or resolve alert
+\end{enumerate}
+
+\subsection{Snapshot Capture Flow}
+
+\begin{enumerate}
+    \item Snapshot agent polls door status from Firebase
+    \item Detects transition: \texttt{closed} $\rightarrow$ \texttt{open}
+    \item Captures JPEG image from OV2640 camera
+    \item Uploads image to Cloudinary (unsigned preset)
+    \item Receives \texttt{secure\_url} and \texttt{public\_id} from Cloudinary
+    \item Writes metadata to: \texttt{/orgs/\char`\{orgId\char`\}/devices/\char`\{deviceId\char`\}/snapshots/\char`\{timestamp\char`\}}
+    \item Updates \texttt{latestSnapshot} convenience node
+    \item Mobile app displays snapshot in device detail screen
+\end{enumerate}
+
+\section{Predictive Maintenance Design} \label{sec:predictive_design}
+
+\subsection{Health Index Calculation}
+
+Health Index (HI) ranges from 0.0 to 1.0, calculated based on:
+
+\begin{itemize}
+    \item Number of critical alerts (weight: -0.15 per alert, max 5)
+    \item Number of warning alerts (weight: -0.08 per alert, max 10)
+    \item Temperature out-of-range events (weight: -0.05 per event, max 10)
+    \item Door issues (weight: -0.05 per event, max 10)
+    \item Sensor failures (weight: -0.08 per event, max 5)
+    \item Other anomalies (vibration, humidity, CO\textsubscript{2}, voltage)
+\end{itemize}
+
+Formula: \texttt{HI = 1.0 - (sum of all penalties)}, clamped to [0.0, 1.0]
+
+\subsection{Remaining Useful Life (RUL)}
+
+RUL is estimated using:
+
+\begin{itemize}
+    \item Base RUL: \texttt{HI × 180 days}
+    \item Degradation rate: Calculated from health index history using linear regression
+    \item Trend adjustment: If degradation rate $< 0$, calculate time to critical threshold (HI = 0.3)
+    \item Final RUL: Minimum of base RUL and trend-based RUL, clamped to [30, 365] days
+\end{itemize}
+
+\subsection{Abnormal Event Detection}
+
+The system detects various abnormal patterns:
+
+\begin{itemize}
+    \item \textbf{Temperature Anomalies}: Out-of-range, rapid changes, instability
+    \item \textbf{Door Anomalies}: Open too long, excessive events, sensor inconsistencies
+    \item \textbf{Sensor-Specific}: Humidity, CO\textsubscript{2}, vibration, voltage issues
+    \item \textbf{Cross-Feature}: Door-temperature correlation, recovery time analysis
+    \item \textbf{System Anomalies}: Stuck sensors, clock drift, telemetry rate issues
+\end{itemize}
+
+\section{Snapshot System Design} \label{sec:snapshot_design}
+
+\subsection{Architecture Philosophy}
+
+The snapshot subsystem is implemented as a decoupled auxiliary device that reacts to cloud state changes instead of local hardware signals. This architectural decision exemplifies the separation of concerns principle.
+
+\subsection{Design Rationale: Cloud-Driven vs. Hardware-Driven}
+
+\textbf{Selected Approach}: Polling cloud state every 2 seconds, detecting state transitions in firmware, then capturing snapshot.
+
+\textbf{Why This Approach}:
+\begin{enumerate}
+    \item \textbf{Decoupling}: No physical connection between sensor device and snapshot agent
+    \item \textbf{Independence}: Snapshot agent can be deployed, updated, or removed without affecting sensor monitoring
+    \item \textbf{Scalability}: Multiple snapshot agents can monitor the same device (e.g., multiple camera angles)
+    \item \textbf{Simplicity}: Eliminates need for GPIO interrupts, signal routing, and hardware coordination
+    \item \textbf{Flexibility}: Snapshot functionality can be enabled/disabled per device without firmware changes
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{GPIO Interrupt}: Snapshot agent connected directly to door sensor via GPIO interrupt. \textit{Rejected because} requires physical wiring, couples hardware components, and limits deployment flexibility.
+    \item \textbf{MQTT Event-Driven}: Using MQTT broker for pub/sub messaging when door opens. \textit{Rejected because} adds infrastructure complexity (MQTT broker) and polling provides acceptable latency (2 seconds) for this use case.
+    \item \textbf{Webhook from Main Device}: Main ESP32 sends webhook to snapshot agent. \textit{Rejected because} requires snapshot agent to run HTTP server, adds complexity, and creates additional failure points.
+\end{itemize}
+
+This design provides:
+
+\begin{itemize}
+    \item \textbf{Separation of Concerns}: Snapshot capture independent from sensor monitoring
+    \item \textbf{Scalability}: Multiple snapshot agents can monitor the same device
+    \item \textbf{Flexibility}: Snapshot agents can be deployed independently
+    \item \textbf{Simplicity}: No complex hardware wiring or GPIO interrupts
+\end{itemize}
+
+\subsection{Cloudinary Integration}
+
+Images are uploaded to Cloudinary using unsigned upload presets:
+
+\begin{itemize}
+    \item Folder structure: \texttt{device\_snapshots/\{orgId\}/\{deviceId\}/}
+    \item Automatic optimization and format conversion
+    \item CDN delivery for fast image loading
+    \item Support for transformations (blur, resize, crop)
+\end{itemize}
+
+\subsection{Metadata Contract}
+
+Snapshot metadata follows a strict contract:
+
+\begin{itemize}
+    \item \textbf{url}: Cloudinary secure\_url (HTTPS)
+    \item \textbf{publicId}: Cloudinary public\_id (for transformations/deletion)
+    \item \textbf{timestamp}: Device-generated epoch milliseconds
+    \item Additional fields: deviceId, organizationId, trigger, source
+\end{itemize}
+
+This contract enables the Flutter application to display, transform, and manage snapshots without firmware modifications.
+

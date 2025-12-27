@@ -1,0 +1,244 @@
+\chapter{Methodology}\label{chap:methodology}
+
+\section{Research Approach} \label{sec:research_approach}
+
+This research follows a design science methodology, focusing on the development and evaluation of an artifact (the Biotech Lab Digital Twin system) that addresses real-world problems in laboratory equipment management. The methodology encompasses:
+
+\begin{itemize}
+    \item \textbf{Problem Identification}: Analysis of challenges in laboratory equipment monitoring and maintenance
+    \item \textbf{Requirements Analysis}: Definition of functional and non-functional requirements
+    \item \textbf{System Design}: Architectural design and component specification
+    \item \textbf{Implementation}: Development of system components
+    \item \textbf{Evaluation}: Testing and validation of the implemented system
+\end{itemize}
+
+\section{System Requirements} \label{sec:requirements}
+
+\subsection{Functional Requirements}
+
+The system must satisfy the following functional requirements:
+
+\begin{enumerate}
+    \item \textbf{Device Registration and Management}
+    \begin{itemize}
+        \item Support registration of multiple device types (freezers, incubators, centrifuges, microscopes)
+        \item Allow configuration of device-specific parameters (temperature ranges, sensor thresholds)
+        \item Enable device deletion and archival
+    \end{itemize}
+    
+    \item \textbf{Real-Time Monitoring}
+    \begin{itemize}
+        \item Display current device status (online/offline)
+        \item Show real-time telemetry data (temperature, humidity, CO\textsubscript{2}, etc.)
+        \item Update data automatically without user intervention
+        \item Support multiple devices simultaneously
+    \end{itemize}
+    
+    \item \textbf{Alert Management}
+    \begin{itemize}
+        \item Generate alerts automatically based on threshold violations
+        \item Support multiple alert severities (critical, warning)
+        \item Allow alert acknowledgment and resolution
+        \item Provide alert history and filtering
+    \end{itemize}
+    
+    \item \textbf{Predictive Maintenance}
+    \begin{itemize}
+        \item Calculate device health index
+        \item Estimate remaining useful life
+        \item Detect abnormal behavior patterns
+        \item Generate maintenance recommendations
+    \end{itemize}
+    
+    \item \textbf{Multi-Organization Support}
+    \begin{itemize}
+        \item Support multiple organizations with isolated data
+        \item Enable organization creation and management
+        \item Support user membership in multiple organizations
+        \item Provide organization switching capabilities
+    \end{itemize}
+    
+    \item \textbf{User Management}
+    \begin{itemize}
+        \item Support user registration and authentication
+        \item Implement role-based access control
+        \item Enable invitation system for organization membership
+        \item Support user profile management
+    \end{itemize}
+    
+    \item \textbf{Visual Monitoring}
+    \begin{itemize}
+        \item Capture snapshots on state transitions (e.g., door opening)
+        \item Store and display snapshot history
+        \item Support image transformations (blur, resize)
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Non-Functional Requirements}
+
+\begin{enumerate}
+    \item \textbf{Performance}
+    \begin{itemize}
+        \item Real-time data updates within 30 seconds
+        \item Mobile application response time under 2 seconds
+        \item Support for 100+ devices per organization
+    \end{itemize}
+    
+    \item \textbf{Security}
+    \begin{itemize}
+        \item Complete data isolation between organizations
+        \item Secure authentication for users and devices
+        \item Encrypted data transmission
+        \item Role-based access control enforcement
+    \end{itemize}
+    
+    \item \textbf{Scalability}
+    \begin{itemize}
+        \item Support unlimited organizations
+        \item Handle increasing number of devices
+        \item Scale background services automatically
+    \end{itemize}
+    
+    \item \textbf{Reliability}
+    \begin{itemize}
+        \item 99.9\% uptime for critical services
+        \item Automatic reconnection on network failures
+        \item Data persistence and backup capabilities
+    \end{itemize}
+    
+    \item \textbf{Usability}
+    \begin{itemize}
+        \item Intuitive user interface
+        \item Cross-platform consistency
+        \item Responsive design for various screen sizes
+    \end{itemize}
+\end{enumerate}
+
+\section{Design Principles} \label{sec:design_principles}
+
+The system design follows several key principles:
+
+\subsection{Separation of Concerns}
+
+The system is divided into distinct components with clear responsibilities:
+
+\begin{itemize}
+    \item \textbf{ESP32 Firmware}: Sensor reading and data transmission
+    \item \textbf{Mobile Application}: User interface and data presentation
+    \item \textbf{Cloud Services}: Data storage, authentication, and business logic
+    \item \textbf{Background Services}: Automated monitoring and analysis
+\end{itemize}
+
+\subsection{Cloud-First Architecture}
+
+The system prioritizes cloud-based services over local processing:
+
+\begin{itemize}
+    \item All data stored in Firebase Realtime Database
+    \item Real-time synchronization across all clients
+    \item Background services run in cloud (GitHub Actions)
+    \item Minimal local state management
+\end{itemize}
+
+\subsection{Multi-Tenant Isolation}
+
+Complete data isolation is enforced at multiple levels:
+
+\begin{itemize}
+    \item Database structure: All data scoped to organizations
+    \item Security rules: Database-level access control
+    \item Application logic: Organization ID validation
+    \item User interface: Organization context awareness
+\end{itemize}
+
+\subsection{Decoupled Components}
+
+System components are designed for independent operation:
+
+\begin{itemize}
+    \item Snapshot agent monitors cloud state, not local hardware
+    \item Background services operate independently of mobile app
+    \item Device firmware operates autonomously
+    \item Services communicate through well-defined interfaces
+\end{itemize}
+
+\section{Development Methodology} \label{sec:dev_methodology}
+
+The development followed an iterative approach with the following phases:
+
+\subsection{Phase 1: Core Infrastructure}
+
+\begin{itemize}
+    \item Firebase project setup and configuration
+    \item Basic ESP32 firmware for sensor reading
+    \item Simple mobile application for data display
+    \item Initial database structure
+\end{itemize}
+
+\subsection{Phase 2: Multi-Organization Architecture}
+
+\begin{itemize}
+    \item Organization model and membership system
+    \item Database migration to organization-scoped structure
+    \item Security rules implementation
+    \item User interface updates for organization management
+\end{itemize}
+
+\subsection{Phase 3: Advanced Features}
+
+\begin{itemize}
+    \item Predictive maintenance analytics
+    \item Automated background services (GitHub Actions)
+    \item Snapshot capture system
+    \item Role-based access control refinement
+\end{itemize}
+
+\subsection{Phase 4: Integration and Testing}
+
+\begin{itemize}
+    \item End-to-end testing
+    \item Performance optimization
+    \item Security audit
+    \item User acceptance testing
+\end{itemize}
+
+\section{Evaluation Strategy} \label{sec:evaluation}
+
+The system evaluation encompasses multiple aspects:
+
+\subsection{Functional Testing}
+
+\begin{itemize}
+    \item Unit tests for critical components
+    \item Integration tests for component interactions
+    \item End-to-end tests for user workflows
+    \item Edge case and error handling validation
+\end{itemize}
+
+\subsection{Performance Evaluation}
+
+\begin{itemize}
+    \item Data transmission latency measurement
+    \item Mobile application response time analysis
+    \item Background service execution time
+    \item Database query performance
+\end{itemize}
+
+\subsection{Usability Assessment}
+
+\begin{itemize}
+    \item User interface intuitiveness
+    \item Task completion time
+    \item Error rate and recovery
+    \item User satisfaction feedback
+\end{itemize}
+
+\subsection{Security Validation}
+
+\begin{itemize}
+    \item Access control enforcement verification
+    \item Data isolation testing
+    \item Authentication and authorization validation
+    \item Security rule compliance checking
+\end{itemize}
+

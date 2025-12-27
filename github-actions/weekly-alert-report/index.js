@@ -80,52 +80,88 @@ async function sendWeeklyReport() {
     
     console.log(`📅 Fetching alerts from ${oneWeekAgo.toISOString()} to ${now.toISOString()}`);
     
-    // Fetch all alerts
-    const alertsRef = db.ref('alerts');
-    const alertsSnapshot = await alertsRef.once('value');
+    // Get all organizations
+    const orgsRef = db.ref('organizations');
+    const orgsSnapshot = await orgsRef.once('value');
     
-    if (!alertsSnapshot.exists()) {
-      console.log('⚠️ No alerts found in database');
-      await sendEmailReport([], startTimestamp, endTimestamp);
+    if (!orgsSnapshot.exists()) {
+      console.log('⚠️ No organizations found in database');
       process.exit(0);
     }
     
-    const allAlerts = alertsSnapshot.val();
-    const alertIds = Object.keys(allAlerts);
+    const organizations = orgsSnapshot.val();
+    const orgIds = Object.keys(organizations);
+    console.log(`🏢 Found ${orgIds.length} organizations`);
     
-    // Filter alerts from the last week
-    const weeklyAlerts = [];
-    for (const alertId of alertIds) {
-      const alert = allAlerts[alertId];
-      const alertTimestamp = alert.timestamp || 0;
-      
-      // Handle both seconds and milliseconds timestamps
-      const normalizedTimestamp = alertTimestamp < 1000000000000 
-        ? alertTimestamp * 1000 
-        : alertTimestamp;
-      
-      if (normalizedTimestamp >= startTimestamp && normalizedTimestamp <= endTimestamp) {
-        weeklyAlerts.push({
-          id: alertId,
-          ...alert,
-          timestamp: normalizedTimestamp,
-        });
+    // Process each organization
+    for (const orgId of orgIds) {
+      try {
+        // Get organization profile
+        const orgProfileRef = db.ref(`organizations/${orgId}/profile`);
+        const orgProfileSnapshot = await orgProfileRef.once('value');
+        const orgProfile = orgProfileSnapshot.val();
+        const orgName = orgProfile?.name || 'Unknown Organization';
+        
+        console.log(`\n📊 Processing organization: ${orgName} (${orgId})`);
+        
+        // Fetch alerts for this organization
+        const alertsRef = db.ref(`organizations/${orgId}/alerts`);
+        const alertsSnapshot = await alertsRef.once('value');
+        
+        if (!alertsSnapshot.exists()) {
+          console.log(`   ⚠️ No alerts found for ${orgName}`);
+          continue;
+        }
+        
+        const allAlerts = alertsSnapshot.val();
+        const alertIds = Object.keys(allAlerts);
+        
+        // Filter alerts from the last week
+        const weeklyAlerts = [];
+        for (const alertId of alertIds) {
+          const alert = allAlerts[alertId];
+          const alertTimestamp = alert.timestamp || 0;
+          
+          // Handle both seconds and milliseconds timestamps
+          const normalizedTimestamp = alertTimestamp < 1000000000000 
+            ? alertTimestamp * 1000 
+            : alertTimestamp;
+          
+          if (normalizedTimestamp >= startTimestamp && normalizedTimestamp <= endTimestamp) {
+            weeklyAlerts.push({
+              id: alertId,
+              ...alert,
+              timestamp: normalizedTimestamp,
+            });
+          }
+        }
+        
+        // Sort by timestamp (newest first)
+        weeklyAlerts.sort((a, b) => b.timestamp - a.timestamp);
+        
+        console.log(`   📊 Found ${weeklyAlerts.length} alerts in the last week for ${orgName}`);
+        
+        // Get organization members to send report to
+        const membersRef = db.ref(`organizations/${orgId}/members`);
+        const membersSnapshot = await membersRef.once('value');
+        const members = membersSnapshot.val() || {};
+        const memberUserIds = Object.keys(members);
+        
+        // Get user emails for organization members
+        const recipients = await getOrganizationMemberEmails(memberUserIds);
+        console.log(`   📧 Sending report to ${recipients.length} members of ${orgName}`);
+        
+        // Generate and send email report for this organization
+        if (recipients.length > 0) {
+          await sendEmailReport(weeklyAlerts, startTimestamp, endTimestamp, recipients, orgName);
+        }
+      } catch (error) {
+        console.error(`❌ Error processing organization ${orgId}:`, error);
+        // Continue with next organization
       }
     }
     
-    // Sort by timestamp (newest first)
-    weeklyAlerts.sort((a, b) => b.timestamp - a.timestamp);
-    
-    console.log(`📊 Found ${weeklyAlerts.length} alerts in the last week`);
-    
-    // Get all users from Firebase to send report to
-    const recipients = await getAllUserEmails();
-    console.log(`📧 Sending report to ${recipients.length} users`);
-    
-    // Generate and send email report
-    await sendEmailReport(weeklyAlerts, startTimestamp, endTimestamp, recipients);
-    
-    console.log('✅ Weekly alert report sent successfully');
+    console.log('\n✅ Weekly alert report sent successfully for all organizations');
     process.exit(0);
   } catch (error) {
     console.error('❌ Error generating weekly alert report:', error);
@@ -134,53 +170,53 @@ async function sendWeeklyReport() {
 }
 
 /**
- * Get all user emails from Firebase
+ * Get user emails for organization members
  */
-async function getAllUserEmails() {
+async function getOrganizationMemberEmails(memberUserIds) {
   try {
     // If custom recipients are set, use those
     if (USE_CUSTOM_RECIPIENTS) {
       return process.env.REPORT_RECIPIENTS.split(',').map(email => email.trim());
     }
     
-    // Otherwise, fetch all users from Firebase
-    console.log('📋 Fetching all users from Firebase...');
-    const usersRef = db.ref('users');
-    const usersSnapshot = await usersRef.once('value');
-    
-    if (!usersSnapshot.exists()) {
-      console.log('⚠️ No users found in database, using default email');
-      return [GMAIL_USER];
+    if (!memberUserIds || memberUserIds.length === 0) {
+      return [];
     }
     
-    const users = usersSnapshot.val();
+    // Fetch user emails from Firebase
+    const usersRef = db.ref('users');
     const userEmails = [];
     
-    for (const userId in users) {
-      const user = users[userId];
-      const email = user.email;
-      
-      if (email && email.trim() !== '') {
-        userEmails.push(email.trim());
+    for (const userId of memberUserIds) {
+      try {
+        const userSnapshot = await usersRef.child(userId).once('value');
+        if (userSnapshot.exists()) {
+          const user = userSnapshot.val();
+          const email = user.email;
+          
+          if (email && email.trim() !== '') {
+            userEmails.push(email.trim());
+          }
+        }
+      } catch (error) {
+        console.error(`   ⚠️ Error fetching user ${userId}:`, error.message);
       }
     }
     
     // Remove duplicates
     const uniqueEmails = [...new Set(userEmails)];
-    console.log(`📋 Found ${uniqueEmails.length} unique user emails`);
     
-    return uniqueEmails.length > 0 ? uniqueEmails : [GMAIL_USER];
+    return uniqueEmails.length > 0 ? uniqueEmails : [];
   } catch (error) {
-    console.error('❌ Error fetching users:', error);
-    // Fallback to default email
-    return [GMAIL_USER];
+    console.error('❌ Error fetching organization member emails:', error);
+    return [];
   }
 }
 
 /**
  * Send email report with alerts
  */
-async function sendEmailReport(alerts, startTimestamp, endTimestamp, recipients) {
+async function sendEmailReport(alerts, startTimestamp, endTimestamp, recipients, organizationName = 'System') {
   try {
     // Create transporter
     const transporter = nodemailer.createTransport({
@@ -222,6 +258,7 @@ async function sendEmailReport(alerts, startTimestamp, endTimestamp, recipients)
       acknowledgedCount,
       closedCount,
       totalCount: alerts.length,
+      organizationName: organizationName,
     });
     
     // Generate plain text version
@@ -234,6 +271,7 @@ async function sendEmailReport(alerts, startTimestamp, endTimestamp, recipients)
       acknowledgedCount,
       closedCount,
       totalCount: alerts.length,
+      organizationName: organizationName,
     });
     
     // Send email to all recipients
@@ -241,12 +279,12 @@ async function sendEmailReport(alerts, startTimestamp, endTimestamp, recipients)
       await transporter.sendMail({
         from: `"Biotech Lab System" <${GMAIL_USER}>`,
         to: recipient,
-        subject: `📊 Weekly Alert Report - ${alerts.length} Alerts (${startDate} to ${endDate})`,
+        subject: `📊 ${organizationName} - Weekly Alert Report - ${alerts.length} Alerts (${startDate} to ${endDate})`,
         text: textContent,
         html: htmlContent,
       });
       
-      console.log(`✅ Email sent to ${recipient}`);
+      console.log(`   ✅ Email sent to ${recipient}`);
     }
     
     console.log(`✅ Sent ${recipients.length} email(s) successfully`);
@@ -290,8 +328,8 @@ function generateEmailHTML(alerts, stats) {
     <body>
       <div class="container">
         <div class="header">
-          <h1>📊 Weekly Alert Report</h1>
-          <p>${stats.startDate} to ${stats.endDate}</p>
+          <h1>📊 ${stats.organizationName || 'Weekly Alert Report'}</h1>
+          <p>Weekly Alert Report - ${stats.startDate} to ${stats.endDate}</p>
         </div>
         <div class="content">
           <div class="stats">
@@ -377,8 +415,8 @@ function generateEmailHTML(alerts, stats) {
  */
 function generateEmailText(alerts, stats) {
   let text = `
-WEEKLY ALERT REPORT
-===================
+${stats.organizationName || 'WEEKLY ALERT REPORT'}
+${'='.repeat((stats.organizationName || 'WEEKLY ALERT REPORT').length)}
 
 Period: ${stats.startDate} to ${stats.endDate}
 

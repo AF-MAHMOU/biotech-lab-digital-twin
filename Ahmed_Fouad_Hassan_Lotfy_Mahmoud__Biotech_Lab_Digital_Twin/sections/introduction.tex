@@ -1,0 +1,91 @@
+\chapter{Introduction}
+\label{chap:intro}
+
+\section{Motivation and Problem Statement} \label{sec:motivation}
+
+Modern biotechnology laboratories rely heavily on sophisticated equipment such as ultra-low temperature freezers, CO\textsubscript{2} incubators, centrifuges, and microscopes. These devices are critical for maintaining sample integrity, conducting experiments, and ensuring research reproducibility. However, traditional monitoring approaches often rely on manual checks, periodic maintenance schedules, and reactive problem-solving, which can lead to equipment failures, sample loss, and research disruptions.
+
+\subsection{The Problem: Equipment Failure Risk Chain}
+
+The absence of automated monitoring creates a cascade of risks that directly impact research outcomes and laboratory operations. Equipment failures lead to sample loss, which results in significant research cost (both time and materials), and ultimately pose safety risks to laboratory personnel and the research environment.
+
+\textbf{Manual Monitoring Risks:} Traditional manual monitoring requires personnel to physically visit equipment and record readings, which is inherently error-prone. Human operators may forget to check equipment, misread displays, or fail to identify subtle anomalies that indicate impending failures. This manual process cannot provide 24/7 coverage, leaving critical equipment unmonitored during nights, weekends, and holidays.
+
+\textbf{Specific Failure Scenarios:}
+\begin{itemize}
+    \item \textbf{Door Misuse}: Ultra-low temperature freezers are frequently opened, but extended door openings or improper closing can cause rapid temperature fluctuations. Without real-time monitoring, these events go undetected until samples are compromised, resulting in months of research work being lost.
+    \item \textbf{Temperature Drift}: Gradual temperature drift due to aging components or sensor calibration issues may not be immediately noticeable during manual checks but can cause sample degradation over time.
+    \item \textbf{Human Error}: Incorrect operation, failure to reset alarms, or oversight during manual inspections can lead to equipment running outside acceptable parameters for extended periods.
+    \item \textbf{Lack of Historical Traceability}: Manual logbooks provide fragmented, potentially incomplete records that are difficult to analyze for patterns, making it impossible to identify trends or predict failures.
+    \item \textbf{Compliance \& Audit Gaps}: Regulatory requirements and quality assurance standards demand comprehensive audit trails. Manual record-keeping creates gaps in documentation, making compliance verification difficult and potentially exposing institutions to regulatory risks.
+\end{itemize}
+
+The increasing complexity of laboratory operations, combined with the need for 24/7 monitoring and the growing adoption of remote work practices, has created a demand for intelligent, automated monitoring systems. Laboratory managers face challenges in:
+
+\begin{itemize}
+    \item Ensuring continuous monitoring of critical equipment parameters (temperature, humidity, CO\textsubscript{2} levels) without requiring constant human presence
+    \item Detecting anomalies and potential failures before they cause equipment downtime or sample loss
+    \item Maintaining comprehensive audit trails for compliance and quality assurance with complete historical traceability
+    \item Managing multiple facilities or organizations with isolated data requirements while enabling centralized oversight
+    \item Providing real-time access to equipment status for distributed teams regardless of location
+\end{itemize}
+
+This thesis addresses these challenges by designing and implementing a comprehensive Digital Twin platform that provides real-time monitoring, predictive maintenance, and automated alerting for laboratory equipment. The system demonstrates how modern IoT technologies, cloud services, and mobile applications can be integrated to create scalable laboratory equipment monitoring solutions.
+
+\section{Research Objectives} \label{sec:objectives}
+
+The primary objective of this research is to design and implement a multi-tenant IoT platform for real-time laboratory equipment monitoring with the following specific goals:
+
+\begin{enumerate}
+    \item \textbf{Real-Time Monitoring}: Develop a system capable of continuously monitoring critical equipment parameters and providing real-time updates to users through mobile and web interfaces.
+    
+    \item \textbf{Predictive Maintenance}: Implement analytics algorithms that analyze historical telemetry data to predict equipment health, estimate remaining useful life, and recommend maintenance actions.
+    
+    \item \textbf{Multi-Tenant Architecture}: Design a secure, scalable architecture that supports multiple organizations with complete data isolation while enabling efficient resource sharing.
+    
+    \item \textbf{Automated Alerting}: Create an intelligent alerting system that automatically detects anomalies, threshold violations, and potential failures, notifying relevant personnel in real-time.
+    
+    \item \textbf{Visual Evidence Capture}: Implement a cloud-driven snapshot subsystem that captures visual evidence of equipment state changes without requiring local hardware integration.
+    
+    \item \textbf{Role-Based Access Control}: Establish a comprehensive permission system that enables different user roles (Owner, Admin, Tech, Viewer) with appropriate access levels.
+\end{enumerate}
+
+\section{Thesis Contributions} \label{sec:contributions}
+
+This thesis makes several key contributions to the field of IoT-based laboratory equipment management:
+
+\begin{itemize}
+    \item \textbf{Multi-Tenant IoT Architecture}: A novel organization-scoped data architecture that ensures complete tenant isolation while maintaining scalability and performance.
+    
+    \item \textbf{Cloud-Driven Snapshot System}: An innovative approach to visual monitoring where snapshot devices react to cloud state changes rather than local hardware signals, enabling decoupled deployment and independent scaling.
+    
+    \item \textbf{Automated Background Services}: Integration of GitHub Actions for continuous monitoring, predictive analysis, and automated reporting, eliminating the need for dedicated server infrastructure.
+    
+    \item \textbf{Predictive Maintenance Framework}: A comprehensive analytics system that combines health index calculations, remaining useful life estimation, and abnormal event detection to provide actionable maintenance insights.
+    
+    \item \textbf{Cross-Platform Mobile Application}: A Flutter-based application that provides consistent user experience across iOS, Android, and Web platforms with real-time data synchronization.
+\end{itemize}
+
+\section{Thesis Structure} \label{sec:structure}
+
+This thesis is organized as follows:
+
+\begin{itemize}
+    \item \textbf{Chapter \ref{chap:background}} presents the background and related work in IoT monitoring systems, digital twin technologies, and laboratory equipment management.
+    
+    \item \textbf{Chapter \ref{chap:methodology}} describes the research methodology, system requirements, and design principles adopted in this work.
+    
+    \item \textbf{Chapter \ref{chap:system_design}} details the system architecture, including multi-tenant data model, security design, and component interactions.
+    
+    \item \textbf{Chapter \ref{chap:design_rationale}} explicitly justifies major architectural and technology decisions, addressing the rationale behind each choice.
+    
+    \item \textbf{Chapter \ref{chap:implementation}} presents the implementation details of key system components, including ESP32 firmware, mobile application, and cloud services.
+    
+    \item \textbf{Chapter \ref{chap:results}} evaluates the system performance, presents use cases, and discusses validation results.
+    
+    \item \textbf{Chapter \ref{chap:discussion}} discusses the system's strengths, limitations, and potential future enhancements.
+    
+    \item \textbf{Chapter \ref{chap:traceability}} provides requirement traceability, mapping all requirements to their implementation locations.
+    
+    \item \textbf{Chapter \ref{chap:concl}} summarizes the contributions and provides concluding remarks.
+\end{itemize}

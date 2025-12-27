@@ -73,25 +73,51 @@ async function checkDeviceOnlineStatus() {
   console.log('🔄 Starting device online status check...');
   
   try {
-    // Get all devices
-    const devicesSnapshot = await db.ref('devices').once('value');
+    // Get all organizations
+    const orgsRef = db.ref('organizations');
+    const orgsSnapshot = await orgsRef.once('value');
     
-    if (!devicesSnapshot.exists()) {
-      console.log('⚠️ No devices found in database');
+    if (!orgsSnapshot.exists()) {
+      console.log('⚠️ No organizations found in database');
       return;
     }
     
-    const devices = devicesSnapshot.val();
-    const deviceIds = Object.keys(devices);
-    console.log(`📊 Found ${deviceIds.length} devices to check`);
+    const organizations = orgsSnapshot.val();
+    const orgIds = Object.keys(organizations);
+    console.log(`🏢 Found ${orgIds.length} organizations`);
     
-    const now = Date.now();
-    let offlineCount = 0;
-    let onlineCount = 0;
-    const updates = {};
+    let totalOfflineCount = 0;
+    let totalOnlineCount = 0;
     
-    // Check each device
-    for (const deviceId of deviceIds) {
+    // Process each organization
+    for (const orgId of orgIds) {
+      try {
+        const orgProfileRef = db.ref(`organizations/${orgId}/profile`);
+        const orgProfileSnapshot = await orgProfileRef.once('value');
+        const orgProfile = orgProfileSnapshot.val();
+        const orgName = orgProfile?.name || 'Unknown Organization';
+        
+        console.log(`\n📊 Processing organization: ${orgName} (${orgId})`);
+        
+        // Get devices for this organization
+        const devicesSnapshot = await db.ref(`organizations/${orgId}/devices`).once('value');
+        
+        if (!devicesSnapshot.exists()) {
+          console.log(`   ⚠️ No devices found for ${orgName}`);
+          continue;
+        }
+        
+        const devices = devicesSnapshot.val();
+        const deviceIds = Object.keys(devices);
+        console.log(`   📊 Found ${deviceIds.length} devices to check`);
+        
+        const now = Date.now();
+        let offlineCount = 0;
+        let onlineCount = 0;
+        const updates = {};
+        
+        // Check each device
+        for (const deviceId of deviceIds) {
       try {
         const device = devices[deviceId];
         const profile = device.profile || {};
@@ -111,7 +137,7 @@ async function checkDeviceOnlineStatus() {
         const timeSinceLiveData = now - liveDataTimestamp;
         
         // Check timeseries for recent data (last hour)
-        const timeseriesTimestamp = await getLatestTimeseriesTimestamp(deviceId);
+        const timeseriesTimestamp = await getLatestTimeseriesTimestamp(deviceId, orgId);
         const timeSinceTimeseries = timeseriesTimestamp ? now - timeseriesTimestamp : Infinity;
         
         // Use the most recent timestamp (either liveData or timeseries)
@@ -128,25 +154,25 @@ async function checkDeviceOnlineStatus() {
           // Device was online but hasn't sent data - mark as offline
           console.log(`⚠️ Device ${deviceId} (${profile.name || 'Unknown'}) marked OFFLINE - No data for ${Math.round(timeSinceLastData / 1000)}s (threshold: ${Math.round(thresholdMs / 1000)}s)`);
           
-          // Update liveData status to offline
-          updates[`devices/${deviceId}/liveData/status`] = 'offline';
-          updates[`devices/${deviceId}/liveData/timestamp`] = now;
+          // Update liveData status to offline (organization-scoped)
+          updates[`organizations/${orgId}/devices/${deviceId}/liveData/status`] = 'offline';
+          updates[`organizations/${orgId}/devices/${deviceId}/liveData/timestamp`] = now;
           
           // Update profile isOnline flag
-          updates[`devices/${deviceId}/profile/isOnline`] = false;
+          updates[`organizations/${orgId}/devices/${deviceId}/profile/isOnline`] = false;
           
           offlineCount++;
         } else if (!shouldBeOffline && !isCurrentlyOnline && mostRecentTimestamp > 0) {
           // Device was offline but is now sending data - mark as online
           console.log(`✅ Device ${deviceId} (${profile.name || 'Unknown'}) marked ONLINE - Data received ${Math.round(timeSinceLastData / 1000)}s ago`);
           
-          // Update liveData status to online (if liveData exists)
+          // Update liveData status to online (if liveData exists) (organization-scoped)
           if (liveDataTimestamp > 0) {
-            updates[`devices/${deviceId}/liveData/status`] = 'online';
+            updates[`organizations/${orgId}/devices/${deviceId}/liveData/status`] = 'online';
           }
           
           // Update profile isOnline flag
-          updates[`devices/${deviceId}/profile/isOnline`] = true;
+          updates[`organizations/${orgId}/devices/${deviceId}/profile/isOnline`] = true;
           
           onlineCount++;
         } else {
@@ -162,15 +188,23 @@ async function checkDeviceOnlineStatus() {
       }
     }
     
-    // Apply all updates at once
-    if (Object.keys(updates).length > 0) {
-      console.log(`📝 Updating ${Object.keys(updates).length} device status changes...`);
-      await db.ref().update(updates);
-      console.log(`✅ Updated device statuses: ${onlineCount} online, ${offlineCount} offline`);
-    } else {
-      console.log(`✅ No status changes needed: ${onlineCount} online, ${offlineCount} offline`);
+        // Apply all updates for this organization
+        if (Object.keys(updates).length > 0) {
+          console.log(`   📝 Updating ${Object.keys(updates).length} device status changes for ${orgName}...`);
+          await db.ref().update(updates);
+          console.log(`   ✅ Updated device statuses for ${orgName}: ${onlineCount} online, ${offlineCount} offline`);
+        } else {
+          console.log(`   ✅ No status changes needed for ${orgName}: ${onlineCount} online, ${offlineCount} offline`);
+        }
+        
+        totalOnlineCount += onlineCount;
+        totalOfflineCount += offlineCount;
+      } catch (error) {
+        console.error(`❌ Error processing organization ${orgId}:`, error);
+      }
     }
     
+    console.log(`\n✅ Device status check complete! Total: ${totalOnlineCount} online, ${totalOfflineCount} offline`);
     process.exit(0);
   } catch (error) {
     console.error('❌ Error in checkDeviceOnlineStatus:', error);
@@ -182,10 +216,10 @@ async function checkDeviceOnlineStatus() {
  * Get the most recent timeseries timestamp for a device
  * Checks the last hour of timeseries data
  */
-async function getLatestTimeseriesTimestamp(deviceId) {
+async function getLatestTimeseriesTimestamp(deviceId, organizationId) {
   try {
     const now = new Date();
-    const timeseriesRef = db.ref(`timeseries/${deviceId}`);
+    const timeseriesRef = db.ref(`organizations/${organizationId}/timeseries/${deviceId}`);
     
     // Check today's date
     const today = now.toISOString().slice(0, 10).replace(/-/g, '');

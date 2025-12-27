@@ -54,20 +54,40 @@ class DeviceProvider with ChangeNotifier {
   void _init() {
     // Check if user is authenticated before starting services
     final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      DebugLogger.log('✅ DeviceProvider: User authenticated (${user.email}) - starting services');
-      _listenToDevices();
-      _listenToAlerts();
-      _listenToSetupRequests();
-      _startNotificationTimer();
-    } else {
-      DebugLogger.warning('DeviceProvider: No authenticated user - skipping initialization');
+    if (user == null) {
+      DebugLogger.warning('⚠️ DeviceProvider: No authenticated user - skipping initialization');
+      return;
     }
+    
+    // Check if organizationId is set
+    if (_organizationId == null || _organizationId!.isEmpty) {
+      DebugLogger.warning('⚠️ DeviceProvider: No organizationId set - skipping initialization');
+      return;
+    }
+    
+    DebugLogger.log('✅ DeviceProvider: User authenticated (${user.email}) with org: $_organizationId - starting services');
+    _listenToDevices();
+    _listenToAlerts();
+    _listenToSetupRequests();
+    _startNotificationTimer();
   }
 
   /// Restart services when user logs in
   void restartServices() {
-    DebugLogger.log('🔄 DeviceProvider: Restarting services for authenticated user');
+    // Check if user is authenticated
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      DebugLogger.warning('⚠️ DeviceProvider: Cannot restart services - user not authenticated');
+      return;
+    }
+    
+    // Check if organizationId is set
+    if (_organizationId == null || _organizationId!.isEmpty) {
+      DebugLogger.warning('⚠️ DeviceProvider: Cannot restart services - no organizationId set');
+      return;
+    }
+    
+    DebugLogger.log('🔄 DeviceProvider: Restarting services for authenticated user with org: $_organizationId');
     _listenToDevices();
     _listenToAlerts();
     _listenToSetupRequests();
@@ -89,6 +109,18 @@ class DeviceProvider with ChangeNotifier {
   }
 
   void _startNotificationTimer() async {
+    // Check if user is authenticated and organizationId is set
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      DebugLogger.warning('⚠️ DeviceProvider: Cannot start notification timer - user not authenticated');
+      return;
+    }
+    
+    if (_organizationId == null || _organizationId!.isEmpty) {
+      DebugLogger.warning('⚠️ DeviceProvider: Cannot start notification timer - no organizationId set');
+      return;
+    }
+    
     // Use global interval service (device config overrides personal settings)
     final alertThresholdSeconds = await _globalIntervalService.getEffectiveAlertThreshold();
     _notificationTimer = Timer.periodic(Duration(seconds: alertThresholdSeconds), (timer) {
@@ -155,6 +187,18 @@ class DeviceProvider with ChangeNotifier {
   }
 
   void _listenToDevices() {
+    // Check if user is authenticated and organizationId is set
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      DebugLogger.warning('⚠️ DeviceProvider: Cannot listen to devices - user not authenticated');
+      return;
+    }
+    
+    if (_organizationId == null || _organizationId!.isEmpty) {
+      DebugLogger.warning('⚠️ DeviceProvider: Cannot listen to devices - no organizationId set');
+      return;
+    }
+    
     _rtdbSource.getDevicesStream().listen((devices) {
       DebugLogger.log('DeviceProvider: Received ${devices.length} devices');
       DebugLogger.log('DeviceProvider: Device IDs: ${devices.map((d) => d.id).toList()}');
@@ -298,6 +342,18 @@ class DeviceProvider with ChangeNotifier {
   }
 
   void _listenToSetupRequests() {
+    // Check if user is authenticated and organizationId is set
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      DebugLogger.warning('⚠️ DeviceProvider: Cannot listen to setup requests - user not authenticated');
+      return;
+    }
+    
+    if (_organizationId == null || _organizationId!.isEmpty) {
+      DebugLogger.warning('⚠️ DeviceProvider: Cannot listen to setup requests - no organizationId set');
+      return;
+    }
+    
     DebugLogger.log('🔗 DeviceProvider: Starting setup requests listener...');
     _rtdbSource.getDeviceSetupRequestsStream().listen((requests) {
       DebugLogger.log('📡 DeviceProvider: Received ${requests.length} setup requests from Firebase');
@@ -339,6 +395,18 @@ class DeviceProvider with ChangeNotifier {
   }
 
   void _listenToAlerts() {
+    // Check if user is authenticated and organizationId is set
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      DebugLogger.warning('⚠️ DeviceProvider: Cannot listen to alerts - user not authenticated');
+      return;
+    }
+    
+    if (_organizationId == null || _organizationId!.isEmpty) {
+      DebugLogger.warning('⚠️ DeviceProvider: Cannot listen to alerts - no organizationId set');
+      return;
+    }
+    
     DebugLogger.log('🔗 DeviceProvider: Starting alerts listener...');
     _rtdbSource.getAlertsStream().listen((alerts) async {
       DebugLogger.log('📡 DeviceProvider: Received ${alerts.length} alerts from Firebase');

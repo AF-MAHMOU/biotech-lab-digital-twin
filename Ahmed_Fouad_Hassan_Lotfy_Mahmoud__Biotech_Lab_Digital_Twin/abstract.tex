@@ -1,0 +1,13 @@
+\chapter*{Abstract}
+% \addcontentsline{toc}{chapter}{Abstract}
+\label{chap:abstract}
+
+This thesis presents the design and implementation of a comprehensive multi-tenant Internet of Things (IoT) platform for real-time monitoring and predictive maintenance of laboratory equipment in biotech facilities. The Biotech Lab Digital Twin system addresses critical challenges in laboratory equipment management, including real-time telemetry monitoring, automated alert generation, predictive maintenance analytics, and visual evidence capture.
+
+The system implements a multi-organization architecture that enables secure data isolation while supporting collaborative workflows. Built on Flutter for cross-platform mobile and web access, with Firebase Realtime Database for real-time data synchronization, the platform provides intelligent monitoring, predictive analytics, and automated alerting for critical laboratory equipment including freezers, incubators, centrifuges, and microscopes.
+
+Key contributions include: (1) a cloud-driven snapshot subsystem using ESP32-WROVER-DEV with OV2640 camera that reacts to cloud state changes rather than local hardware signals, (2) automated background monitoring services via GitHub Actions for logical alerts, predictive maintenance analysis, and weekly reporting, (3) role-based access control with four-tier permission system (Owner, Admin, Tech, Viewer), and (4) organization-scoped data architecture ensuring complete tenant isolation.
+
+The implementation demonstrates successful integration of IoT sensors, cloud services, and mobile applications, providing a scalable solution for laboratory equipment management. Evaluation results show real-time data synchronization, accurate predictive maintenance predictions, and reliable automated alert generation across multiple organizations.
+
+\textbf{Keywords:} Internet of Things, Digital Twin, Laboratory Equipment Monitoring, Predictive Maintenance, Multi-Tenant Architecture, Cloud Computing, Real-Time Systems

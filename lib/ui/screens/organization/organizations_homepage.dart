@@ -438,6 +438,14 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
                   child: _buildWelcomeSection(user, userOrgs.length),
                 ),
 
+                // Create Organization Card (moved to top)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                    child: _buildCreateOrganizationCard(),
+                  ),
+                ),
+
                 // Pending Invites Section
                 SliverToBoxAdapter(
                   child: Padding(
@@ -457,14 +465,6 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     sliver: _buildInvitesList(),
                   ),
-
-                // Create Organization Card
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                    child: _buildCreateOrganizationCard(),
-                  ),
-                ),
 
                 // Your Organizations Section
                 SliverToBoxAdapter(
@@ -917,9 +917,10 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
           margin: const EdgeInsets.only(bottom: 12),
           child: Card(
             elevation: 0,
+            color: context.themeCardBackground,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: Colors.grey.shade200),
+              side: BorderSide(color: context.themeBorder),
             ),
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -1056,6 +1057,7 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
           margin: const EdgeInsets.only(bottom: 12),
           child: Card(
             elevation: 0,
+            color: Colors.transparent,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
@@ -1068,8 +1070,8 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      context.themeSurface,
-                      context.themeBackground,
+                      context.themeCardBackground,
+                      context.themeCardBackground.withOpacity(0.8),
                     ],
                   ),
                   borderRadius: BorderRadius.circular(12),
@@ -1200,7 +1202,7 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
                                 if (orgProfile.slug.isNotEmpty)
                                   Row(
                                     children: [
-                                      Icon(FeatherIcons.hash, size: 12, color: AppColors.textSecondary),
+                                      Icon(FeatherIcons.hash, size: 12, color: context.themeTextSecondary),
                                       const SizedBox(width: 4),
                                       Text(
                                         orgProfile.slug,

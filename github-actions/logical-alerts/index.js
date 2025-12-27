@@ -84,24 +84,22 @@ async function main() {
   console.log('🔍 Logical alerts cron started');
   
   try {
-    const devicesRef = db.ref('devices');
-    const devicesSnapshot = await devicesRef.once('value');
-    const devices = devicesSnapshot.val();
+    // Get all organizations
+    const orgsRef = db.ref('organizations');
+    const orgsSnapshot = await orgsRef.once('value');
     
-    if (!devices) {
-      console.log('ℹ️ No devices found - this is normal if no devices are registered yet');
+    if (!orgsSnapshot.exists()) {
+      console.log('ℹ️ No organizations found - this is normal if no organizations are registered yet');
       return;
     }
     
-    const deviceIds = Object.keys(devices);
-    console.log(`📊 Found ${deviceIds.length} devices`);
+    const organizations = orgsSnapshot.val();
+    const orgIds = Object.keys(organizations);
+    console.log(`🏢 Found ${orgIds.length} organizations`);
     
-    // Check each device
-    const checkPromises = deviceIds.map((deviceId) =>
-      checkDeviceConditions(db, deviceId, devices[deviceId])
-    );
-    
-    await Promise.all(checkPromises);
+    // Process each organization
+    const orgPromises = orgIds.map((orgId) => processOrganization(orgId));
+    await Promise.all(orgPromises);
     
     console.log('✅ Logical alerts cron finished');
   } catch (error) {
@@ -111,9 +109,47 @@ async function main() {
 }
 
 /**
+ * Process all devices in an organization
+ */
+async function processOrganization(orgId) {
+  try {
+    // Get organization profile for logging
+    const orgProfileRef = db.ref(`organizations/${orgId}/profile`);
+    const orgProfileSnapshot = await orgProfileRef.once('value');
+    const orgProfile = orgProfileSnapshot.val();
+    const orgName = orgProfile?.name || 'Unknown Organization';
+    
+    console.log(`\n📊 Processing organization: ${orgName} (${orgId})`);
+    
+    // Get devices for this organization
+    const devicesRef = db.ref(`organizations/${orgId}/devices`);
+    const devicesSnapshot = await devicesRef.once('value');
+    const devices = devicesSnapshot.val();
+    
+    if (!devices) {
+      console.log(`   ℹ️ No devices found for ${orgName}`);
+      return;
+    }
+    
+    const deviceIds = Object.keys(devices);
+    console.log(`   📊 Found ${deviceIds.length} devices in ${orgName}`);
+    
+    // Check each device (pass orgId for alert creation)
+    const checkPromises = deviceIds.map((deviceId) =>
+      checkDeviceConditions(db, deviceId, devices[deviceId], orgId)
+    );
+    
+    await Promise.all(checkPromises);
+    console.log(`   ✅ Finished processing ${orgName}`);
+  } catch (error) {
+    console.error(`❌ Error processing organization ${orgId}:`, error);
+  }
+}
+
+/**
  * Check all logical conditions for a specific device
  */
-async function checkDeviceConditions(db, deviceId, deviceData) {
+async function checkDeviceConditions(db, deviceId, deviceData, organizationId) {
   try {
     const liveData = deviceData?.liveData;
     if (!liveData) {
@@ -121,34 +157,34 @@ async function checkDeviceConditions(db, deviceId, deviceData) {
     }
     
     // 1. Check door conditions
-    await checkDoorConditions(db, deviceId, deviceData, liveData);
+    await checkDoorConditions(db, deviceId, deviceData, liveData, organizationId);
     
     // 2. Check temperature conditions
-    await checkTemperatureConditions(db, deviceId, deviceData, liveData);
+    await checkTemperatureConditions(db, deviceId, deviceData, liveData, organizationId);
     
     // 3. Check for missing data
-    await checkMissingData(db, deviceId, deviceData, liveData);
+    await checkMissingData(db, deviceId, deviceData, liveData, organizationId);
     
     // 4. Check device type specific conditions
-    await checkDeviceTypeSpecificConditions(db, deviceId, deviceData, liveData);
+    await checkDeviceTypeSpecificConditions(db, deviceId, deviceData, liveData, organizationId);
     
     // 5. Check if device has never sent telemetry
-    await checkNeverSeenDevices(db, deviceId, deviceData);
+    await checkNeverSeenDevices(db, deviceId, deviceData, organizationId);
     
     // 6. Check clock drift
-    await checkClockDrift(db, deviceId, deviceData, liveData);
+    await checkClockDrift(db, deviceId, deviceData, liveData, organizationId);
     
     // 7. Check for stuck sensors
-    await checkSensorStuck(db, deviceId, deviceData);
+    await checkSensorStuck(db, deviceId, deviceData, organizationId);
     
     // 8. Check door sensor consistency
-    await checkDoorSensorConsistency(db, deviceId, deviceData);
+    await checkDoorSensorConsistency(db, deviceId, deviceData, organizationId);
     
     // 9. Check telemetry rate anomalies
-    await checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData);
+    await checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData, organizationId);
     
     // 10. Check if liveData exists but no timeseries (pipeline bug)
-    await checkLiveDataWithoutTimeseries(db, deviceId, deviceData, liveData);
+    await checkLiveDataWithoutTimeseries(db, deviceId, deviceData, liveData, organizationId);
     
   } catch (error) {
     console.error(`❌ Error checking device ${deviceId}:`, error);
@@ -158,7 +194,7 @@ async function checkDeviceConditions(db, deviceId, deviceData) {
 /**
  * Check door-related conditions
  */
-async function checkDoorConditions(db, deviceId, deviceData, liveData) {
+async function checkDoorConditions(db, deviceId, deviceData, liveData, organizationId) {
   const doorStatus = liveData.doorStatus;
   const timestamp = liveData.timestamp;
   
@@ -179,7 +215,7 @@ async function checkDoorConditions(db, deviceId, deviceData, liveData) {
       type: 'door_open_too_long',
       severity: 'warning',
       message: `Door has been open for ${minutes} minutes. This may affect device performance.`,
-    });
+    }, organizationId);
   }
   
   // Check if door closed too long
@@ -189,14 +225,14 @@ async function checkDoorConditions(db, deviceId, deviceData, liveData) {
       type: 'door_closed_too_long',
       severity: 'warning',
       message: `Door has been closed for ${days} days. Device may not be in use or sensor may be faulty.`,
-    });
+    }, organizationId);
   }
 }
 
 /**
  * Check temperature conditions
  */
-async function checkTemperatureConditions(db, deviceId, deviceData, liveData) {
+async function checkTemperatureConditions(db, deviceId, deviceData, liveData, organizationId) {
   const temperature = liveData.temperatureC;
   if (temperature === undefined || temperature === null) return;
   
@@ -241,7 +277,7 @@ async function checkTemperatureConditions(db, deviceId, deviceData, liveData) {
       type: 'temperature_out_of_range',
       severity: 'critical',
       message: `Temperature (${temperature.toFixed(1)}°C) is outside range (${minTemp}°C - ${maxTemp}°C).`,
-    });
+    }, organizationId);
   }
   
   // Freezer-specific: Check if temperature too high
@@ -250,21 +286,21 @@ async function checkTemperatureConditions(db, deviceId, deviceData, liveData) {
       type: 'freezer_temperature_high',
       severity: 'critical',
       message: `Freezer temperature (${temperature.toFixed(1)}°C) is critically high. Contents may be compromised.`,
-    });
+    }, organizationId);
   }
 }
 
 /**
  * Check for missing data
  */
-async function checkMissingData(db, deviceId, deviceData, liveData) {
+async function checkMissingData(db, deviceId, deviceData, liveData, organizationId) {
   const timestamp = liveData.timestamp;
   if (!timestamp) {
     await createAlert(db, deviceId, deviceData, {
       type: 'no_data',
       severity: 'critical',
       message: 'No telemetry data received from device. Device may be offline or malfunctioning.',
-    });
+    }, organizationId);
     return;
   }
   
@@ -282,22 +318,22 @@ async function checkMissingData(db, deviceId, deviceData, liveData) {
       type: 'data_missing',
       severity: 'warning',
       message: `No telemetry data received for ${hours} hours. Expected interval: ${expectedInterval}s.`,
-    });
+    }, organizationId);
   }
 }
 
 /**
  * Check device type specific conditions
  */
-async function checkDeviceTypeSpecificConditions(db, deviceId, deviceData, liveData) {
+async function checkDeviceTypeSpecificConditions(db, deviceId, deviceData, liveData, organizationId) {
   const deviceType = deviceData?.profile?.type?.toLowerCase() || deviceData?.type?.toLowerCase();
   
   switch (deviceType) {
     case 'incubator':
-      await checkIncubatorConditions(db, deviceId, deviceData, liveData);
+      await checkIncubatorConditions(db, deviceId, deviceData, liveData, organizationId);
       break;
     case 'centrifuge':
-      await checkCentrifugeConditions(db, deviceId, deviceData, liveData);
+      await checkCentrifugeConditions(db, deviceId, deviceData, liveData, organizationId);
       break;
     // Add more device types as needed
   }
@@ -306,7 +342,7 @@ async function checkDeviceTypeSpecificConditions(db, deviceId, deviceData, liveD
 /**
  * Check incubator-specific conditions
  */
-async function checkIncubatorConditions(db, deviceId, deviceData, liveData) {
+async function checkIncubatorConditions(db, deviceId, deviceData, liveData, organizationId) {
   // Check CO2 levels
   if (liveData.co2Percent !== undefined && liveData.co2Percent !== null) {
     const co2 = liveData.co2Percent;
@@ -315,7 +351,7 @@ async function checkIncubatorConditions(db, deviceId, deviceData, liveData) {
         type: 'incubator_co2_out_of_range',
         severity: 'warning',
         message: `CO₂ level (${co2.toFixed(1)}%) is outside optimal range (3-7%). Cell culture may be affected.`,
-      });
+      }, organizationId);
     }
   }
   
@@ -327,7 +363,7 @@ async function checkIncubatorConditions(db, deviceId, deviceData, liveData) {
         type: 'incubator_humidity_out_of_range',
         severity: 'warning',
         message: `Humidity (${humidity.toFixed(1)}%) is outside optimal range (80-95%).`,
-      });
+      }, organizationId);
     }
   }
 }
@@ -335,7 +371,7 @@ async function checkIncubatorConditions(db, deviceId, deviceData, liveData) {
 /**
  * Check centrifuge-specific conditions
  */
-async function checkCentrifugeConditions(db, deviceId, deviceData, liveData) {
+async function checkCentrifugeConditions(db, deviceId, deviceData, liveData, organizationId) {
   // Check vibration
   if (liveData.vibRms !== undefined && liveData.vibRms !== null) {
     const vibration = liveData.vibRms;
@@ -344,7 +380,7 @@ async function checkCentrifugeConditions(db, deviceId, deviceData, liveData) {
         type: 'centrifuge_high_vibration',
         severity: 'warning',
         message: `Centrifuge vibration (${vibration.toFixed(1)}) is unusually high. Device may need maintenance.`,
-      });
+      }, organizationId);
     }
   }
 }
@@ -352,10 +388,10 @@ async function checkCentrifugeConditions(db, deviceId, deviceData, liveData) {
 /**
  * Create an alert if it doesn't already exist
  */
-async function createAlert(db, deviceId, deviceData, alertData) {
+async function createAlert(db, deviceId, deviceData, alertData, organizationId) {
   try {
-    // Check if alert already exists
-    const alertsRef = db.ref('alerts');
+    // Check if alert already exists (organization-scoped)
+    const alertsRef = db.ref(`organizations/${organizationId}/alerts`);
     const existingAlertsSnapshot = await alertsRef
       .orderByChild('deviceId')
       .equalTo(deviceId)
@@ -397,9 +433,9 @@ async function createAlert(db, deviceId, deviceData, alertData) {
 /**
  * Check if device has never sent any telemetry
  */
-async function checkNeverSeenDevices(db, deviceId, deviceData) {
+async function checkNeverSeenDevices(db, deviceId, deviceData, organizationId) {
   try {
-    const tsRef = db.ref(`timeseries/${deviceId}`).limitToFirst(1);
+    const tsRef = db.ref(`organizations/${organizationId}/timeseries/${deviceId}`).limitToFirst(1);
     const snap = await tsRef.once('value');
     
     if (!snap.exists()) {
@@ -407,7 +443,7 @@ async function checkNeverSeenDevices(db, deviceId, deviceData) {
         type: 'device_never_seen',
         severity: 'warning',
         message: 'Device is registered but has never sent any telemetry. Check ESP configuration / network.',
-      });
+      }, organizationId);
     }
   } catch (error) {
     console.error(`❌ Error checking never seen device ${deviceId}:`, error);
@@ -417,7 +453,7 @@ async function checkNeverSeenDevices(db, deviceId, deviceData) {
 /**
  * Check for clock drift - device timestamp differs significantly from server time
  */
-async function checkClockDrift(db, deviceId, deviceData, liveData) {
+async function checkClockDrift(db, deviceId, deviceData, liveData, organizationId) {
   try {
     if (!liveData.timestamp) return;
     
@@ -436,7 +472,7 @@ async function checkClockDrift(db, deviceId, deviceData, liveData) {
         type: 'device_clock_drift',
         severity: 'warning',
         message: `Device clock differs from server time by ~${mins} minutes. Device timestamping may be incorrect (check RTC / NTP).`,
-      });
+      }, organizationId);
     }
   } catch (error) {
     console.error(`❌ Error checking clock drift for ${deviceId}:`, error);
@@ -446,9 +482,9 @@ async function checkClockDrift(db, deviceId, deviceData, liveData) {
 /**
  * Check for stuck sensors - readings that haven't changed for a long time
  */
-async function checkSensorStuck(db, deviceId, deviceData) {
+async function checkSensorStuck(db, deviceId, deviceData, organizationId) {
   try {
-    const tsRef = db.ref(`timeseries/${deviceId}`);
+    const tsRef = db.ref(`organizations/${organizationId}/timeseries/${deviceId}`);
     const snap = await tsRef
       .orderByChild('timestamp')
       .limitToLast(200)
@@ -483,7 +519,7 @@ async function checkSensorStuck(db, deviceId, deviceData) {
           type: 'sensor_stuck',
           severity: 'warning',
           message: `${sensor.label} readings have been basically unchanged (variance: ${variance.toFixed(4)}). Sensor or ESP firmware may be stuck.`,
-        });
+        }, organizationId);
         break; // Only alert once per device
       }
     }
@@ -495,12 +531,12 @@ async function checkSensorStuck(db, deviceId, deviceData) {
 /**
  * Check door sensor consistency - if door always says closed but temperature fluctuates
  */
-async function checkDoorSensorConsistency(db, deviceId, deviceData) {
+async function checkDoorSensorConsistency(db, deviceId, deviceData, organizationId) {
   try {
     const now = Date.now();
     const sinceSeconds = Math.floor((now - 60 * 60 * 1000) / 1000); // last 1 hour in seconds
     
-    const tsRef = db.ref(`timeseries/${deviceId}`);
+    const tsRef = db.ref(`organizations/${organizationId}/timeseries/${deviceId}`);
     const snap = await tsRef
       .orderByChild('timestamp')
       .startAt(sinceSeconds)
@@ -541,7 +577,7 @@ async function checkDoorSensorConsistency(db, deviceId, deviceData) {
         type: 'door_sensor_inconsistent',
         severity: 'warning',
         message: `Door sensor reports always closed, but temperature fluctuates by ${range.toFixed(1)}°C as if the door is being opened. Door sensor or wiring may be faulty.`,
-      });
+      }, organizationId);
     }
   } catch (error) {
     console.error(`❌ Error checking door sensor consistency for ${deviceId}:`, error);
@@ -551,7 +587,7 @@ async function checkDoorSensorConsistency(db, deviceId, deviceData) {
 /**
  * Check telemetry rate anomalies - too fast (spam) or too slow vs config
  */
-async function checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData) {
+async function checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData, organizationId) {
   try {
     const config = deviceData?.config;
     const expectedInterval = config?.dataIntervalSeconds || 30;
@@ -559,7 +595,7 @@ async function checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData) {
     if (!liveData.timestamp) return;
     
     // Get last 10-20 points to calculate average interval
-    const tsRef = db.ref(`timeseries/${deviceId}`);
+    const tsRef = db.ref(`organizations/${organizationId}/timeseries/${deviceId}`);
     const snap = await tsRef
       .orderByChild('timestamp')
       .limitToLast(20)
@@ -591,7 +627,7 @@ async function checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData) {
         type: 'telemetry_spam',
         severity: 'warning',
         message: `Telemetry rate is too high (avg: ${avgInterval.toFixed(1)}s, expected: ${expectedInterval}s). Firmware may be stuck in a tight loop.`,
-      });
+      }, organizationId);
     }
     
     // Check if too slow but not fully offline - more than 3x expected interval
@@ -600,7 +636,7 @@ async function checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData) {
         type: 'telemetry_rate_low',
         severity: 'warning',
         message: `Telemetry rate is lower than expected (avg: ${avgInterval.toFixed(1)}s, expected: ${expectedInterval}s). ESP may be skipping sends.`,
-      });
+      }, organizationId);
     }
   } catch (error) {
     console.error(`❌ Error checking telemetry rate for ${deviceId}:`, error);
@@ -610,7 +646,7 @@ async function checkTelemetryRateAnomalies(db, deviceId, deviceData, liveData) {
 /**
  * Check if device has liveData but no recent timeseries (pipeline bug)
  */
-async function checkLiveDataWithoutTimeseries(db, deviceId, deviceData, liveData) {
+async function checkLiveDataWithoutTimeseries(db, deviceId, deviceData, liveData, organizationId) {
   try {
     if (!liveData.timestamp) return;
     
@@ -626,7 +662,7 @@ async function checkLiveDataWithoutTimeseries(db, deviceId, deviceData, liveData
     if (timeSinceLiveData < 60 * 60 * 1000) {
       // Check if timeseries has data in the same time window
       // Timeseries timestamps are in seconds
-      const tsRef = db.ref(`timeseries/${deviceId}`);
+      const tsRef = db.ref(`organizations/${organizationId}/timeseries/${deviceId}`);
       const liveDataTsSeconds = Math.floor(liveDataTs / 1000);
       const snap = await tsRef
         .orderByChild('timestamp')
@@ -638,7 +674,7 @@ async function checkLiveDataWithoutTimeseries(db, deviceId, deviceData, liveData
           type: 'pipeline_bug',
           severity: 'warning',
           message: 'Device has recent liveData but no corresponding timeseries entries. Firmware or backend pipeline may have a bug.',
-        });
+        }, organizationId);
       }
     }
   } catch (error) {

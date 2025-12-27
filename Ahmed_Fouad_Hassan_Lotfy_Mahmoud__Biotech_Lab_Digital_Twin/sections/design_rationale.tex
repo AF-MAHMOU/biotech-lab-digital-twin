@@ -1,0 +1,216 @@
+\chapter{Design Rationale and Technology Choices}\label{chap:design_rationale}
+
+This chapter explicitly justifies major architectural and technology decisions, addressing the "why" behind each choice.
+
+\section{Core Technology Stack Decisions} \label{sec:tech_decisions}
+
+\subsection{Firebase vs. Self-Hosted Backend}
+
+\textbf{Selected}: Firebase Realtime Database with Firebase Authentication.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Real-Time Synchronization}: Firebase Realtime Database provides built-in real-time data synchronization without requiring WebSocket management or custom server infrastructure
+    \item \textbf{Scalability}: Firebase handles automatic scaling, eliminating concerns about server capacity
+    \item \textbf{Development Speed}: Backend-as-a-Service (BaaS) approach reduces development time compared to building custom backend infrastructure
+    \item \textbf{Security}: Firebase provides enterprise-grade authentication and database security rules
+    \item \textbf{Cost Structure}: For proof-of-concept scale, Firebase free tier is sufficient; scaling costs align with usage
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{Self-Hosted Node.js/Express Server}: \textit{Rejected because} requires server management, deployment pipelines, WebSocket implementation for real-time features, and ongoing maintenance.
+    \item \textbf{MongoDB with Socket.io}: \textit{Rejected because} requires server infrastructure, real-time implementation, and authentication system development.
+    \item \textbf{AWS IoT Core}: \textit{Rejected because} more complex for this use case, higher learning curve, and Firebase provides sufficient functionality.
+\end{itemize}
+
+\subsection{Flutter vs. Native Mobile Development}
+
+\textbf{Selected}: Flutter framework for cross-platform mobile and web development.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Cross-Platform}: Single codebase targets iOS, Android, and Web, reducing development and maintenance effort
+    \item \textbf{Consistent UI}: Flutter's widget system ensures identical appearance and behavior across platforms
+    \item \textbf{Performance}: Flutter compiles to native code, providing performance comparable to native applications
+    \item \textbf{Hot Reload}: Rapid development iteration through hot reload capability
+    \item \textbf{Single Team}: One development team can maintain all platforms
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{React Native}: \textit{Rejected because} Flutter provides better performance, more consistent UI, and stronger type safety with Dart.
+    \item \textbf{Native iOS/Android}: \textit{Rejected because} requires separate development teams, duplicate codebases, and increased maintenance overhead.
+    \item \textbf{Progressive Web App (PWA)}: \textit{Rejected because} PWA limitations (limited background execution, notification restrictions) make it unsuitable for 24/7 monitoring requirements.
+\end{itemize}
+
+\subsection{Polling vs. Push Notifications for Snapshots}
+
+\textbf{Selected}: Polling Firebase every 2 seconds for door status changes.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Simplicity}: Polling is straightforward to implement and debug
+    \item \textbf{Reliability}: No dependency on push notification delivery infrastructure
+    \item \textbf{Latency Acceptability}: 2-second polling interval provides acceptable latency for door opening events (typical door openings last 10+ seconds)
+    \item \textbf{No Additional Infrastructure}: Does not require MQTT broker or WebSocket server
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{Firebase Cloud Messaging (FCM) Push}: \textit{Rejected because} FCM is designed for user notifications, not device-to-device communication, and adds complexity for ESP32 integration.
+    \item \textbf{MQTT Pub/Sub}: \textit{Rejected because} requires MQTT broker infrastructure and adds system complexity without proportional benefit.
+    \item \textbf{WebSocket Connection}: \textit{Rejected because} requires WebSocket server and connection management, adding infrastructure and complexity.
+\end{itemize}
+
+\subsection{Cloudinary vs. Firebase Storage for Images}
+
+\textbf{Selected}: Cloudinary for image storage and management.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Image Transformations}: Cloudinary provides on-the-fly image transformations (resize, blur, crop) without reprocessing
+    \item \textbf{CDN Delivery}: Automatic CDN distribution ensures fast image loading globally
+    \item \textbf{Optimization}: Automatic image optimization and format conversion
+    \item \textbf{Face Blur Support}: Built-in face detection and blur capabilities for privacy
+    \item \textbf{Folder Organization}: Flexible folder structure for organizing images by organization and device
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{Firebase Storage}: \textit{Rejected because} Firebase Storage requires custom image processing for transformations, lacks built-in CDN optimization, and would require additional image processing services.
+    \item \textbf{AWS S3 + CloudFront}: \textit{Rejected because} requires more infrastructure setup, image processing pipeline development, and increased complexity.
+\end{itemize}
+
+\section{Architectural Decisions} \label{sec:arch_decisions}
+
+\subsection{Organization-Scoped Data Structure}
+
+\textbf{Selected}: All data organized under \texttt{/organizations/\{orgId\}/} hierarchy.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Data Isolation}: Path-level isolation ensures complete separation between organizations
+    \item \textbf{Security Simplification}: Security rules can validate organization membership at path level
+    \item \textbf{Query Efficiency}: Firebase queries can be scoped to specific organizations, improving performance
+    \item \textbf{Backup and Migration}: Easier to backup or migrate entire organizations
+    \item \textbf{Intuitive Structure}: Data hierarchy reflects organizational relationships
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{Flat Structure with orgId Field}: Data stored at root level with \texttt{orgId} field in each record. \textit{Rejected because} requires filtering in queries, less efficient, and security rules are more complex.
+    \item \textbf{Separate Databases per Organization}: \textit{Rejected because} Firebase does not support dynamic database creation, and would require separate Firebase projects per organization.
+\end{itemize}
+
+\subsection{Device Credentials: Hardcoded vs. Certificates}
+
+\textbf{Selected}: Hardcoded device email and password in firmware.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Controlled Environment}: Laboratory equipment is physically secured, reducing risk of credential theft
+    \item \textbf{Simplicity}: Eliminates complexity of certificate management, rotation, and validation
+    \item \textbf{Recovery Process}: If compromised, devices can be reflashed with new credentials (acceptable for lab-managed equipment)
+    \item \textbf{Cost-Benefit}: Certificate management complexity does not provide proportional security benefits in controlled laboratory environment
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{X.509 Certificates}: \textit{Rejected because} requires certificate authority setup, certificate lifecycle management, and adds significant complexity for minimal security benefit in controlled environment.
+    \item \textbf{OTP (One-Time Password) Systems}: \textit{Rejected because} requires additional infrastructure, complex key management, and devices need persistent internet connection for OTP validation.
+    \item \textbf{Device Provisioning Service}: \textit{Rejected because} adds infrastructure complexity and is over-engineered for proof-of-concept scale.
+\end{itemize}
+
+\textbf{Security Posture Statement}: Given the controlled laboratory environment, a pragmatic security model was selected. Device credentials are hardcoded in firmware, and if compromised, devices must be reflashed. This approach balances security with operational simplicity.
+
+\subsection{GitHub Actions vs. Dedicated Servers}
+
+\textbf{Selected}: GitHub Actions for automated background services.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Zero Infrastructure}: No server setup, maintenance, or deployment pipelines required
+    \item \textbf{Cost Efficiency}: Free tier sufficient for proof-of-concept; scaling costs align with usage
+    \item \textbf{Version Control Integration}: Services version-controlled with application code
+    \item \textbf{Reliability}: GitHub's infrastructure ensures high availability
+    \item \textbf{Automated Scaling}: Handles traffic spikes without configuration
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{Dedicated Server with Cron}: \textit{Rejected because} requires server management, maintenance, security updates, and incurs ongoing costs.
+    \item \textbf{Firebase Cloud Functions}: \textit{Rejected because} GitHub Actions provides better integration with codebase version control and more flexible scheduling.
+    \item \textbf{AWS Lambda}: \textit{Rejected because} requires AWS account setup, more complex configuration, and GitHub Actions provides sufficient functionality for this use case.
+\end{itemize}
+
+\section{Data Architecture Decisions} \label{sec:data_decisions}
+
+\subsection{Timeseries Storage: Hierarchical vs. Flat}
+
+\textbf{Selected}: Hierarchical structure: \texttt{/timeseries/\{deviceId\}/\{YYYYMMDD\}/\{HHmm\}}.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Query Efficiency}: Can query specific date ranges efficiently
+    \item \textbf{Storage Optimization}: Old data can be archived or deleted by date
+    \item \textbf{Read Performance}: Firebase queries can target specific date ranges
+    \item \textbf{Intuitive Organization}: Data structure reflects temporal relationships
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{Flat List with Timestamp}: All data in single list with timestamp field. \textit{Rejected because} requires full table scans for date queries and inefficient for large datasets.
+    \item \textbf{Time-Series Database (InfluxDB)}: \textit{Rejected because} adds additional infrastructure, complexity, and Firebase Realtime Database provides sufficient functionality for proof-of-concept scale.
+\end{itemize}
+
+\subsection{Real-Time Data: Live vs. Timeseries}
+
+\textbf{Selected}: Separate \texttt{liveData} and \texttt{timeseries} nodes.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Access Pattern Separation}: Live data accessed frequently for current status; timeseries accessed for historical analysis
+    \item \textbf{Performance}: Small live data node enables fast queries; large timeseries node can be queried selectively
+    \item \textbf{Data Retention}: Live data can be ephemeral; timeseries can have retention policies
+    \item \textbf{Listener Efficiency}: Mobile apps listen to small liveData node, reducing bandwidth
+\end{enumerate}
+
+\textbf{Alternatives Considered}:
+\begin{itemize}
+    \item \textbf{Single Node}: Store all data in one location. \textit{Rejected because} inefficient for both real-time and historical access patterns.
+    \item \textbf{Only Live Data}: No historical storage. \textit{Rejected because} historical data required for predictive maintenance and trend analysis.
+\end{itemize}
+
+\section{User Experience Decisions} \label{sec:ux_decisions}
+
+\subsection{Dark Mode Support}
+
+\textbf{Selected}: Implement comprehensive dark mode across all screens.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{User Preference}: Laboratory staff may work in low-light environments
+    \item \textbf{Eye Strain Reduction}: Dark mode reduces eye strain during extended monitoring sessions
+    \item \textbf{Modern Standard}: Dark mode is expected in modern applications
+    \item \textbf{Theme Persistence}: User preference stored locally and persists across sessions
+\end{enumerate}
+
+\subsection{Three-Organization Limit}
+
+\textbf{Selected}: Limit users to maximum of 3 organizations.
+
+\textbf{Design Rationale}:
+\begin{enumerate}
+    \item \textbf{Complexity Management}: Prevents users from managing too many organizations, reducing cognitive load
+    \item \textbf{Resource Optimization}: Limits database query complexity
+    \item \textbf{Pragmatic Limit}: Most users will not need more than 3 organizations
+    \item \textbf{Enforced at Multiple Levels}: Client-side validation and database rules ensure limit is respected
+\end{enumerate}
+
+\textbf{Design Alternative}: No limit. \textit{Rejected because} could lead to performance issues and user experience degradation.
+
+\section{Conclusion}
+
+These design decisions were made after careful consideration of alternatives, weighing factors including complexity, scalability, maintainability, and suitability for the proof-of-concept scope. The selected technologies and architectural patterns balance functionality with operational simplicity, making the system appropriate for bachelor thesis demonstration while providing a foundation for future enhancements.
+

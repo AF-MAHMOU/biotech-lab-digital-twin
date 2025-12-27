@@ -3841,15 +3841,28 @@ Generated: ${DateTime.now().toString().split('.')[0]}
         'ipProtection': 'IP20',
       };
       
-      // Create device config using the unique device ID
+      // Get organization ID for scoped paths
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+      final orgId = authProvider.activeOrgId ?? '';
+      
+      // Create device config using the unique device ID with organization-scoped paths
       final configData = {
         'dataIntervalSeconds': _dataIntervalSeconds,
         'heartbeatIntervalMinutes': _heartbeatIntervalMinutes,
         'alertThresholdMinutes': _alertThresholdMinutes,
-        'dataSource': '/devices/$deviceId/liveData',
-        'configSource': '/devices/$deviceId/config',
-        'timeseriesSource': '/timeseries/$deviceId',
-        'alertsSource': '/alerts',
+        'dataSource': orgId.isNotEmpty 
+            ? '/organizations/$orgId/devices/$deviceId/liveData'
+            : '/devices/$deviceId/liveData',
+        'configSource': orgId.isNotEmpty
+            ? '/organizations/$orgId/devices/$deviceId/config'
+            : '/devices/$deviceId/config',
+        'timeseriesSource': orgId.isNotEmpty
+            ? '/organizations/$orgId/timeseries/$deviceId'
+            : '/timeseries/$deviceId',
+        'alertsSource': orgId.isNotEmpty
+            ? '/organizations/$orgId/alerts'
+            : '/alerts',
+        'organizationId': orgId, // Store orgId in config for ESP32 reference
       };
       
       // CRITICAL: Create device in RTDB FIRST (while authenticated as admin/owner)
@@ -4161,6 +4174,15 @@ Generated: ${DateTime.now().toString().split('.')[0]}
   String _generateESP32Code() {
     final selectedSensors = _selectedSensors.entries.where((e) => e.value).map((e) => e.key).toList();
     
+    // Get organization ID for generated code
+    String orgId;
+    try {
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+      orgId = authProvider.activeOrgId ?? '';
+    } catch (e) {
+      orgId = '';
+    }
+    
     String code = '''/*
  * Biotech Lab Digital Twin - $_deviceModel ESP32 Code
  * 
@@ -4204,6 +4226,7 @@ const char* password = "${_wifiPassword ?? 'Your_WiFi_Password'}";
 
 // Device Configuration
 #define DEVICE_ID "${(_resolvedDeviceId ?? _deviceSerial) ?? "DEVICE_ID"}"
+#define ORGANIZATION_ID "$orgId"  // ⚠️ Organization ID for multi-tenant structure - CHANGE THIS if needed
 #define DEVICE_TYPE "${_deviceType == 'other' ? (_customDeviceType ?? 'unknown') : _deviceType}"
 #define DEVICE_MODEL "$_deviceModel"
 #define DEVICE_SERIAL "$_deviceSerial"
@@ -4666,14 +4689,15 @@ ${_generateHeartbeatVibration(selectedSensors)}
   String payload;
   serializeJson(doc, payload);
   
-  String path = String("/devices/") + DEVICE_ID + "/liveData.json";
+  // Use organization-scoped path: /organizations/{orgId}/devices/{deviceId}/liveData.json
+  String path = String("/organizations/") + ORGANIZATION_ID + "/devices/" + DEVICE_ID + "/liveData.json";
   
   if (httpPutJsonAuth(path, payload)) {
     Serial.println("📡 Heartbeat updated");
   } else {
     Serial.println("❌ Failed to send heartbeat");
-    // Write to debug log
-    String debugPath = String("/devices/") + DEVICE_ID + "/debugLogs.json";
+    // Write to debug log (organization-scoped path)
+    String debugPath = String("/organizations/") + ORGANIZATION_ID + "/devices/" + DEVICE_ID + "/debugLogs.json";
     DynamicJsonDocument debugDoc(256);
     debugDoc["timestamp"] = timestamp;
     debugDoc["level"] = "error";
@@ -4714,14 +4738,15 @@ void sendAlert(const String& alertType, const String& severity, const String& me
   String alertPayload;
   serializeJson(alertDoc, alertPayload);
   
-  String alertPath = "/alerts.json";
+  // Use organization-scoped path: /organizations/{orgId}/alerts.json
+  String alertPath = String("/organizations/") + ORGANIZATION_ID + "/alerts.json";
   
   if (httpPostJsonAuth(alertPath, alertPayload)) {
     Serial.println("🚨 Alert sent: " + message);
   } else {
     Serial.println("❌ Failed to send alert: " + message);
-    // Write to debug log
-    String debugPath = String("/devices/") + DEVICE_ID + "/debugLogs.json";
+    // Write to debug log (organization-scoped path)
+    String debugPath = String("/organizations/") + ORGANIZATION_ID + "/devices/" + DEVICE_ID + "/debugLogs.json";
     DynamicJsonDocument debugDoc(256);
     debugDoc["timestamp"] = nowMs();  // ✅ Real 64-bit ms timestamp
     debugDoc["level"] = "error";
@@ -5181,15 +5206,15 @@ bool tempLowAlertSent = false;
   String livePayload;
   serializeJson(liveDoc, livePayload);
   
-  // Upload liveData to Firebase
-  String livePath = String("/devices/") + DEVICE_ID + "/liveData.json";
+  // Upload liveData to Firebase (organization-scoped path)
+  String livePath = String("/organizations/") + ORGANIZATION_ID + "/devices/" + DEVICE_ID + "/liveData.json";
   if (httpPutJsonAuth(livePath, livePayload)) {
     Serial.println("✅ Live data sent to Firebase");
     Serial.println("   Timestamp: " + String(timestamp) + " ms");
   } else {
     Serial.println("❌ Failed to send live data");
-    // Write to debug log
-    String debugPath = String("/devices/") + DEVICE_ID + "/debugLogs.json";
+    // Write to debug log (organization-scoped path)
+    String debugPath = String("/organizations/") + ORGANIZATION_ID + "/devices/" + DEVICE_ID + "/debugLogs.json";
     DynamicJsonDocument debugDoc(256);
     debugDoc["timestamp"] = timestamp;
     debugDoc["level"] = "error";
@@ -5267,8 +5292,8 @@ bool tempLowAlertSent = false;
   String tsPayload;
   serializeJson(tsDoc, tsPayload);
   
-  // Upload timeseries to Firebase
-  String tsPath = String("/timeseries/") + DEVICE_ID +
+  // Upload timeseries to Firebase (organization-scoped path)
+  String tsPath = String("/organizations/") + ORGANIZATION_ID + "/timeseries/" + DEVICE_ID +
                   "/" + dateKey +
                   "/" + minuteKey + ".json";
   
@@ -5465,7 +5490,8 @@ void updateDoorStatusImmediately(bool doorOpen) {
   uint64_t timestamp = nowMs();
   
   // Update door field directly (path-based update preserves other fields)
-  String doorPath = String("/devices/") + DEVICE_ID + "/liveData/door.json";
+  // Use organization-scoped path: /organizations/{orgId}/devices/{deviceId}/liveData/door.json
+  String doorPath = String("/organizations/") + ORGANIZATION_ID + "/devices/" + DEVICE_ID + "/liveData/door.json";
   String doorValue = String(doorOpen ? 0 : 1);  // 0 = open, 1 = closed
   
   String url = "https://" + String(FIREBASE_HOST) + doorPath + "?auth=" + idToken;
@@ -5481,7 +5507,7 @@ void updateDoorStatusImmediately(bool doorOpen) {
   http.end();
   
   // Update doorStatus field
-  String doorStatusPath = String("/devices/") + DEVICE_ID + "/liveData/doorStatus.json";
+  String doorStatusPath = String("/organizations/") + ORGANIZATION_ID + "/devices/" + DEVICE_ID + "/liveData/doorStatus.json";
   String doorStatusValue = "\\"" + String(doorOpen ? "open" : "closed") + "\\"";
   
   url = "https://" + String(FIREBASE_HOST) + doorStatusPath + "?auth=" + idToken;
@@ -5497,7 +5523,7 @@ void updateDoorStatusImmediately(bool doorOpen) {
   http.end();
   
   // Update timestamp
-  String timestampPath = String("/devices/") + DEVICE_ID + "/liveData/timestamp.json";
+  String timestampPath = String("/organizations/") + ORGANIZATION_ID + "/devices/" + DEVICE_ID + "/liveData/timestamp.json";
   String timestampValue = String(timestamp);
   
   url = "https://" + String(FIREBASE_HOST) + timestampPath + "?auth=" + idToken;

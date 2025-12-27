@@ -1,6 +1,7 @@
 import 'package:firebase_database/firebase_database.dart';
 import '../models/device_model.dart';
 import '../models/alert_model.dart';
+import '../models/device_snapshot_model.dart';
 import '../../services/device_auth_service.dart';
 
 class RTDBSource {
@@ -1005,6 +1006,246 @@ class RTDBSource {
     } catch (e) {
       print('❌ Error deleting device setup request: $e');
       throw Exception('Failed to delete device setup request: $e');
+    }
+  }
+
+  // ============================================
+  // Device Snapshot Operations (ESP32-CAM)
+  // ============================================
+
+  /// Get all snapshots for a device
+  /// 
+  /// Returns snapshots sorted by timestamp (newest first)
+  /// RTDB Path: /organizations/{orgId}/devices/{deviceId}/snapshots/{timestamp}
+  Future<List<DeviceSnapshot>> getSnapshots(String deviceId, {int? limit}) async {
+    try {
+      final snapshotRef = _orgPath('devices').child(deviceId).child('snapshots');
+      final snapshot = await snapshotRef.get();
+      
+      if (!snapshot.exists) {
+        return [];
+      }
+
+      final data = snapshot.value;
+      if (data is! Map) {
+        return [];
+      }
+
+      final snapshots = <DeviceSnapshot>[];
+      
+      for (final entry in data.entries) {
+        try {
+          final timestamp = int.tryParse(entry.key.toString());
+          if (timestamp == null) continue;
+
+          final snapshotData = entry.value;
+          if (snapshotData is! Map) continue;
+
+          final deviceSnapshot = DeviceSnapshot.fromMap(
+            Map<String, dynamic>.from(snapshotData as Map<Object?, Object?>),
+          );
+          snapshots.add(deviceSnapshot);
+        } catch (e) {
+          print('⚠️ Error parsing snapshot ${entry.key}: $e');
+        }
+      }
+
+      // Sort by timestamp (newest first)
+      snapshots.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+      // Apply limit if specified
+      if (limit != null && limit > 0) {
+        return snapshots.take(limit).toList();
+      }
+
+      return snapshots;
+    } catch (e) {
+      throw Exception('Failed to get snapshots: $e');
+    }
+  }
+
+  /// Get the latest snapshot for a device
+  /// 
+  /// Uses convenience node: /organizations/{orgId}/devices/{deviceId}/latestSnapshot
+  /// Falls back to querying snapshots if latestSnapshot doesn't exist
+  Future<DeviceSnapshot?> getLatestSnapshot(String deviceId) async {
+    try {
+      // First, try the convenience node
+      final latestRef = _orgPath('devices').child(deviceId).child('latestSnapshot');
+      final latestSnapshot = await latestRef.get();
+      
+      if (latestSnapshot.exists) {
+        final data = latestSnapshot.value;
+        if (data is Map) {
+          return DeviceSnapshot.fromMap(
+            Map<String, dynamic>.from(data as Map<Object?, Object?>),
+          );
+        }
+      }
+
+      // Fallback: get most recent from snapshots collection
+      final allSnapshots = await getSnapshots(deviceId, limit: 1);
+      return allSnapshots.isNotEmpty ? allSnapshots.first : null;
+    } catch (e) {
+      print('⚠️ Error getting latest snapshot: $e');
+      return null;
+    }
+  }
+
+  /// Stream of all snapshots for a device (real-time updates)
+  /// 
+  /// Emits a new list whenever snapshots are added/updated/removed
+  Stream<List<DeviceSnapshot>> getSnapshotsStream(String deviceId, {int? limit}) {
+    final snapshotRef = _orgPath('devices').child(deviceId).child('snapshots');
+    
+    return snapshotRef.onValue.map((event) {
+      if (!event.snapshot.exists) {
+        return <DeviceSnapshot>[];
+      }
+
+      final data = event.snapshot.value;
+      if (data is! Map) {
+        return <DeviceSnapshot>[];
+      }
+
+      final snapshots = <DeviceSnapshot>[];
+      
+      for (final entry in data.entries) {
+        try {
+          final timestamp = int.tryParse(entry.key.toString());
+          if (timestamp == null) continue;
+
+          final snapshotData = entry.value;
+          if (snapshotData is! Map) continue;
+
+          final deviceSnapshot = DeviceSnapshot.fromMap(
+            Map<String, dynamic>.from(snapshotData as Map<Object?, Object?>),
+          );
+          snapshots.add(deviceSnapshot);
+        } catch (e) {
+          print('⚠️ Error parsing snapshot ${entry.key}: $e');
+        }
+      }
+
+      // Sort by timestamp (newest first)
+      snapshots.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+      // Apply limit if specified
+      if (limit != null && limit > 0) {
+        return snapshots.take(limit).toList();
+      }
+
+      return snapshots;
+    });
+  }
+
+  /// Stream of latest snapshot for a device (real-time updates)
+  Stream<DeviceSnapshot?> getLatestSnapshotStream(String deviceId) {
+    final latestRef = _orgPath('devices').child(deviceId).child('latestSnapshot');
+    
+    return latestRef.onValue.map((event) {
+      if (!event.snapshot.exists) {
+        return null;
+      }
+
+      final data = event.snapshot.value;
+      if (data is! Map) {
+        return null;
+      }
+
+      try {
+        return DeviceSnapshot.fromMap(
+          Map<String, dynamic>.from(data as Map<Object?, Object?>),
+        );
+      } catch (e) {
+        print('⚠️ Error parsing latest snapshot: $e');
+        return null;
+      }
+    });
+  }
+
+  /// Save a snapshot (called by ESP32 after Cloudinary upload)
+  /// 
+  /// Saves to both:
+  /// 1. /organizations/{orgId}/devices/{deviceId}/snapshots/{timestamp}
+  /// 2. /organizations/{orgId}/devices/{deviceId}/latestSnapshot (convenience node)
+  /// 
+  /// This method is typically called by the ESP32 device after successful Cloudinary upload.
+  /// The ESP32 should extract from Cloudinary response:
+  /// - secure_url → snapshot.url
+  /// - public_id → snapshot.publicId
+  /// - device timestamp → snapshot.timestamp
+  Future<void> saveSnapshot(String deviceId, DeviceSnapshot snapshot) async {
+    try {
+      final deviceRef = _orgPath('devices').child(deviceId);
+      final timestampStr = snapshot.timestamp.toString();
+
+      // Save to snapshots collection
+      await deviceRef
+          .child('snapshots')
+          .child(timestampStr)
+          .set(snapshot.toMap());
+
+      // Update latestSnapshot convenience node
+      await deviceRef
+          .child('latestSnapshot')
+          .set(snapshot.toMap());
+
+      print('✅ Snapshot saved: device=$deviceId, timestamp=$timestampStr');
+    } catch (e) {
+      print('❌ Error saving snapshot: $e');
+      throw Exception('Failed to save snapshot: $e');
+    }
+  }
+
+  /// Delete a specific snapshot by timestamp
+  /// 
+  /// Also updates latestSnapshot if the deleted snapshot was the latest one
+  Future<void> deleteSnapshot(String deviceId, int timestamp) async {
+    try {
+      final timestampStr = timestamp.toString();
+      final deviceRef = _orgPath('devices').child(deviceId);
+
+      // Delete from snapshots collection
+      await deviceRef
+          .child('snapshots')
+          .child(timestampStr)
+          .remove();
+
+      // Check if this was the latest snapshot
+      final latest = await getLatestSnapshot(deviceId);
+      if (latest != null && latest.timestamp == timestamp) {
+        // Update latestSnapshot to the next most recent
+        final allSnapshots = await getSnapshots(deviceId, limit: 1);
+        if (allSnapshots.isNotEmpty) {
+          await deviceRef
+              .child('latestSnapshot')
+              .set(allSnapshots.first.toMap());
+        } else {
+          // No snapshots left, remove latestSnapshot node
+          await deviceRef.child('latestSnapshot').remove();
+        }
+      }
+
+      print('✅ Snapshot deleted: device=$deviceId, timestamp=$timestampStr');
+    } catch (e) {
+      print('❌ Error deleting snapshot: $e');
+      throw Exception('Failed to delete snapshot: $e');
+    }
+  }
+
+  /// Delete all snapshots for a device
+  Future<void> deleteAllSnapshots(String deviceId) async {
+    try {
+      final deviceRef = _orgPath('devices').child(deviceId);
+      
+      await deviceRef.child('snapshots').remove();
+      await deviceRef.child('latestSnapshot').remove();
+
+      print('✅ All snapshots deleted for device: $deviceId');
+    } catch (e) {
+      print('❌ Error deleting all snapshots: $e');
+      throw Exception('Failed to delete all snapshots: $e');
     }
   }
 }

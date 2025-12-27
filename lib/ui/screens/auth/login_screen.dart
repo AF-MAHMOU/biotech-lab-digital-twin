@@ -10,7 +10,7 @@ import '../../../services/theme_service.dart';
 import '../../../state/auth/auth_provider.dart' as app_auth;
 import '../../../services/auth_storage_service.dart';
 import '../../widgets/tutorial_video_overlay.dart';
-import '../main/main_navigation_screen.dart';
+import '../organization/organizations_homepage.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -32,6 +32,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _rememberMe = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  bool _createOrganization = false; // Checkbox for creating organization
 
   @override
   void initState() {
@@ -48,6 +49,166 @@ class _LoginScreenState extends State<LoginScreen> {
     _lastNameController.dispose();
     _organizationNameController.dispose();
     super.dispose();
+  }
+
+  void _showCreateOrgDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.business, color: AppColors.primary, size: 24),
+            const SizedBox(width: 12),
+            Text(
+              'Create Your Organization',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: context.themeTextPrimary,
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'When to create an organization:',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: context.themeTextPrimary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            _buildDialogBulletPoint(
+              context,
+              Icons.person_add,
+              'You\'re setting up your own lab or facility',
+              'Create an organization to manage your devices and team.',
+            ),
+            const SizedBox(height: 12),
+            _buildDialogBulletPoint(
+              context,
+              Icons.group_add,
+              'You\'re an independent researcher or lab manager',
+              'Start your own organization to have full control.',
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppColors.primary.withOpacity(0.3),
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    color: AppColors.primary,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'If you\'re joining an existing organization, wait for an invitation instead.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: context.themeTextPrimary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(
+              'Cancel',
+              style: TextStyle(
+                color: context.themeTextSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              setState(() {
+                _createOrganization = true;
+              });
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            child: const Text(
+              'Create Organization',
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDialogBulletPoint(
+    BuildContext context,
+    IconData icon,
+    String title,
+    String description,
+  ) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          icon,
+          color: AppColors.primary,
+          size: 20,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: context.themeTextPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                description,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.themeTextSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _loadSavedCredentials() async {
@@ -77,12 +238,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (_isSignUp) {
       final fullName = '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'.trim();
-      final organizationName = _organizationNameController.text.trim();
+      // Only pass organization name if checkbox is checked and name is provided
+      final organizationName = _createOrganization ? _organizationNameController.text.trim() : null;
       success = await authProvider.signUp(
         _emailController.text.trim(),
         _passwordController.text,
         fullName,
-        organizationName: organizationName.isNotEmpty ? organizationName : null,
+        organizationName: organizationName,
       );
     } else {
       // If "Remember Me" is unchecked, clear any existing auto-login flag first
@@ -99,7 +261,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (success && mounted) {
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+        MaterialPageRoute(builder: (_) => const OrganizationsHomepage()),
       );
     } else if (mounted) {
       // Get the error message from AuthProvider (should be user-friendly)
@@ -163,7 +325,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (success && mounted) {
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+        MaterialPageRoute(builder: (_) => const OrganizationsHomepage()),
       );
     } else if (mounted) {
       // Get the error message from AuthProvider (should be user-friendly)
@@ -513,26 +675,68 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             const SizedBox(height: 20),
                             
-                            // Organization Name Field (Sign Up only, optional)
-                            _buildTextField(
-                              controller: _organizationNameController,
-                              label: 'Organization Name (Optional)',
-                              prefixIcon: Icons.business_outlined,
-                              validator: (value) {
-                                // Optional field - no validation required
-                                return null;
-                              },
+                            // Create Organization Checkbox (Sign Up only)
+                            Row(
+                              children: [
+                                Checkbox(
+                                  value: _createOrganization,
+                                  onChanged: (value) {
+                                    if (value == true) {
+                                      // Show dialog when checking
+                                      _showCreateOrgDialog(context);
+                                    } else {
+                                      setState(() {
+                                        _createOrganization = false;
+                                        _organizationNameController.clear();
+                                      });
+                                    }
+                                  },
+                                  activeColor: AppColors.primary,
+                                ),
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      if (!_createOrganization) {
+                                        // Show dialog when clicking to check
+                                        _showCreateOrgDialog(context);
+                                      } else {
+                                        // Uncheck directly
+                                        setState(() {
+                                          _createOrganization = false;
+                                          _organizationNameController.clear();
+                                        });
+                                      }
+                                    },
+                                    child: Text(
+                                      'Create an organization',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: context.themeTextPrimary,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Create an organization now, or join one later',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: context.themeTextSecondary,
-                                fontStyle: FontStyle.italic,
+                            // Organization Name Field (only shown when checkbox is checked)
+                            if (_createOrganization) ...[
+                              const SizedBox(height: 12),
+                              _buildTextField(
+                                controller: _organizationNameController,
+                                label: 'Organization Name',
+                                prefixIcon: Icons.business_outlined,
+                                validator: (value) {
+                                  // Required if checkbox is checked
+                                  if (_createOrganization && (value == null || value.trim().isEmpty)) {
+                                    return 'Please enter an organization name';
+                                  }
+                                  return null;
+                                },
                               ),
-                            ),
-                            const SizedBox(height: 20),
+                              const SizedBox(height: 20),
+                            ] else
+                              const SizedBox(height: 20),
                           ],
                           
                           // Enhanced Submit Button
@@ -615,7 +819,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           Container(
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
-                              color: AppColors.background.withOpacity(0.5),
+                              color: context.themeCardBackground,
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Row(
@@ -627,7 +831,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                         ? 'Already have an account?'
                                         : "Don't have an account?",
                                     style: TextStyle(
-                                      color: context.themeTextSecondary,
+                                      color: context.themeTextPrimary,
                                       fontWeight: FontWeight.w500,
                                     ),
                                     textAlign: TextAlign.center,
@@ -638,6 +842,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                   onTap: () {
                                     setState(() {
                                       _isSignUp = !_isSignUp;
+                                      // Reset organization checkbox when switching modes
+                                      _createOrganization = false;
+                                      _organizationNameController.clear();
                                     });
                                   },
                                   child: Text(
@@ -661,13 +868,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 30),
                 
                 // Additional Info
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Text(
                     'By continuing, you agree to our Terms of Service and Privacy Policy',
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: context.themeTextSecondary.withOpacity(0.8),
                     ),
                     textAlign: TextAlign.center,
                   ),
@@ -702,23 +909,23 @@ class _LoginScreenState extends State<LoginScreen> {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 16,
         fontWeight: FontWeight.w500,
-        color: AppColors.textPrimary,
+        color: context.isDarkMode ? Colors.black87 : AppColors.textPrimary,
       ),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(
-          color: AppColors.textSecondary,
+        labelStyle: TextStyle(
+          color: context.themeTextSecondary,
           fontWeight: FontWeight.w500,
         ),
         prefixIcon: Icon(
           prefixIcon,
-          color: AppColors.textSecondary.withOpacity(0.7),
+          color: context.themeTextSecondary.withOpacity(0.7),
         ),
         filled: true,
-        fillColor: AppColors.background.withOpacity(0.5),
+        fillColor: context.isDarkMode ? Colors.white : AppColors.background.withOpacity(0.5),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide.none,
@@ -726,7 +933,7 @@ class _LoginScreenState extends State<LoginScreen> {
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(
-            color: AppColors.textSecondary.withOpacity(0.1),
+            color: context.themeTextSecondary.withOpacity(0.1),
           ),
         ),
         focusedBorder: OutlineInputBorder(
@@ -768,30 +975,30 @@ class _LoginScreenState extends State<LoginScreen> {
     return TextFormField(
       controller: controller,
       obscureText: obscureText,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 16,
         fontWeight: FontWeight.w500,
-        color: AppColors.textPrimary,
+        color: context.isDarkMode ? Colors.black87 : AppColors.textPrimary,
       ),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(
-          color: AppColors.textSecondary,
+        labelStyle: TextStyle(
+          color: context.themeTextSecondary,
           fontWeight: FontWeight.w500,
         ),
         prefixIcon: Icon(
           Icons.lock_outline,
-          color: AppColors.textSecondary.withOpacity(0.7),
+          color: context.themeTextSecondary.withOpacity(0.7),
         ),
         suffixIcon: IconButton(
           onPressed: onToggleVisibility,
           icon: Icon(
             obscureText ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-            color: AppColors.textSecondary.withOpacity(0.7),
+            color: context.themeTextSecondary.withOpacity(0.7),
           ),
         ),
         filled: true,
-        fillColor: AppColors.background.withOpacity(0.5),
+        fillColor: context.isDarkMode ? Colors.white : AppColors.background.withOpacity(0.5),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide.none,
@@ -799,7 +1006,7 @@ class _LoginScreenState extends State<LoginScreen> {
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(
-            color: AppColors.textSecondary.withOpacity(0.1),
+            color: context.themeTextSecondary.withOpacity(0.1),
           ),
         ),
         focusedBorder: OutlineInputBorder(

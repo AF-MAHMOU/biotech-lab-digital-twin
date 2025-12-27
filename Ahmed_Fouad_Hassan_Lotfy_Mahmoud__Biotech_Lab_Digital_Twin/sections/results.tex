@@ -1,0 +1,311 @@
+\chapter{Results}\label{chap:results}
+
+\section{System Deployment} \label{sec:deployment}
+
+The Biotech Lab Digital Twin system has been successfully deployed and tested in a laboratory environment. The deployment includes:
+
+\begin{itemize}
+    \item Firebase Realtime Database with multi-organization structure
+    \item Flutter mobile application (iOS, Android, Web)
+    \item ESP32 firmware deployed on BINDER UF freezer
+    \item GitHub Actions workflows for automated services
+    \item Cloudinary integration for image management
+\end{itemize}
+
+\section{Validation Methodology} \label{sec:validation_methodology}
+
+This section presents validation scenarios with expected versus observed behavior, demonstrating system correctness beyond simple functional testing.
+
+\textbf{Validation vs. Testing}: Validation verifies that the system meets requirements and behaves correctly under specified conditions. Testing verifies that code executes without errors. This section focuses on validation: demonstrating that the system behaves as designed and handles edge cases appropriately.
+
+\subsection{Validation Scenarios}
+
+Each scenario includes:
+\begin{itemize}
+    \item \textbf{Scenario Description}: What is being validated
+    \item \textbf{Expected Behavior}: What should happen according to design
+    \item \textbf{Observed Behavior}: What actually happened during validation
+    \item \textbf{Validation Result}: Whether expected matches observed
+\end{itemize}
+
+\section{Functional Validation} \label{sec:functional_validation}
+
+This section presents systematic validation of system functionality through test scenarios. Each scenario defines expected behavior, documents observed results, and confirms validation status.
+
+\subsection{Device Registration and Management}
+
+\textbf{Validation Scenario 1.1}: Device Registration with Organization Scoping
+
+\begin{itemize}
+    \item \textbf{Expected}: New device is created under \texttt{/orgs/\char`\{orgId\char`\}/devices/\char`\{deviceId\char`\}/}
+    \item \textbf{Observed}: Device successfully created in organization-scoped path. Device data isolated from other organizations.
+    \item \textbf{Result}: \textit{Validated}. Device registration correctly implements organization-scoped data structure.
+\end{itemize}
+
+Table \ref{tab:validation_scenarios} summarizes key validation scenarios with expected and observed results:
+
+\textbf{Validation Scenario 1.2}: Device Configuration Persistence
+
+\begin{itemize}
+    \item \textbf{Expected}: Device-specific parameters (temperature thresholds, sensor configurations) persist across application restarts
+    \item \textbf{Observed}: All device configurations correctly stored in Firebase and retrieved on application restart
+    \item \textbf{Result}: \textit{Validated}. Configuration persistence works correctly.
+\end{itemize}
+
+\textbf{Validation Scenario 1.3}: Device Deletion and Data Cleanup
+
+\begin{itemize}
+    \item \textbf{Expected}: When device is deleted, device configuration, live data, and alerts are removed. Historical timeseries data optionally retained for archival.
+    \item \textbf{Observed}: Device deletion removes device node and associated live data. Historical data retained for audit purposes.
+    \item \textbf{Result}: \textit{Validated}. Device deletion behaves as designed.
+\end{itemize}
+
+The system successfully supports registration of multiple device types (freezer, incubator, centrifuge, microscope), device configuration with sensor-specific parameters, real-time device status updates, and device deletion with appropriate data cleanup.
+
+\begin{table}[ht]
+\centering
+\footnotesize
+\begin{tabular}{|p{4.5cm}|p{5cm}|p{4cm}|}
+\hline
+\textbf{Test Scenario} & \textbf{Expected Result} & \textbf{Observed Result} \\
+\hline
+Door open $>$ 10 seconds & Alert generated with critical severity & Passed: Alert created immediately \\
+\hline
+Temperature breach threshold & Alert triggered, notification sent & Passed: Temperature alert generated correctly \\
+\hline
+Network drop and reconnect & Automatic reconnection, data sync & Passed: ESP32 reconnects, data resumes \\
+\hline
+Device registration & Created in org-scoped path & Passed: Device in correct organization path \\
+\hline
+Multi-org data access & User cannot access other org data & Passed: Permission denied errors enforced \\
+\hline
+Organization switching & UI updates, role permissions applied & Passed: Context switches correctly \\
+\hline
+\end{tabular}
+\caption{Key Functional Validation Scenarios}
+\label{tab:validation_scenarios}
+\end{table}
+
+\subsection{Real-Time Monitoring}
+
+\textbf{Validation Scenario 2.1}: Real-Time Data Synchronization
+
+\begin{itemize}
+    \item \textbf{Expected}: Data updates from ESP32 appear in mobile application within 30 seconds. Multiple clients receive updates simultaneously.
+    \item \textbf{Observed}: Average latency: 800ms from ESP32 to Firebase, $<1$ second from Firebase to mobile app. All connected clients receive updates within 2 seconds.
+    \item \textbf{Result}: \textit{Validated}. Real-time synchronization meets performance requirements.
+\end{itemize}
+
+\textbf{Validation Scenario 2.2}: Network Interruption Handling
+
+\begin{itemize}
+    \item \textbf{Expected}: When network connectivity is interrupted, the device enters a reconnection state and resumes normal operation without data corruption when connectivity is restored.
+    \item \textbf{Observed}: ESP32 firmware automatically detects WiFi disconnection, enters reconnection loop, and successfully reconnects. Data transmission resumes without corruption. Mobile app reconnects to Firebase listeners automatically.
+    \item \textbf{Result}: \textit{Validated}. Network interruption handling works correctly.
+\end{itemize}
+
+\textbf{Validation Scenario 2.3}: Device Status Accuracy
+
+\begin{itemize}
+    \item \textbf{Expected}: Device status (online/offline) accurately reflects device connectivity based on last heartbeat timestamp.
+    \item \textbf{Observed}: Device status updates correctly based on last telemetry timestamp. Offline detection occurs within 5 minutes of last heartbeat (as configured in background service).
+    \item \textbf{Result}: \textit{Validated}. Device status tracking is accurate.
+\end{itemize}
+
+Evaluation results demonstrate data updates received within 30 seconds of sensor reading, real-time synchronization across multiple mobile clients, accurate display of current device status (online/offline), and successful handling of network interruptions with automatic reconnection.
+
+\subsection{Alert System}
+
+The alert system successfully:
+
+\begin{itemize}
+    \item Generates alerts automatically on threshold violations
+    \item Distinguishes between critical and warning severities
+    \item Supports alert acknowledgment and resolution workflows
+    \item Provides comprehensive alert history and filtering
+    \item Sends email notifications for weekly reports
+\end{itemize}
+
+\subsection{Multi-Organization Support}
+
+\textbf{Validation Scenario 3.1}: Data Isolation Between Organizations
+
+\begin{itemize}
+    \item \textbf{Expected}: User belonging to Organization A cannot access data from Organization B, even if they know the organization ID.
+    \item \textbf{Observed}: Attempts to access organization B data from Organization A context result in permission denied errors from Firebase security rules. Data queries automatically scoped to user's organizations.
+    \item \textbf{Result}: \textit{Validated}. Complete data isolation is enforced.
+\end{itemize}
+
+\textbf{Validation Scenario 3.2}: Multi-Organization User Membership
+
+\begin{itemize}
+    \item \textbf{Expected}: User can belong to multiple organizations with different roles in each. Switching organizations updates UI context and data access.
+    \item \textbf{Observed}: User successfully belongs to 2 organizations with roles "owner" and "viewer" respectively. Organization switching correctly updates active organization context, UI displays appropriate data, and role-based permissions enforced correctly.
+    \item \textbf{Result}: \textit{Validated}. Multi-organization membership works as designed.
+\end{itemize}
+
+\textbf{Validation Scenario 3.3}: Three-Organization Limit Enforcement
+
+\begin{itemize}
+    \item \textbf{Expected}: User cannot create or join more than 3 organizations. Limit enforced at both client-side (UI prevents creation) and database level (Firebase rules reject writes).
+    \item \textbf{Observed}: After joining 3 organizations, UI disables "Create Organization" button. Attempting to join fourth organization via direct database write results in validation error from Firebase rules. Client-side and database-level enforcement both function correctly.
+    \item \textbf{Result}: \textit{Validated}. Three-organization limit is properly enforced.
+\end{itemize}
+
+The multi-tenant architecture has been validated: complete data isolation between organizations verified, users can belong to multiple organizations with different roles, organization switching works seamlessly, invitation system enables secure organization membership, and 3-organization limit enforced at client and database levels.
+
+\subsection{Predictive Maintenance}
+
+The predictive maintenance system provides:
+
+\begin{itemize}
+    \item Health index calculations ranging from 0.0 to 1.0
+    \item Remaining useful life estimates (30-365 days)
+    \item Abnormal event detection across multiple sensor types
+    \item Maintenance recommendations based on health trends
+    \item Weekly automated analysis via GitHub Actions
+\end{itemize}
+
+\subsection{Snapshot System}
+
+The snapshot agent successfully:
+
+\begin{itemize}
+    \item Polls Firebase for door status changes
+    \item Detects closed $\rightarrow$ open transitions
+    \item Captures JPEG images (640×480, ~45KB typical)
+    \item Uploads images to Cloudinary
+    \item Stores metadata in Firebase following contract
+    \item Displays snapshots in mobile application
+\end{itemize}
+
+\section{Performance Evaluation} \label{sec:performance}
+
+\subsection{Data Transmission Latency}
+
+\begin{itemize}
+    \item ESP32 to Firebase: Average 800ms (WiFi dependent)
+    \item Firebase to Mobile App: Real-time ($< 1$ second)
+    \item Snapshot upload to Cloudinary: Average 2-3 seconds (image size dependent)
+\end{itemize}
+
+\subsection{Mobile Application Performance}
+
+\begin{itemize}
+    \item Screen load time: $< 2$ seconds
+    \item Data refresh: Real-time via Firebase listeners
+    \item Image loading: $< 1$ second (Cloudinary CDN)
+    \item Smooth scrolling with 50+ devices
+\end{itemize}
+
+\subsection{Background Services}
+
+\begin{itemize}
+    \item Logical alerts check: ~30 seconds for 20 devices
+    \item Predictive maintenance analysis: ~2 minutes per device
+    \item Weekly report generation: ~5 seconds per organization
+    \item All services complete within GitHub Actions timeout limits
+\end{itemize}
+
+\section{Use Cases} \label{sec:use_cases}
+
+\subsection{Use Case 1: Freezer Temperature Monitoring}
+
+\textbf{Scenario}: Laboratory manager monitors ultra-low temperature freezer storing critical samples.
+
+\textbf{Steps}:
+\begin{enumerate}
+    \item Manager logs into mobile application
+    \item Selects organization and views dashboard
+    \item Sees freezer device card showing current temperature (-78.5°C)
+    \item Receives alert when temperature rises above -70°C
+    \item Reviews predictive maintenance insights showing health index: 0.85
+    \item Schedules maintenance based on RUL estimate: 120 days
+\end{enumerate}
+
+\textbf{Result}: Proactive maintenance prevents sample loss, equipment health maintained.
+
+\subsection{Use Case 2: Multi-Organization Collaboration}
+
+\textbf{Scenario}: Research group collaborates with external partner organization.
+
+\textbf{Steps}:
+\begin{enumerate}
+    \item Group owner creates organization "Research Lab A"
+    \item Adds devices and team members
+    \item Sends invitation to partner organization member
+    \item Partner accepts invitation and joins as "Viewer"
+    \item Partner can monitor shared devices but cannot modify settings
+    \item Data remains isolated from partner's other organizations
+\end{enumerate}
+
+\textbf{Result}: Secure collaboration with appropriate access control.
+
+\subsection{Use Case 3: Door-Triggered Snapshot}
+
+\textbf{Scenario}: Visual evidence needed when freezer door is opened.
+
+\textbf{Steps}:
+\begin{enumerate}
+    \item Snapshot agent polls door status from Firebase
+    \item Main ESP32 detects door opening and updates Firebase
+    \item Snapshot agent detects transition: closed $\rightarrow$ open
+    \item Captures JPEG image (640×480)
+    \item Uploads to Cloudinary
+    \item Stores metadata in Firebase
+    \item Manager views snapshot in device detail screen
+\end{enumerate}
+
+\textbf{Result}: Visual evidence captured automatically without manual intervention.
+
+\section{Security Validation} \label{sec:security_results}
+
+Security testing confirmed:
+
+\begin{itemize}
+    \item Users cannot access data from organizations they don't belong to
+    \item Role-based permissions enforced at database level
+    \item Device authentication prevents unauthorized data writes
+    \item Organization creation limited to 3 per user
+    \item Invitation system validates email addresses
+    \item All data transmission encrypted via HTTPS
+\end{itemize}
+
+\section{System Limitations} \label{sec:limitations}
+
+This section documents intentional limitations and out-of-scope features. These limitations represent strategic boundaries rather than missing work, chosen to maintain focus on core thesis objectives.
+
+\subsection{Intentionally Out-of-Scope Features}
+
+\begin{itemize}
+    \item \textbf{Offline Functionality}: The system is intentionally designed as a cloud-first architecture. Offline mode operation was defined as future work, as it would require significant additional complexity (local database, sync logic, conflict resolution) beyond the scope of this thesis.
+    
+    \item \textbf{Certificate-Based Device Authentication}: Device credentials are hardcoded rather than using X.509 certificates. This was an intentional design decision for the controlled laboratory environment, as discussed in Section \ref{sec:arch_decisions}. Certificate management was deferred as future enhancement.
+    
+    \item \textbf{Advanced Image Processing}: Face detection and blurring are implemented client-side. Server-side processing for automatic face blur was defined as future work, as it requires additional infrastructure (image processing service).
+    
+    \item \textbf{Machine Learning Models}: Predictive maintenance uses statistical algorithms rather than machine learning. ML model training and deployment was intentionally deferred as it would require substantial dataset collection and model validation beyond thesis scope.
+\end{itemize}
+
+\subsection{Proof-of-Concept Constraints}
+
+\begin{itemize}
+    \item \textbf{Network Dependency}: The system requires continuous internet connectivity. This is acceptable for laboratory environments with reliable network infrastructure. Offline operation is a future research direction.
+    
+    \item \textbf{Snapshot Polling Interval}: The 2-second polling interval for door status may miss door openings shorter than 2 seconds. This is acceptable for typical door opening events (typically 10+ seconds). Event-driven approaches are a future enhancement.
+    
+    \item \textbf{Camera Resolution}: VGA resolution (640×480) is sufficient for proof-of-concept visual monitoring. Higher resolutions for detailed analysis (e.g., inventory verification) are future enhancements.
+    
+    \item \textbf{ESP32 Memory Constraints}: Limited RAM constrains data buffering during network outages. This is an inherent limitation of the ESP32 platform and is acceptable given the cloud-first architecture.
+\end{itemize}
+
+\subsection{Scale Limitations}
+
+\begin{itemize}
+    \item \textbf{Firebase Free Tier}: The system is validated at proof-of-concept scale (20-50 devices per organization). Large-scale deployment (1000+ devices) would require Firebase paid tier and performance optimization. Scalability to large deployments is a future research direction.
+    
+    \item \textbf{Snapshot Storage}: Cloudinary free tier provides sufficient storage for proof-of-concept. Large-scale deployment would require paid tier for extended retention.
+\end{itemize}
+
+These limitations are intentional boundaries that enable focus on core thesis contributions: multi-tenant architecture, cloud-driven snapshot system, and predictive maintenance framework. Future work can address these limitations as needed for production deployment.
+

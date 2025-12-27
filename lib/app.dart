@@ -39,7 +39,9 @@ class BiotechLabApp extends StatelessWidget {
           // Listen to authentication state changes and restart DeviceProvider services
           WidgetsBinding.instance.addPostFrameCallback((_) {
             final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
-            if (authProvider.isAuthenticated) {
+            if (authProvider.isAuthenticated && authProvider.hasActiveOrganization) {
+              // Update organizationId before restarting services
+              deviceProvider.updateOrganizationId(authProvider.activeOrgId);
               deviceProvider.restartServices();
             } else {
               deviceProvider.stopServices();

@@ -1,0 +1,309 @@
+\chapter{Implementation}\label{chap:implementation}
+
+\section{Technology Stack} \label{sec:tech_implementation}
+
+\subsection{Frontend: Flutter Framework}
+
+The mobile and web application is built using Flutter 3.x with the following key dependencies:
+
+\begin{itemize}
+    \item \textbf{firebase\_core}: Firebase SDK integration
+    \item \textbf{firebase\_auth}: User and device authentication
+    \item \textbf{firebase\_database}: Realtime Database access
+    \item \textbf{provider}: State management
+    \item \textbf{flutter\_feather\_icons}: Modern icon library
+    \item \textbf{shared\_preferences}: Local storage for theme preferences
+\end{itemize}
+
+\subsection{Backend: Firebase Services}
+
+\begin{itemize}
+    \item \textbf{Firebase Realtime Database}: Primary data storage with real-time synchronization
+    \item \textbf{Firebase Authentication}: User and device account management
+    \item \textbf{Firebase Storage}: Image storage (for future use)
+    \item \textbf{Firebase Hosting}: Web application deployment
+\end{itemize}
+
+\subsection{Automation: GitHub Actions}
+
+Background services implemented as GitHub Actions workflows:
+
+\begin{itemize}
+    \item Node.js runtime environment
+    \item Firebase Admin SDK for database access
+    \item Nodemailer for email reports
+    \item Scheduled execution via cron syntax
+\end{itemize}
+
+\subsection{Image Management: Cloudinary}
+
+\begin{itemize}
+    \item REST API for image uploads
+    \item Unsigned upload presets for device authentication
+    \item Automatic folder organization
+    \item On-the-fly transformations
+\end{itemize}
+
+\section{ESP32 Firmware Implementation} \label{sec:esp32_impl}
+
+\subsection{Main Sensor Device Firmware}
+
+The main ESP32 firmware (for devices with sensors) implements the following key functions:
+
+\subsubsection{Sensor Reading}
+
+\begin{itemize}
+    \item \textbf{Temperature}: DS18B20 digital sensor with calibration offset
+    \item \textbf{Door Status}: Magnetic switch with pull-up resistor
+    \item \textbf{Additional Sensors}: Humidity, CO\textsubscript{2}, vibration, voltage (device-dependent)
+\end{itemize}
+
+\subsubsection{Data Transmission}
+
+Data is transmitted to Firebase in two formats:
+
+\begin{enumerate}
+    \item \textbf{Live Data}: Current device state updated every 30 seconds
+    \begin{verbatim}
+    /organizations/{orgId}/devices/{deviceId}/liveData
+    {
+      "timestamp": 1766775481000,
+      "status": "online",
+      "temperatureC": {"air": -78.5, "mass": -75.0},
+      "door": 1,  // 0=open, 1=closed
+      "doorStatus": "closed"
+    }
+    \end{verbatim}
+    
+    \item \textbf{Timeseries}: Historical data organized by date and time
+    \begin{verbatim}
+    /organizations/{orgId}/timeseries/{deviceId}/{YYYYMMDD}/{HHmm}
+    {
+      "timestamp": 1766775481000,
+      "deviceId": "20220000007549",
+      "temperatureC": {"air": -78.5, "mass": -75.0},
+      "doorStatus": "closed"
+    }
+    \end{verbatim}
+\end{enumerate}
+
+\subsubsection{Alert Generation}
+
+Alerts are generated when:
+
+\begin{itemize}
+    \item Temperature exceeds configured thresholds
+    \item Door remains open for extended duration ($>10$ seconds)
+    \item Sensor reading failures occur
+    \item Data transmission failures persist
+\end{itemize}
+
+\subsection{Snapshot Agent Firmware}
+
+The snapshot agent firmware implements a minimal polling-based system:
+
+\subsubsection{Camera Initialization}
+
+\begin{itemize}
+    \item OV2640 camera configuration
+    \item VGA resolution (640×480) for optimal file size
+    \item JPEG quality setting (10 = good quality, small size)
+    \item Single frame buffer (fb\_count = 1)
+\end{itemize}
+
+\subsubsection{Polling Mechanism}
+
+\begin{itemize}
+    \item Polls Firebase every 2 seconds
+    \item Reads: \texttt{/organizations/\{orgId\}/devices/\{deviceId\}/liveData/doorStatus}
+    \item Tracks previous state to detect transitions
+    \item Triggers capture only on \texttt{closed} $\rightarrow$ \texttt{open} transition
+\end{itemize}
+
+\subsubsection{Image Upload}
+
+\begin{itemize}
+    \item Captures JPEG frame using \texttt{esp\_camera\_fb\_get()}
+    \item Uploads to Cloudinary via HTTPS POST
+    \item Extracts \texttt{secure\_url} and \texttt{public\_id} from JSON response
+    \item Releases frame buffer after upload
+\end{itemize}
+
+\subsubsection{Metadata Storage}
+
+Writes snapshot metadata to Firebase following the DeviceSnapshot contract:
+
+\begin{verbatim}
+{
+  "url": "https://res.cloudinary.com/.../image.jpg",
+  "publicId": "device_snapshots/org123/device456/abc123",
+  "timestamp": 1766775481000,
+  "deviceId": "20220000007549",
+  "organizationId": "-GIU_MIGRATION_202501",
+  "trigger": "door_open",
+  "source": "esp32_snapshot_agent"
+}
+\end{verbatim}
+
+\section{Mobile Application Implementation} \label{sec:mobile_impl}
+
+\subsection{State Management}
+
+The application uses Provider pattern for state management:
+
+\subsubsection{AuthProvider}
+
+Manages user authentication and organization context:
+
+\begin{itemize}
+    \item User authentication state
+    \item Active organization ID
+    \item User's organization memberships
+    \item Role-based helper methods (\texttt{isOwner}, \texttt{isAdmin}, etc.)
+    \item Organization switching functionality
+\end{itemize}
+
+\subsubsection{DeviceProvider}
+
+Manages device data and telemetry:
+
+\begin{itemize}
+    \item Real-time device list
+    \item Alert management
+    \item Setup request handling
+    \item Organization-scoped data access
+\end{itemize}
+
+\subsubsection{ThemeService}
+
+Manages application theme:
+
+\begin{itemize}
+    \item Light/dark mode toggle
+    \item Theme persistence using SharedPreferences
+    \item Theme-aware color utilities
+\end{itemize}
+
+\subsection{Key User Interfaces}
+
+\subsubsection{Organizations Homepage}
+
+\begin{itemize}
+    \item Displays all user organizations
+    \item Shows pending invitations
+    \item Organization creation (with 3-organization limit)
+    \item Notification badges for new alerts/logs
+    \item User profile and logout options
+\end{itemize}
+
+\subsubsection{Enhanced Dashboard}
+
+\begin{itemize}
+    \item Real-time device cards with status indicators
+    \item Organization and user information display
+    \item Quick navigation to device details
+    \item Pull-to-refresh functionality
+\end{itemize}
+
+\subsubsection{Organization Management Screen}
+
+Four-tab interface:
+
+\begin{itemize}
+    \item \textbf{Members Tab}: View and manage organization members, change roles
+    \item \textbf{Invitations Tab}: Send, view, and revoke invitations
+    \item \textbf{Chat Tab}: Organization-wide group chat
+    \item \textbf{Info Tab}: Organization details, statistics, editing (owners only)
+\end{itemize}
+
+\subsubsection{Device Detail Screen}
+
+\begin{itemize}
+    \item Current telemetry display
+    \item Historical charts and graphs
+    \item Health metrics and predictive maintenance insights
+    \item Alert history
+    \item Snapshot gallery (when available)
+\end{itemize}
+
+\section{Background Services Implementation} \label{sec:background_impl}
+
+\subsection{Logical Alerts Service}
+
+Runs twice daily (8 AM and 8 PM UTC) via GitHub Actions:
+
+\begin{itemize}
+    \item Iterates through all organizations
+    \item Checks devices within each organization
+    \item Validates logical conditions:
+    \begin{itemize}
+        \item Door open/closed duration
+        \item Temperature range violations
+        \item Missing data detection
+        \item Device-specific conditions (CO\textsubscript{2}, humidity, vibration)
+        \item Clock drift detection
+        \item Sensor stuck detection
+        \item Telemetry rate anomalies
+    \end{itemize}
+    \item Creates alerts in organization-scoped path
+\end{itemize}
+
+\subsection{Predictive Maintenance Service}
+
+Runs weekly (Monday 2 AM UTC):
+
+\begin{itemize}
+    \item Analyzes last 7 days of timeseries data per organization
+    \item Detects abnormal behavior patterns
+    \item Calculates health indexes
+    \item Estimates remaining useful life
+    \item Generates maintenance predictions
+    \item Updates analytics: \texttt{/organizations/\{orgId\}/analytics/\{deviceId\}/}
+\end{itemize}
+
+\subsection{Weekly Alert Report Service}
+
+Runs every Monday at 8 AM UTC:
+
+\begin{itemize}
+    \item Gathers alerts from past week per organization
+    \item Generates HTML and plain text email reports
+    \item Includes organization name in subject and content
+    \item Sends to all organization members
+    \item Provides statistics and detailed alert lists
+\end{itemize}
+
+\section{Database Security Rules} \label{sec:security_impl}
+
+Firebase Realtime Database security rules enforce:
+
+\begin{itemize}
+    \item \textbf{Organization Access}: Users can only access their organizations
+    \item \textbf{Role Validation}: Role checks at database level
+    \item \textbf{Data Validation}: Schema validation for all writes
+    \item \textbf{Service Accounts}: Background services have appropriate permissions
+    \item \textbf{Organization Creation}: Rules allow authenticated users to create organizations (with 3-org limit)
+    \item \textbf{Invitation System}: Rules allow reading pending invites and accepting them
+\end{itemize}
+
+Key rule patterns:
+
+\begin{itemize}
+    \item \texttt{organizations/\$orgId}: Read if user is member or checking invites
+    \item \texttt{organizations/\$orgId/devices}: Write if user has appropriate role
+    \item \texttt{organizations/\$orgId/alerts}: Read if member, write if Tech or above
+    \item \texttt{userOrgs/\$userId}: Validate 3-organization limit
+\end{itemize}
+
+\section{Data Migration} \label{sec:migration_impl}
+
+Existing single-tenant data was migrated to multi-organization structure:
+
+\begin{itemize}
+    \item All root-level data moved under \texttt{/organizations/-GIU\_MIGRATION\_202501/}
+    \item User roles converted to organization memberships
+    \item Global \texttt{users} node maintained for authentication
+    \item \texttt{userOrgs} index created for efficient lookup
+    \item Migration script validated data integrity
+\end{itemize}
+
