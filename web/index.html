@@ -33,6 +33,21 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <script>
+    // Suppress console logs in production builds
+    (function() {
+      const isDebug = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      if (!isDebug) {
+        // Override console methods in production
+        console.log = function() {};
+        console.debug = function() {};
+        console.info = function() {};
+        console.warn = function() {};
+        // Keep console.error for critical errors
+        // console.error = function() {};
+      }
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
