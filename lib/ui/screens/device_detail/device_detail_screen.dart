@@ -6,7 +6,9 @@ import 'dart:math' show sqrt;
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_text.dart';
+import '../../../core/utils/theme_utils.dart';
 import '../../../data/models/device_model.dart';
+import '../../../data/models/device_snapshot_model.dart';
 import '../../../data/sources/rtdb_source.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../../../state/devices/device_provider.dart';
@@ -15,6 +17,7 @@ import '../device_config/device_configuration_screen.dart';
 import '../../widgets/device_image_widget.dart';
 import '../maintenance/probable_failures_screen.dart';
 import '../maintenance/abnormal_behavior_screen.dart';
+import '../devices/snapshot_setup_dialog.dart';
 
 class DeviceDetailScreen extends StatefulWidget {
   final DeviceModel device;
@@ -33,6 +36,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   bool _isLoadingTimeseries = false;
   Map<String, dynamic>? _latestTimeseriesEntry; // Latest data from timeseries for live display
   bool _isLoadingLatestData = false;
+  String? _lastLoadedOrgId; // Track which org we last loaded data for
   
   // Graph control states
   String _selectedChartHeight = 'Medium';
@@ -55,7 +59,9 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     super.initState();
     // Initialize RTDBSource with organizationId from AuthProvider
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    _lastLoadedOrgId = authProvider.activeOrgId;
     _rtdbSource = RTDBSource(organizationId: authProvider.activeOrgId);
+    print('📊 DeviceDetailScreen.initState: Initialized with org ${authProvider.activeOrgId}');
     _loadTimeseriesData();
     _loadLatestTimeseriesData(); // Load latest entry for live data display
     _loadHealthMetrics();
@@ -128,24 +134,44 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   Future<void> _loadTimeseriesData() async {
+    if (!mounted) return;
+    
     setState(() => _isLoadingTimeseries = true);
 
     try {
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
       final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
+      final orgId = authProvider.activeOrgId;
+      
+      print('📊 DeviceDetailScreen._loadTimeseriesData: Loading for device ${widget.device.id} in org $orgId');
+      
+      // Update RTDBSource if organization changed
+      if (orgId != _lastLoadedOrgId) {
+        _rtdbSource = RTDBSource(organizationId: orgId);
+        _lastLoadedOrgId = orgId;
+        print('📊 DeviceDetailScreen: Organization changed, updated RTDBSource to org $orgId');
+      }
+      
       final endDate = DateTime.now().add(const Duration(hours: 1));
       final startDate = _getStartDateForTimeRange(_selectedTimeRange);
       
+      print('📊 DeviceDetailScreen: Fetching timeseries from ${startDate} to ${endDate}');
       final data = await deviceProvider.getTimeseriesData(
-        widget.device.id,
+        widget.device.id!,
         startDate,
         endDate,
       );
       
-      setState(() => _timeseriesData = data);
-      _calculateTimeRangeAvailability();
+      print('📊 DeviceDetailScreen: Received ${data.length} timeseries entries');
       
-    } catch (e) {
+      if (mounted) {
+        setState(() => _timeseriesData = data);
+        _calculateTimeRangeAvailability();
+      }
+      
+    } catch (e, stackTrace) {
       print('❌ Error loading timeseries data: $e');
+      print('❌ Stack trace: $stackTrace');
     } finally {
       if (mounted) {
         setState(() => _isLoadingTimeseries = false);
@@ -364,8 +390,26 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
+    return Consumer<AuthProvider>(
+      builder: (context, authProvider, child) {
+        // Check if organization has changed and reload data if needed
+        final currentOrgId = authProvider.activeOrgId;
+        if (currentOrgId != null && currentOrgId != _lastLoadedOrgId) {
+          // Organization changed - reload data
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              _lastLoadedOrgId = currentOrgId;
+              _rtdbSource = RTDBSource(organizationId: currentOrgId);
+              print('📊 DeviceDetailScreen: Organization changed to $currentOrgId, reloading data...');
+              _loadTimeseriesData();
+              _loadLatestTimeseriesData();
+              _loadHealthMetrics();
+            }
+          });
+        }
+        
+        return Scaffold(
+          backgroundColor: context.themeBackground,
       appBar: AppBar(
         title: Text(
           widget.device.name ?? 'Unknown Device',
@@ -395,9 +439,13 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             _buildLiveData(),
             const SizedBox(height: 20),
             _buildHealthMetrics(),
+            const SizedBox(height: 20),
+            _buildSnapshotsSection(),
           ],
         ),
       ),
+        );
+      },
     );
   }
 
@@ -559,9 +607,9 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         Container(
           height: _getChartHeight(),
           decoration: BoxDecoration(
-            color: AppColors.background,
+            color: context.themeCardBackground,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border.withOpacity(0.3)),
+            border: Border.all(color: context.themeBorder.withOpacity(0.3)),
           ),
           child: Column(
             children: [
@@ -581,6 +629,542 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     );
   }
 
+  Widget _buildSnapshotsSection() {
+    final deviceId = widget.device.id;
+    if (deviceId == null) {
+      return const SizedBox.shrink();
+    }
+
+    return _InfoCard(
+      icon: Icons.camera_alt_rounded,
+      title: 'Device Snapshots',
+      children: [
+        const SizedBox(height: 20),
+        StreamBuilder<List<DeviceSnapshot>>(
+          stream: _rtdbSource.getSnapshotsStream(deviceId, limit: 10),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(32.0),
+                  child: CircularProgressIndicator(),
+                ),
+              );
+            }
+
+            if (snapshot.hasError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(32.0),
+                  child: Column(
+                    children: [
+                      Icon(Icons.error_outline, color: AppColors.error, size: 48),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Error loading snapshots',
+                        style: TextStyle(color: context.themeTextSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            final snapshots = snapshot.data ?? [];
+
+            if (snapshots.isEmpty) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(32.0),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.camera_alt_outlined,
+                        size: 48,
+                        color: context.themeTextSecondary,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'No snapshots available',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                          color: context.themeTextPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Snapshots will appear here when the ESP32-CAM captures images',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: context.themeTextSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            // Show latest snapshot prominently
+            final latestSnapshot = snapshots.first;
+            final otherSnapshots = snapshots.length > 1 ? snapshots.sublist(1) : [];
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Latest snapshot (large)
+                Text(
+                  'Latest Snapshot',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: context.themeTextPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _buildSnapshotCard(latestSnapshot, isLatest: true),
+                if (otherSnapshots.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Recent Snapshots (${otherSnapshots.length})',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: context.themeTextPrimary,
+                        ),
+                      ),
+                      if (snapshots.length > 10)
+                        TextButton(
+                          onPressed: () {
+                            // TODO: Navigate to full gallery
+                          },
+                          child: Text(
+                            'View All',
+                            style: TextStyle(color: AppColors.primary),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Gallery grid
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                      childAspectRatio: 1,
+                    ),
+                    itemCount: otherSnapshots.length > 9 ? 9 : otherSnapshots.length,
+                    itemBuilder: (context, index) {
+                      return _buildSnapshotThumbnail(otherSnapshots[index]);
+                    },
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSnapshotCard(DeviceSnapshot snapshot, {bool isLatest = false}) {
+    return GestureDetector(
+      onTap: () {
+        // TODO: Show full screen image viewer
+        _showSnapshotDialog(snapshot);
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: context.themeBorder.withOpacity(0.3),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: context.isDarkMode
+                  ? Colors.black.withOpacity(0.3)
+                  : Colors.black.withOpacity(0.1),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Stack(
+            children: [
+              // Image
+              Image.network(
+                isLatest
+                    ? snapshot.getResizedUrl(width: 800, height: 600)
+                    : snapshot.getThumbnailUrl(size: 400),
+                width: double.infinity,
+                height: isLatest ? 300 : 200,
+                fit: BoxFit.cover,
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return Container(
+                    width: double.infinity,
+                    height: isLatest ? 300 : 200,
+                    color: context.themeCardBackground,
+                    child: Center(
+                      child: CircularProgressIndicator(
+                        value: loadingProgress.expectedTotalBytes != null
+                            ? loadingProgress.cumulativeBytesLoaded /
+                                loadingProgress.expectedTotalBytes!
+                            : null,
+                      ),
+                    ),
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  return Container(
+                    width: double.infinity,
+                    height: isLatest ? 300 : 200,
+                    color: context.themeCardBackground,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.broken_image,
+                          size: 48,
+                          color: context.themeTextSecondary,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Failed to load image',
+                          style: TextStyle(
+                            color: context.themeTextSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              // Overlay with timestamp
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withOpacity(0.7),
+                      ],
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.access_time,
+                        size: 14,
+                        color: Colors.white.withOpacity(0.9),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _formatSnapshotTime(snapshot.dateTime),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      if (isLatest)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text(
+                            'LATEST',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSnapshotThumbnail(DeviceSnapshot snapshot) {
+    return GestureDetector(
+      onTap: () => _showSnapshotDialog(snapshot),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: context.themeBorder.withOpacity(0.3),
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Stack(
+            children: [
+              Image.network(
+                snapshot.getThumbnailUrl(size: 200),
+                width: double.infinity,
+                height: double.infinity,
+                fit: BoxFit.cover,
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return Container(
+                    color: context.themeCardBackground,
+                    child: Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: loadingProgress.expectedTotalBytes != null
+                              ? loadingProgress.cumulativeBytesLoaded /
+                                  loadingProgress.expectedTotalBytes!
+                              : null,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  return Container(
+                    color: context.themeCardBackground,
+                    child: Icon(
+                      Icons.broken_image,
+                      size: 24,
+                      color: context.themeTextSecondary,
+                    ),
+                  );
+                },
+              ),
+              // Timestamp overlay
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withOpacity(0.6),
+                      ],
+                    ),
+                  ),
+                  child: Text(
+                    _formatSnapshotTime(snapshot.dateTime, short: true),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showSnapshotDialog(DeviceSnapshot snapshot) {
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          children: [
+            // Full screen image
+            Center(
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4.0,
+                child: Image.network(
+                  snapshot.url,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return Container(
+                      width: double.infinity,
+                      height: double.infinity,
+                      color: Colors.black87,
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          value: loadingProgress.expectedTotalBytes != null
+                              ? loadingProgress.cumulativeBytesLoaded /
+                                  loadingProgress.expectedTotalBytes!
+                              : null,
+                          valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                        ),
+                      ),
+                    );
+                  },
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      width: double.infinity,
+                      height: double.infinity,
+                      color: Colors.black87,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.broken_image, color: Colors.white, size: 64),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Failed to load image',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            // Close button
+            Positioned(
+              top: 16,
+              right: 16,
+              child: IconButton(
+                icon: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.5),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.close, color: Colors.white),
+                ),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+            // Info bar at bottom
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withOpacity(0.8),
+                    ],
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.access_time,
+                          size: 16,
+                          color: Colors.white.withOpacity(0.9),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _formatSnapshotTime(snapshot.dateTime),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.camera_alt,
+                          size: 16,
+                          color: Colors.white.withOpacity(0.9),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Captured by ESP32-CAM Snapshot Agent',
+                            style: TextStyle(
+                              color: Colors.white.withOpacity(0.8),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatSnapshotTime(DateTime dateTime, {bool short = false}) {
+    final now = DateTime.now();
+    final difference = now.difference(dateTime);
+
+    if (difference.inDays > 7) {
+      return short
+          ? '${dateTime.day}/${dateTime.month}'
+          : '${dateTime.day}/${dateTime.month}/${dateTime.year} ${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}';
+    } else if (difference.inDays > 0) {
+      return short
+          ? '${difference.inDays}d ago'
+          : '${difference.inDays} day${difference.inDays > 1 ? 's' : ''} ago';
+    } else if (difference.inHours > 0) {
+      return short
+          ? '${difference.inHours}h ago'
+          : '${difference.inHours} hour${difference.inHours > 1 ? 's' : ''} ago';
+    } else if (difference.inMinutes > 0) {
+      return short
+          ? '${difference.inMinutes}m ago'
+          : '${difference.inMinutes} minute${difference.inMinutes > 1 ? 's' : ''} ago';
+    } else {
+      return short ? 'Just now' : 'Just now';
+    }
+  }
+
   Widget _buildLoadingIndicator() {
     return SizedBox(
       height: 200,
@@ -592,7 +1176,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             const SizedBox(height: 8),
             Text(
               'Loading chart data...',
-              style: TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: context.themeTextSecondary),
             ),
           ],
         ),
@@ -607,16 +1191,16 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.analytics_outlined, color: AppColors.textSecondary, size: 48),
+            Icon(Icons.analytics_outlined, color: context.themeTextSecondary, size: 48),
             const SizedBox(height: 16),
             Text(
               'No chart data available',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 16),
+              style: TextStyle(color: context.themeTextSecondary, fontSize: 16),
             ),
             const SizedBox(height: 8),
             Text(
               'Wait for data collection to complete',
-              style: TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: context.themeTextSecondary),
             ),
           ],
         ),
@@ -628,19 +1212,19 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
       decoration: BoxDecoration(
-        color: AppColors.background.withOpacity(0.5),
+        color: context.themeBackground.withOpacity(0.5),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border.withOpacity(0.2)),
+        border: Border.all(color: context.themeBorder.withOpacity(0.2)),
       ),
       child: Row(
         children: [
-          Icon(Icons.height, size: 16, color: AppColors.textSecondary),
+          Icon(Icons.height, size: 16, color: context.themeTextSecondary),
           const SizedBox(width: 8),
           Text(
             'Chart Height:',
             style: TextStyle(
               fontSize: 12,
-              color: AppColors.textSecondary,
+              color: context.themeTextSecondary,
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -664,10 +1248,10 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary : AppColors.background,
+          color: isSelected ? AppColors.primary : context.themeBackground,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.border.withOpacity(0.3),
+            color: isSelected ? AppColors.primary : context.themeBorder.withOpacity(0.3),
             width: isSelected ? 2 : 1,
           ),
         ),
@@ -676,7 +1260,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
           style: TextStyle(
             fontSize: 11,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-            color: isSelected ? Colors.white : AppColors.textPrimary,
+            color: isSelected ? Colors.white : context.themeTextPrimary,
           ),
         ),
       ),
@@ -714,13 +1298,13 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                 if (_isLoadingLatestData)
                   const CircularProgressIndicator()
                 else ...[
-                  Icon(Icons.sensors_off_rounded, size: 48, color: AppColors.textSecondary.withOpacity(0.5)),
+                  Icon(Icons.sensors_off_rounded, size: 48, color: context.themeTextSecondary.withOpacity(0.5)),
                   const SizedBox(height: 12),
-                  Text(AppText.noLiveDataAvailable, style: TextStyle(color: AppColors.textSecondary)),
+                  Text(AppText.noLiveDataAvailable, style: TextStyle(color: context.themeTextSecondary)),
                   const SizedBox(height: 8),
                   Text(
                     'Checking timeseries data...',
-                    style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                    style: TextStyle(color: context.themeTextSecondary, fontSize: 12),
                   ),
                 ],
               ],
@@ -739,7 +1323,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
           if (timeseriesData != null && liveData == null)
             Tooltip(
               message: 'Data from timeseries (latest entry)',
-              child: Icon(Icons.history, color: AppColors.textSecondary, size: 18),
+              child: Icon(Icons.history, color: context.themeTextSecondary, size: 18),
             ),
           const SizedBox(width: 8),
           IconButton(
@@ -1039,7 +1623,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
+                color: context.themeTextPrimary,
               ),
             ),
             const Spacer(),
@@ -1182,7 +1766,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
               '+ ${allPredictions.length - 3} more',
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
                 fontStyle: FontStyle.italic,
               ),
             ),
@@ -1231,7 +1815,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
+                color: context.themeTextPrimary,
               ),
             ),
             const Spacer(),
@@ -1319,7 +1903,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
               '+ ${_abnormalBehaviors.length - 3} more',
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
                 fontStyle: FontStyle.italic,
               ),
             ),
@@ -1368,7 +1952,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   }
 
   Color _getHealthColor(double? value, {required double goodThreshold, required double fairThreshold}) {
-    if (value == null) return AppColors.textSecondary;
+    if (value == null) return context.themeTextSecondary;
     return value > goodThreshold ? AppColors.healthGood 
          : value > fairThreshold ? AppColors.healthFair 
          : AppColors.healthPoor;
@@ -1571,7 +2155,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             const SizedBox(height: 8),
             Text(
               'Graph cannot be generated with ${readings.length} data points:',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              style: TextStyle(color: context.themeTextSecondary, fontSize: 13),
             ),
             const SizedBox(height: 8),
             
@@ -1587,9 +2171,9 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                 margin: EdgeInsets.only(bottom: index < readings.length - 1 ? 6 : 0),
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.background,
+                  color: context.themeBackground,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.border.withOpacity(0.3)),
+                  border: Border.all(color: context.themeBorder.withOpacity(0.3)),
                 ),
                 child: Row(
                   children: [
@@ -1605,7 +2189,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                           ),
                           Text(
                             '${timestamp.day}/${timestamp.month}/${timestamp.year}',
-                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                            style: TextStyle(color: context.themeTextSecondary, fontSize: 12),
                           ),
                         ],
                       ),
@@ -1627,7 +2211,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                           ),
                           Text(
                             _selectedMetric,
-                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                            style: TextStyle(color: context.themeTextSecondary, fontSize: 12),
                           ),
                         ],
                       ),
@@ -1666,9 +2250,9 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: context.themeBackground,
         border: Border(
-          bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+          bottom: BorderSide(color: context.themeBorder.withOpacity(0.3)),
         ),
       ),
       child: Column(
@@ -1682,7 +2266,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                 child: Text(
                   'Data: $densityLevel • $dataPoints points',
                   style: TextStyle(
-                    color: AppColors.textSecondary,
+                    color: context.themeTextSecondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
@@ -1708,7 +2292,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             child: Text(
               '${_formatDateTimeForRange(startTime)} - ${_formatDateTimeForRange(endTime)}',
               style: TextStyle(
-                color: AppColors.textSecondary.withOpacity(0.8),
+                color: context.themeTextSecondary.withOpacity(0.8),
                 fontSize: 10,
               ),
             ),
@@ -1735,11 +2319,11 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.analytics_outlined, color: AppColors.textSecondary, size: 48),
+            Icon(Icons.analytics_outlined, color: context.themeTextSecondary, size: 48),
             const SizedBox(height: 16),
             Text(
               'No chart data available',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 16),
+              style: TextStyle(color: context.themeTextSecondary, fontSize: 16),
             ),
           ],
         ),
@@ -1774,8 +2358,8 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
           borderData: FlBorderData(
             show: !isCompact, // Hide border in compact view for more space
             border: Border(
-              left: BorderSide(color: AppColors.border.withOpacity(0.3)),
-              bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+              left: BorderSide(color: context.themeBorder.withOpacity(0.3)),
+              bottom: BorderSide(color: context.themeBorder.withOpacity(0.3)),
               top: BorderSide.none,
               right: BorderSide.none,
             ),
@@ -1918,13 +2502,13 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       drawHorizontalLine: true,
       getDrawingHorizontalLine: (value) {
         return FlLine(
-          color: AppColors.border.withOpacity(0.1),
+          color: context.themeBorder.withOpacity(0.1),
           strokeWidth: 1,
         );
       },
       getDrawingVerticalLine: (value) {
         return FlLine(
-          color: AppColors.border.withOpacity(0.1),
+          color: context.themeBorder.withOpacity(0.1),
           strokeWidth: 1,
         );
       },
@@ -1981,14 +2565,14 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         
         // For other metrics, show fewer grid lines for cleaner look
         return FlLine(
-          color: AppColors.border.withOpacity(0.1),
+          color: context.themeBorder.withOpacity(0.1),
           strokeWidth: 0.5,
         );
       },
       getDrawingVerticalLine: (value) {
         // Show fewer vertical lines for cleaner look
         return FlLine(
-          color: AppColors.border.withOpacity(0.05),
+          color: context.themeBorder.withOpacity(0.05),
           strokeWidth: 0.3,
         );
       },
@@ -2034,7 +2618,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             return Text(
               '${value.toStringAsFixed(1)}${metricConfig.unit}',
               style: TextStyle(
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
                 fontSize: isCompact ? 9 : 11,
                 fontWeight: FontWeight.w500,
               ),
@@ -2081,7 +2665,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                   return Text(
                     label,
                     style: TextStyle(
-                      color: AppColors.textPrimary,
+                      color: context.themeTextPrimary,
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
                     ),
@@ -2117,7 +2701,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                       Text(
                         parts[0],
                         style: TextStyle(
-                          color: AppColors.textPrimary,
+                          color: context.themeTextPrimary,
                           fontSize: 9,
                           fontWeight: FontWeight.w600,
                         ),
@@ -2125,7 +2709,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                       Text(
                         parts[1],
                         style: TextStyle(
-                          color: AppColors.textSecondary,
+                          color: context.themeTextSecondary,
                           fontSize: 8,
                         ),
                       ),
@@ -2136,7 +2720,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                 return Text(
                   label,
                   style: TextStyle(
-                    color: AppColors.textPrimary,
+                    color: context.themeTextPrimary,
                     fontSize: 9,
                     fontWeight: FontWeight.w600,
                   ),
@@ -2330,10 +2914,10 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     return LineTouchData(
       enabled: true,
       touchTooltipData: LineTouchTooltipData(
-        getTooltipColor: (touchedSpot) => AppColors.background,
+        getTooltipColor: (touchedSpot) => context.themeBackground,
         tooltipRoundedRadius: 8,
         tooltipPadding: const EdgeInsets.all(12),
-        tooltipBorder: BorderSide(color: AppColors.border, width: 1),
+        tooltipBorder: BorderSide(color: context.themeBorder, width: 1),
         getTooltipItems: (List<LineBarSpot> touchedSpots) {
           return touchedSpots.map((LineBarSpot touchedSpot) {
             final index = (touchedSpot.x).round();
@@ -2359,7 +2943,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
               return LineTooltipItem(
                 '$dateStr $timeStr\n${_selectedMetric}: $valueStr${metricConfig.unit}',
                 TextStyle(
-                  color: AppColors.textPrimary,
+                  color: context.themeTextPrimary,
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
                 ),
@@ -2566,8 +3150,8 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
           borderData: FlBorderData(
             show: true,
             border: Border(
-              left: BorderSide(color: AppColors.border.withOpacity(0.3)),
-              bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+              left: BorderSide(color: context.themeBorder.withOpacity(0.3)),
+              bottom: BorderSide(color: context.themeBorder.withOpacity(0.3)),
               top: BorderSide.none,
               right: BorderSide.none,
             ),
@@ -2685,7 +3269,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
           children: [
             Text(
               'Enter number of days',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+              style: TextStyle(color: context.themeTextSecondary, fontSize: 14),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -2709,7 +3293,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+            child: Text('Cancel', style: TextStyle(color: context.themeTextSecondary)),
           ),
           ElevatedButton(
             onPressed: () {
@@ -2821,7 +3405,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       ),
       child: Column(
         children: [
-          Text(label, style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+          Text(label, style: TextStyle(fontSize: 11, color: context.themeTextSecondary)),
           Text(
             '$value$unit',
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
@@ -2855,7 +3439,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                 label,
                 style: TextStyle(
                   fontSize: 12,
-                  color: AppColors.textSecondary,
+                  color: context.themeTextSecondary,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -2900,7 +3484,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                   label,
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.textSecondary,
+                    color: context.themeTextSecondary,
                     fontWeight: FontWeight.w500,
                   ),
                   maxLines: 2,
@@ -2933,6 +3517,13 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       MaterialPageRoute(
         builder: (context) => DeviceConfigurationScreen(device: widget.device),
       ),
+    );
+  }
+
+  void _showSnapshotSetupDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => SnapshotSetupDialog(device: widget.device),
     );
   }
 
@@ -2969,11 +3560,65 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
               _buildQuickConfigChip('Device Name', Icons.label_rounded, () => _showQuickEditDialog('name')),
               _buildQuickConfigChip('Location', Icons.location_on_rounded, () => _showQuickEditDialog('location')),
               _buildQuickConfigChip('Data Source', Icons.data_usage_rounded, () => _showQuickEditDialog('dataSource')),
+              _buildSnapshotChip(),
               _buildQuickConfigChip('Full Config', Icons.settings_rounded, () => _navigateToDeviceConfig()),
             ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSnapshotChip() {
+    final deviceId = widget.device.id;
+    if (deviceId == null) {
+      return const SizedBox.shrink();
+    }
+
+    return StreamBuilder<List<DeviceSnapshot>>(
+      stream: _rtdbSource.getSnapshotsStream(deviceId),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          // Show setup button while loading
+          return _buildQuickConfigChip(
+            'Setup Snapshot',
+            Icons.camera_alt_rounded,
+            () => _showSnapshotSetupDialog(),
+          );
+        }
+
+        final snapshots = snapshot.data ?? [];
+        final hasSnapshots = snapshots.isNotEmpty;
+        final count = snapshots.length;
+        
+        if (hasSnapshots) {
+          // View Snapshots button with count
+          return _buildQuickConfigChip(
+            'View Snapshots${count > 0 ? ' ($count)' : ''}',
+            Icons.camera_alt_rounded,
+            () {
+              // Scroll to snapshots section - it's already visible on the same screen
+              Future.delayed(const Duration(milliseconds: 100), () {
+                final scrollController = PrimaryScrollController.of(context);
+                if (scrollController != null && scrollController.hasClients) {
+                  scrollController.animateTo(
+                    scrollController.position.maxScrollExtent,
+                    duration: const Duration(milliseconds: 500),
+                    curve: Curves.easeInOut,
+                  );
+                }
+              });
+            },
+          );
+        } else {
+          // Setup Snapshot button
+          return _buildQuickConfigChip(
+            'Setup Snapshot',
+            Icons.camera_alt_rounded,
+            () => _showSnapshotSetupDialog(),
+          );
+        }
+      },
     );
   }
 
@@ -3061,7 +3706,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
               const SizedBox(height: 8),
               Text(
                 'Example: /devices/{deviceId}/liveData',
-                style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                style: TextStyle(color: context.themeTextSecondary, fontSize: 12),
               ),
             ],
           ],
@@ -3069,7 +3714,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+            child: Text('Cancel', style: TextStyle(color: context.themeTextSecondary)),
           ),
           ElevatedButton(
             onPressed: () {
@@ -3244,11 +3889,12 @@ class _InfoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.themeCardBackground,
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: context.themeBorder.withOpacity(0.3)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: context.isDarkMode ? Colors.black.withOpacity(0.3) : Colors.black.withOpacity(0.05),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -3271,7 +3917,7 @@ class _InfoCard extends StatelessWidget {
                   child: Icon(icon, color: AppColors.primary, size: 20),
                 ),
                 const SizedBox(width: 12),
-                Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: context.themeTextPrimary)),
                 if (trailing != null) ...[
                   const Spacer(),
                   trailing!,
@@ -3302,10 +3948,10 @@ class _InfoRow extends StatelessWidget {
             width: 120,
             child: Text(
               '$label:',
-              style: TextStyle(fontWeight: FontWeight.w500, color: AppColors.textSecondary),
+              style: TextStyle(fontWeight: FontWeight.w500, color: context.themeTextSecondary),
             ),
           ),
-          Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w600))),
+          Expanded(child: Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: context.themeTextPrimary))),
         ],
       ),
     );
@@ -3329,7 +3975,7 @@ class _DropdownCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        border: Border.all(color: context.themeBorder.withOpacity(0.3)),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -3337,12 +3983,17 @@ class _DropdownCard extends StatelessWidget {
           child: DropdownButton<String>(
             value: value,
             isExpanded: true,
-            icon: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary),
+            style: const TextStyle(
+              color: Colors.black87,
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+            ),
+            icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.themeTextSecondary),
             items: items.map((item) {
               if (item is String) {
                 return DropdownMenuItem(
                   value: item,
-                  child: Text(item, style: TextStyle(color: AppColors.textPrimary)),
+                  child: Text(item, style: TextStyle(color: context.themeTextPrimary)),
                 );
               } else if (item is _DropdownItem) {
                 return item.build();

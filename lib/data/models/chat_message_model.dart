@@ -6,6 +6,7 @@ class ChatMessage {
   final String message;
   final DateTime timestamp;
   final String? userEmail;
+  final bool isSystem;
 
   ChatMessage({
     required this.id,
@@ -15,6 +16,7 @@ class ChatMessage {
     required this.message,
     required this.timestamp,
     this.userEmail,
+    this.isSystem = false,
   });
 
   factory ChatMessage.fromMap(Map<String, dynamic> map, String id) {
@@ -26,6 +28,7 @@ class ChatMessage {
       message: map['message'] ?? '',
       timestamp: DateTime.fromMillisecondsSinceEpoch(map['timestamp'] ?? 0),
       userEmail: map['userEmail'],
+      isSystem: map['isSystem'] ?? false,
     );
   }
 
@@ -37,6 +40,7 @@ class ChatMessage {
       'message': message,
       'timestamp': timestamp.millisecondsSinceEpoch,
       if (userEmail != null) 'userEmail': userEmail,
+      'isSystem': isSystem,
     };
   }
 
@@ -48,6 +52,7 @@ class ChatMessage {
     String? message,
     DateTime? timestamp,
     String? userEmail,
+    bool? isSystem,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -57,6 +62,7 @@ class ChatMessage {
       message: message ?? this.message,
       timestamp: timestamp ?? this.timestamp,
       userEmail: userEmail ?? this.userEmail,
+      isSystem: isSystem ?? this.isSystem,
     );
   }
 }

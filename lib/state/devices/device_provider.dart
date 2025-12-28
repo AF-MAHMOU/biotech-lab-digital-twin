@@ -836,17 +836,33 @@ class DeviceProvider with ChangeNotifier {
       
       List<Map<String, dynamic>> allTimeseriesData = [];
       
+      print('📊 DeviceProvider.getRecentTimeseriesData: Checking ${_devices.length} devices');
+      
       // Get timeseries data for each device
       for (final device in _devices) {
-        final deviceData = await _rtdbSource.getTimeseriesData(device.id, yesterday, now);
-        allTimeseriesData.addAll(deviceData);
+        if (device.id == null || device.id!.isEmpty) {
+          print('⚠️ DeviceProvider: Skipping device with null/empty ID: ${device.name}');
+          continue;
+        }
+        
+        try {
+          print('📊 DeviceProvider: Fetching timeseries for device ${device.id} (${device.name})');
+          final deviceData = await _rtdbSource.getTimeseriesData(device.id!, yesterday, now);
+          print('📊 DeviceProvider: Got ${deviceData.length} timeseries entries for device ${device.id}');
+          allTimeseriesData.addAll(deviceData);
+        } catch (e) {
+          print('❌ DeviceProvider: Error fetching timeseries for device ${device.id}: $e');
+        }
       }
       
       // Sort by timestamp (newest first)
       allTimeseriesData.sort((a, b) => (b['timestamp'] as int).compareTo(a['timestamp'] as int));
       
+      print('✅ DeviceProvider.getRecentTimeseriesData: Returning ${allTimeseriesData.length} total entries');
       return allTimeseriesData;
-    } catch (e) {
+    } catch (e, stackTrace) {
+      print('❌ DeviceProvider.getRecentTimeseriesData error: $e');
+      print('❌ Stack trace: $stackTrace');
       _error = e.toString();
       notifyListeners();
       return [];

@@ -22,14 +22,212 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _currentIndex = 0;
 
-  final List<Widget> _screens = [
+  // All users see the same screens, Organization tab included
+  List<Widget> get _screens => [
     const EnhancedDashboardScreen(), // Index 0: Dashboard
     const DevicesScreen(),           // Index 1: Devices  
-    const MaintenanceHomepage(),       // Index 2: Maintenance
+    const MaintenanceHomepage(),     // Index 2: Maintenance
     const OrganizationManagementScreen(), // Index 3: Organization
     const LogsScreen(),              // Index 4: Logs
     const SettingsScreen(),         // Index 5: Settings
   ];
+
+  List<BottomNavigationBarItem> _getNavItems(BuildContext context) {
+    return [
+        // Index 0: Dashboard
+        BottomNavigationBarItem(
+          icon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: _currentIndex == 0 
+                  ? AppColors.primary.withOpacity(0.1)
+                  : Colors.transparent,
+            ),
+            child: Icon(
+              Icons.dashboard_rounded,
+              size: 24,
+              color: _currentIndex == 0 
+                  ? AppColors.primary
+                  : AppColors.textSecondary.withOpacity(0.6),
+            ),
+          ),
+          activeIcon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: AppColors.primary.withOpacity(0.1),
+            ),
+            child: const Icon(
+              Icons.dashboard_rounded,
+              size: 24,
+              color: AppColors.primary,
+            ),
+          ),
+          label: 'Dashboard',
+        ),
+        // Index 1: Devices
+        BottomNavigationBarItem(
+          icon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: _currentIndex == 1
+                  ? AppColors.primary.withOpacity(0.1)
+                  : Colors.transparent,
+            ),
+            child: Icon(
+              Icons.devices_rounded,
+              size: 24,
+              color: _currentIndex == 1 
+                  ? AppColors.primary
+                  : AppColors.textSecondary.withOpacity(0.6),
+            ),
+          ),
+          activeIcon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: AppColors.primary.withOpacity(0.1),
+            ),
+            child: const Icon(
+              Icons.devices_rounded,
+              size: 24,
+              color: AppColors.primary,
+            ),
+          ),
+          label: 'Devices',
+        ),
+        // Index 2: Maintenance
+        BottomNavigationBarItem(
+          icon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: _currentIndex == 2
+                  ? AppColors.primary.withOpacity(0.1)
+                  : Colors.transparent,
+            ),
+            child: Icon(
+              Icons.build_rounded,
+              size: 24,
+              color: _currentIndex == 2 
+                  ? AppColors.primary
+                  : AppColors.textSecondary.withOpacity(0.6),
+            ),
+          ),
+          activeIcon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: AppColors.primary.withOpacity(0.1),
+            ),
+            child: const Icon(
+              Icons.build_rounded,
+              size: 24,
+              color: AppColors.primary,
+            ),
+          ),
+          label: 'Maintenance',
+        ),
+        // Index 3: Organization (always shown)
+        BottomNavigationBarItem(
+          icon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: _currentIndex == 3 
+                  ? AppColors.primary.withOpacity(0.1)
+                  : Colors.transparent,
+            ),
+            child: Icon(
+              Icons.business_center_rounded,
+              size: 24,
+              color: _currentIndex == 3 
+                  ? AppColors.primary
+                  : AppColors.textSecondary.withOpacity(0.6),
+            ),
+          ),
+          activeIcon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: AppColors.primary.withOpacity(0.1),
+            ),
+            child: const Icon(
+              Icons.business_center_rounded,
+              size: 24,
+              color: AppColors.primary,
+            ),
+          ),
+          label: 'Org',
+        ),
+        // Index 4: Logs
+        BottomNavigationBarItem(
+          icon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: _currentIndex == 4 
+                  ? AppColors.primary.withOpacity(0.1)
+                  : Colors.transparent,
+            ),
+            child: Icon(
+              Icons.history_rounded,
+              size: 24,
+              color: _currentIndex == 4 
+                  ? AppColors.primary
+                  : AppColors.textSecondary.withOpacity(0.6),
+            ),
+          ),
+          activeIcon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: AppColors.primary.withOpacity(0.1),
+            ),
+            child: const Icon(
+              Icons.history_rounded,
+              size: 24,
+              color: AppColors.primary,
+            ),
+          ),
+          label: 'Logs',
+        ),
+        // Index 5: Settings
+        BottomNavigationBarItem(
+          icon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: _currentIndex == 5 
+                  ? AppColors.primary.withOpacity(0.1)
+                  : Colors.transparent,
+            ),
+            child: Icon(
+              Icons.settings_rounded,
+              size: 24,
+              color: _currentIndex == 5 
+                  ? AppColors.primary
+                  : AppColors.textSecondary.withOpacity(0.6),
+            ),
+          ),
+          activeIcon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: AppColors.primary.withOpacity(0.1),
+            ),
+            child: const Icon(
+              Icons.settings_rounded,
+              size: 24,
+              color: AppColors.primary,
+            ),
+          ),
+          label: 'Settings',
+        ),
+      ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +273,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           return const OrganizationsHomepage();
         }
 
+        // Reset index if it's out of bounds
+        if (_currentIndex >= _screens.length) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              setState(() {
+                _currentIndex = 0;
+              });
+            }
+          });
+        }
+
         return Scaffold(
           backgroundColor: context.themeSurface,
           body: IndexedStack(
@@ -118,200 +327,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 ),
                 showSelectedLabels: true,
                 showUnselectedLabels: true,
-                items: [
-                  // Index 0: Dashboard
-                  BottomNavigationBarItem(
-                    icon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: _currentIndex == 0 
-                            ? AppColors.primary.withOpacity(0.1)
-                            : Colors.transparent,
-                      ),
-                      child: Icon(
-                        Icons.dashboard_rounded,
-                        size: 24,
-                        color: _currentIndex == 0 
-                            ? AppColors.primary
-                            : AppColors.textSecondary.withOpacity(0.6),
-                      ),
-                    ),
-                    activeIcon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: AppColors.primary.withOpacity(0.1),
-                      ),
-                      child: Icon(
-                        Icons.dashboard_rounded,
-                        size: 24,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    label: 'Dashboard',
-                  ),
-                  // Index 1: Devices
-                  BottomNavigationBarItem(
-                    icon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: _currentIndex == 1
-                            ? AppColors.primary.withOpacity(0.1)
-                            : Colors.transparent,
-                      ),
-                      child: Icon(
-                        Icons.devices_rounded,
-                        size: 24,
-                        color: _currentIndex == 1 
-                            ? AppColors.primary
-                            : AppColors.textSecondary.withOpacity(0.6),
-                      ),
-                    ),
-                    activeIcon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: AppColors.primary.withOpacity(0.1),
-                      ),
-                      child: Icon(
-                        Icons.devices_rounded,
-                        size: 24,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    label: 'Devices',
-                  ),
-                  // Index 2: Maintenance
-                  BottomNavigationBarItem(
-                    icon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: _currentIndex == 2
-                            ? AppColors.primary.withOpacity(0.1)
-                            : Colors.transparent,
-                      ),
-                      child: Icon(
-                        Icons.build_rounded,
-                        size: 24,
-                        color: _currentIndex == 2 
-                            ? AppColors.primary
-                            : AppColors.textSecondary.withOpacity(0.6),
-                      ),
-                    ),
-                    activeIcon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: AppColors.primary.withOpacity(0.1),
-                      ),
-                      child: Icon(
-                        Icons.build_rounded,
-                        size: 24,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    label: 'Maintenance',
-                  ),
-                  // Index 3: Organization
-                  BottomNavigationBarItem(
-                    icon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: _currentIndex == 3 
-                            ? AppColors.primary.withOpacity(0.1)
-                            : Colors.transparent,
-                      ),
-                      child: Icon(
-                        Icons.business_center_rounded,
-                        size: 24,
-                        color: _currentIndex == 3 
-                            ? AppColors.primary
-                            : AppColors.textSecondary.withOpacity(0.6),
-                      ),
-                    ),
-                    activeIcon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: AppColors.primary.withOpacity(0.1),
-                      ),
-                      child: Icon(
-                        Icons.business_center_rounded,
-                        size: 24,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    label: 'Org',
-                  ),
-                  // Index 4: Logs
-                  BottomNavigationBarItem(
-                    icon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: _currentIndex == 4 
-                            ? AppColors.primary.withOpacity(0.1)
-                            : Colors.transparent,
-                      ),
-                      child: Icon(
-                        Icons.history_rounded,
-                        size: 24,
-                        color: _currentIndex == 4 
-                            ? AppColors.primary
-                            : AppColors.textSecondary.withOpacity(0.6),
-                      ),
-                    ),
-                    activeIcon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: AppColors.primary.withOpacity(0.1),
-                      ),
-                      child: Icon(
-                        Icons.history_rounded,
-                        size: 24,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    label: 'Logs',
-                  ),
-                  // Index 5: Settings
-                  BottomNavigationBarItem(
-                    icon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: _currentIndex == 5 
-                            ? AppColors.primary.withOpacity(0.1)
-                            : Colors.transparent,
-                      ),
-                      child: Icon(
-                        Icons.settings_rounded,
-                        size: 24,
-                        color: _currentIndex == 5 
-                            ? AppColors.primary
-                            : AppColors.textSecondary.withOpacity(0.6),
-                      ),
-                    ),
-                    activeIcon: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        color: AppColors.primary.withOpacity(0.1),
-                      ),
-                      child: Icon(
-                        Icons.settings_rounded,
-                        size: 24,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    label: 'Settings',
-                  ),
-                ],
+                items: _getNavItems(context),
               ),
             ),
           ),

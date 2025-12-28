@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -22,7 +24,7 @@ class OrganizationManagementScreen extends StatefulWidget {
 
 class _OrganizationManagementScreenState extends State<OrganizationManagementScreen> with SingleTickerProviderStateMixin {
   final OrganizationSource _orgSource = OrganizationSource();
-  late TabController _tabController;
+  TabController? _tabController;
   
   OrganizationProfile? _orgProfile;
   Map<String, Membership> _members = {};
@@ -31,16 +33,39 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
   bool _isLoading = true;
 
   int _currentTabIndex = 0;
+  String? _lastLoadedOrgId; // Track which org we last loaded data for
+
+  TabController get _getTabController {
+    if (_tabController == null || _tabController!.length != 4) {
+      // Dispose old controller if it exists but is wrong length
+      _tabController?.dispose();
+      
+      // Initialize if null or invalid (handles hot reload scenarios)
+      _tabController = TabController(length: 4, vsync: this, initialIndex: _currentTabIndex.clamp(0, 3));
+      _tabController!.addListener(() {
+        if (_tabController != null && mounted && (_tabController!.indexIsChanging || _tabController!.index != _currentTabIndex)) {
+          setState(() {
+            _currentTabIndex = _tabController!.index;
+          });
+        }
+      });
+    }
+    return _tabController!;
+  }
 
   @override
   void initState() {
     super.initState();
+    // Always create TabController - we'll handle viewer mode in build method
+    // This prevents issues if role isn't loaded yet during initState
     _tabController = TabController(length: 4, vsync: this, initialIndex: 0);
-    _tabController.addListener(() {
-      if (_tabController.indexIsChanging || _tabController.index != _currentTabIndex) {
-        setState(() {
-          _currentTabIndex = _tabController.index;
-        });
+    _tabController!.addListener(() {
+      if (_tabController != null && (_tabController!.indexIsChanging || _tabController!.index != _currentTabIndex)) {
+        if (mounted) {
+          setState(() {
+            _currentTabIndex = _tabController!.index;
+          });
+        }
       }
     });
     _loadData();
@@ -48,29 +73,57 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
 
   @override
   void dispose() {
-    _tabController.dispose();
+    _tabController?.dispose();
     super.dispose();
   }
 
   Future<void> _loadData() async {
+    if (!mounted) return;
+    
     setState(() => _isLoading = true);
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final orgId = authProvider.activeOrgId;
     if (orgId == null) {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+      _lastLoadedOrgId = null;
       return;
+    }
+    
+    // Update last loaded org ID
+    _lastLoadedOrgId = orgId;
+    
+    // Clear previous data
+    if (mounted) {
+      setState(() {
+        _orgProfile = null;
+        _members = {};
+        _userProfiles = {};
+        _pendingInvites = [];
+      });
     }
 
     try {
+      // Add timeout to prevent infinite hanging
       await Future.wait([
         _loadOrganizationProfile(orgId),
         _loadMembers(orgId),
         _loadPendingInvites(orgId),
-      ]);
-    } catch (e) {
+      ]).timeout(
+        const Duration(seconds: 30),
+        onTimeout: () {
+          print('⚠️ Timeout loading organization data');
+          throw TimeoutException('Loading organization data timed out after 30 seconds');
+        },
+      );
+    } catch (e, stackTrace) {
       print('❌ Error loading organization data: $e');
+      print('Stack trace: $stackTrace');
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -246,8 +299,28 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
     try {
       final database = FirebaseDatabase.instance.ref();
       
+      // Get user info before removing (for chat message)
+      final userSnapshot = await database.child('users/$userId').get();
+      String userName = 'Member';
+      if (userSnapshot.exists) {
+        final userData = Map<String, dynamic>.from(userSnapshot.value as Map);
+        userName = userData['displayName'] ?? userData['email']?.toString().split('@')[0] ?? 'Member';
+      }
+      
       await database.child('organizations/$orgId/members/$userId').remove();
       await database.child('userOrgs/$userId/$orgId').remove();
+
+      // Send system message to chat
+      final chatRef = database.child('organizations/$orgId/chat').push();
+      final now = DateTime.now();
+      await chatRef.set({
+        'organizationId': orgId,
+        'userId': 'system',
+        'userName': 'System',
+        'message': '$userName left the organization.',
+        'timestamp': now.millisecondsSinceEpoch,
+        'isSystem': true,
+      });
 
       await _loadMembers(orgId);
       
@@ -320,6 +393,18 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
   Widget build(BuildContext context) {
     return Consumer<AuthProvider>(
       builder: (context, authProvider, child) {
+        // Check if organization has changed and reload data if needed
+        final currentOrgId = authProvider.activeOrgId;
+        if (currentOrgId != null && currentOrgId != _lastLoadedOrgId) {
+          // Organization changed - reload data
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              _lastLoadedOrgId = currentOrgId;
+              _loadData();
+            }
+          });
+        }
+        
         if (!authProvider.isOwner && !authProvider.isAdmin) {
           return Scaffold(
             appBar: AppBar(
@@ -396,6 +481,41 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
           );
         }
 
+        // For viewers: show only Info tab (read-only)
+        // For non-viewers: show all tabs
+        // Check role directly - isViewer getter returns true for all roles due to hierarchy
+        final activeRole = authProvider.activeRole;
+        final isViewer = activeRole == 'viewer';
+        
+        // Debug: Print role info
+        print('🔍 OrganizationManagementScreen: activeOrgId=${authProvider.activeOrgId}, activeRole=$activeRole, isViewer=$isViewer, activeMembership=${authProvider.activeMembership?.role}');
+        
+        if (isViewer) {
+          return Scaffold(
+            appBar: AppBar(
+              title: Text(
+                _orgProfile?.name ?? 'Organization',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              elevation: 0,
+            ),
+            body: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    context.themeSurface,
+                    context.themeBackground,
+                  ],
+                ),
+              ),
+              child: _buildInfoTab(),
+            ),
+          );
+        }
+        
+        // Non-viewers: show all tabs
         return Scaffold(
           appBar: AppBar(
             title: Text(
@@ -404,17 +524,29 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
             ),
             elevation: 0,
             bottom: TabBar(
-              controller: _tabController,
-              indicatorColor: AppColors.primary,
-              labelColor: AppColors.primary,
-              unselectedLabelColor: AppColors.textSecondary,
+              controller: _getTabController,
+              indicatorColor: Colors.white,
+              labelColor: Colors.white,
+              unselectedLabelColor: Colors.white.withOpacity(0.7),
               indicatorSize: TabBarIndicatorSize.label,
               labelStyle: const TextStyle(fontWeight: FontWeight.w600),
               tabs: [
-                Tab(icon: Icon(FeatherIcons.users), text: 'Members'),
-                Tab(icon: Icon(FeatherIcons.mail), text: 'Invites'),
-                Tab(icon: Icon(FeatherIcons.messageCircle), text: 'Org Chat'),
-                Tab(icon: Icon(FeatherIcons.info), text: 'Info'),
+                Tab(
+                  icon: Icon(FeatherIcons.users, color: Colors.white),
+                  text: 'Members',
+                ),
+                Tab(
+                  icon: Icon(FeatherIcons.mail, color: Colors.white),
+                  text: 'Invites',
+                ),
+                Tab(
+                  icon: Icon(FeatherIcons.messageCircle, color: Colors.white),
+                  text: 'Org Chat',
+                ),
+                Tab(
+                  icon: Icon(FeatherIcons.info, color: Colors.white),
+                  text: 'Info',
+                ),
               ],
             ),
           ),
@@ -430,7 +562,7 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
               ),
             ),
             child: TabBarView(
-              controller: _tabController,
+              controller: _getTabController,
               children: [
                 _buildMembersTab(),
                 _buildInvitationsTab(),
@@ -1247,7 +1379,7 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
       children: [
         Icon(
           icon,
-          color: AppColors.textSecondary,
+          color: context.themeTextSecondary,
           size: 18,
         ),
         const SizedBox(width: 12),
@@ -1271,7 +1403,7 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
                       value,
                       style: TextStyle(
                         fontSize: 16,
-                        color: valueColor ?? AppColors.textPrimary,
+                        color: valueColor ?? context.themeTextPrimary,
                         fontWeight: FontWeight.w500,
                       ),
                     ),

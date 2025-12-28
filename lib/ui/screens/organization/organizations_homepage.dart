@@ -91,12 +91,12 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
 
   Future<void> _showCreateOrganizationDialog() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final currentOrgCount = authProvider.userOrganizations.length;
+    final ownedOrgCount = authProvider.ownedOrganizationsCount;
     
-    if (currentOrgCount >= 3) {
+    if (ownedOrgCount >= 3) {
       _showWarningSnackbar(
-        'You have reached the maximum limit of 3 organizations. '
-        'Please leave or delete an existing organization to create a new one.',
+        'You have reached the maximum limit of 3 organizations you can own. '
+        'You can still join other organizations, but cannot create more.',
       );
       return;
     }
@@ -127,9 +127,14 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
           _showSuccessSnackbar('Organization created successfully!');
 
           if (mounted) {
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
-            );
+            // Use post frame callback to avoid Navigator errors during build
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+                );
+              }
+            });
           }
         } else {
           _showErrorSnackbar('Failed to create organization. Please try again.');
@@ -696,69 +701,65 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
     required bool initiallyExpanded,
     required Function(bool) onExpansionChanged,
   }) {
-    return StatefulBuilder(
-      builder: (context, setState) {
-        return GestureDetector(
-          onTap: () => onExpansionChanged(!initiallyExpanded),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: context.themeDivider, width: 1),
+    return GestureDetector(
+      onTap: () => onExpansionChanged(!initiallyExpanded),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: context.themeDivider, width: 1),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 20, color: AppColors.primary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: context.themeTextPrimary,
+                ),
               ),
             ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, size: 20, color: AppColors.primary),
+            if (count > 0)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: context.themeTextPrimary,
-                    ),
+                child: Text(
+                  count > 99 ? '99+' : '$count',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
                   ),
                 ),
-                if (count > 0)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      count > 99 ? '99+' : '$count',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ),
-                const SizedBox(width: 12),
-                AnimatedRotation(
-                  turns: initiallyExpanded ? 0.25 : 0.75,
-                  duration: const Duration(milliseconds: 300),
-                  child: Icon(
-                    FeatherIcons.chevronRight,
-                    size: 20,
-                    color: context.themeTextSecondary,
-                  ),
-                ),
-              ],
+              ),
+            const SizedBox(width: 12),
+            AnimatedRotation(
+              turns: initiallyExpanded ? 0.25 : 0.75,
+              duration: const Duration(milliseconds: 300),
+              child: Icon(
+                FeatherIcons.chevronRight,
+                size: 20,
+                color: context.themeTextSecondary,
+              ),
             ),
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
 
@@ -791,79 +792,108 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
   }
 
   Widget _buildCreateOrganizationCard() {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: context.themeBorder, width: 1),
-      ),
-      child: InkWell(
-        onTap: _showCreateOrganizationDialog,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.all(20),
-          child: Row(
-            children: [
-              Container(
-                width: 50,
-                height: 50,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      AppColors.primary,
-                      AppColors.primary.withOpacity(0.8),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  FeatherIcons.plus,
-                  color: context.themeSurface,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
+    return Consumer<AuthProvider>(
+      builder: (context, authProvider, child) {
+        final ownedOrgCount = authProvider.ownedOrganizationsCount;
+        final isDisabled = ownedOrgCount >= 3;
+        
+        return Opacity(
+          opacity: isDisabled ? 0.5 : 1.0,
+          child: Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: context.themeBorder, width: 1),
+            ),
+            child: InkWell(
+              onTap: isDisabled ? null : _showCreateOrganizationDialog,
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Create New Organization',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: context.themeTextPrimary,
-                      ),
+                    Row(
+                      children: [
+                        Container(
+                          width: 50,
+                          height: 50,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                AppColors.primary,
+                                AppColors.primary.withOpacity(0.8),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            FeatherIcons.plus,
+                            color: context.themeSurface,
+                            size: 24,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Create New Organization',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.themeTextPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Start a new workspace to manage devices, users, and data',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: context.themeTextSecondary,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            FeatherIcons.arrowRight,
+                            color: AppColors.primary,
+                            size: 18,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Start a new workspace to manage devices, users, and data',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: context.themeTextSecondary,
-                        height: 1.4,
+                    if (isDisabled) ...[
+                      const SizedBox(height: 12),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 66),
+                        child: Text(
+                          'You have reached the limit of 3 organizations you can own',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.error,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  FeatherIcons.arrowRight,
-                  color: AppColors.primary,
-                  size: 18,
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 

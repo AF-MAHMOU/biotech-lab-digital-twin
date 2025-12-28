@@ -518,7 +518,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                       recommendation,
                       style: TextStyle(
                         fontSize: 14,
-                        color: AppColors.textPrimary,
+                        color: context.themeTextPrimary,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -549,7 +549,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
               ),
             ),
             const SizedBox(height: 8),
@@ -565,7 +565,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                       issue,
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.textPrimary,
+                        color: context.themeTextPrimary,
                       ),
                     ),
                   ),
@@ -584,7 +584,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                       issue,
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.textPrimary,
+                        color: context.themeTextPrimary,
                       ),
                     ),
                   ),
@@ -623,7 +623,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.bold,
-            color: AppColors.textPrimary,
+            color: context.themeTextPrimary,
           ),
         ),
         const SizedBox(height: 8),
@@ -796,7 +796,10 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
           children: [
             const Icon(Icons.bug_report, color: Colors.orange),
             const SizedBox(width: 8),
-            const Text('Debug: Error Types'),
+            Text(
+              'Debug: Error Types',
+              style: TextStyle(color: context.themeTextPrimary),
+            ),
           ],
         ),
         content: SizedBox(
@@ -821,14 +824,26 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
-                          color: AppColors.primaryDark,
+                          color: context.themeTextPrimary,
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Text('Total Devices: ${_devicePredictions.length}'),
-                      Text('Devices with Errors: ${errorTypesByDevice.length}'),
-                      Text('Total Unique Errors: ${allErrorTypes.length}'),
-                      Text('Error Systems: ${errorsBySystem.length}'),
+                      Text(
+                        'Total Devices: ${_devicePredictions.length}',
+                        style: TextStyle(color: context.themeTextPrimary),
+                      ),
+                      Text(
+                        'Devices with Errors: ${errorTypesByDevice.length}',
+                        style: TextStyle(color: context.themeTextPrimary),
+                      ),
+                      Text(
+                        'Total Unique Errors: ${allErrorTypes.length}',
+                        style: TextStyle(color: context.themeTextPrimary),
+                      ),
+                      Text(
+                        'Error Systems: ${errorsBySystem.length}',
+                        style: TextStyle(color: context.themeTextPrimary),
+                      ),
                     ],
                   ),
                 ),
@@ -851,11 +866,11 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                           const SizedBox(width: 8),
                           Text(
                             'Animation Previews',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              color: AppColors.primaryDark,
-                            ),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: context.themeTextPrimary,
+                          ),
                           ),
                         ],
                       ),
@@ -885,7 +900,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
-                      color: AppColors.textPrimary,
+                      color: context.themeTextPrimary,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -900,20 +915,29 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                       leading: Icon(icon, color: color),
                       title: Text(
                         system,
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: context.themeTextPrimary,
+                        ),
                       ),
-                      subtitle: Text('${errors.length} error${errors.length == 1 ? '' : 's'}'),
+                      subtitle: Text(
+                        '${errors.length} error${errors.length == 1 ? '' : 's'}',
+                        style: TextStyle(color: context.themeTextSecondary),
+                      ),
                       children: errors.map((error) => Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.arrow_right, size: 16, color: Colors.grey),
+                            Icon(Icons.arrow_right, size: 16, color: context.themeTextSecondary),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 error,
-                                style: const TextStyle(fontSize: 12),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: context.themeTextPrimary,
+                                ),
                               ),
                             ),
                           ],
@@ -931,7 +955,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
-                      color: AppColors.textPrimary,
+                      color: context.themeTextPrimary,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -943,20 +967,29 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                       leading: const Icon(Icons.devices, color: AppColors.primary),
                       title: Text(
                         deviceName,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: context.themeTextPrimary,
+                        ),
                       ),
-                      subtitle: Text('${errors.length} error${errors.length == 1 ? '' : 's'}'),
+                      subtitle: Text(
+                        '${errors.length} error${errors.length == 1 ? '' : 's'}',
+                        style: TextStyle(color: context.themeTextSecondary),
+                      ),
                       children: errors.map((error) => Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.arrow_right, size: 16, color: Colors.grey),
+                            Icon(Icons.arrow_right, size: 16, color: context.themeTextSecondary),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 error,
-                                style: const TextStyle(fontSize: 12),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: context.themeTextPrimary,
+                                ),
                               ),
                             ),
                           ],
@@ -972,7 +1005,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
                     child: Text(
                       'No errors detected',
                       style: TextStyle(
-                        color: AppColors.textSecondary,
+                        color: context.themeTextSecondary,
                         fontStyle: FontStyle.italic,
                       ),
                     ),
@@ -985,7 +1018,10 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
+            child: Text(
+              'Close',
+              style: TextStyle(color: context.themeTextPrimary),
+            ),
           ),
         ],
       ),
@@ -1081,7 +1117,7 @@ class _ProbableFailuresScreenState extends State<ProbableFailuresScreen> {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w300,
-              color: AppColors.textSecondary,
+              color: context.themeTextSecondary,
               letterSpacing: 3,
             ),
           ),
@@ -1783,7 +1819,7 @@ class _AnimatedIssueChipState extends State<_AnimatedIssueChip>
                     issue.label,
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textPrimary,
+                      color: context.themeTextPrimary,
                     ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,

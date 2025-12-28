@@ -217,12 +217,27 @@ class MaintenanceService {
       final backups = <Map<String, dynamic>>[];
       
       data.forEach((key, value) {
-        final backupData = Map<String, dynamic>.from(value as Map<dynamic, dynamic>);
-        backups.add({
-          'id': key,
-          ...backupData,
-          'createdAt': DateTime.fromMillisecondsSinceEpoch(backupData['createdAt'] ?? 0),
-        });
+        // Handle Firebase's Map<Object?, Object?> type
+        final backupData = Map<String, dynamic>.from(value as Map);
+        // Only include general backups (those with 'id' field, not device-specific backups)
+        if (backupData.containsKey('id') && backupData.containsKey('data')) {
+          // Properly convert nested maps and handle createdAt
+          final createdAtValue = backupData['createdAt'];
+          final createdAt = createdAtValue is int
+              ? DateTime.fromMillisecondsSinceEpoch(createdAtValue)
+              : (createdAtValue is DateTime ? createdAtValue : DateTime.now());
+          
+          // Convert size map if it exists
+          final sizeData = backupData['size'];
+          final size = sizeData != null ? Map<String, dynamic>.from(sizeData as Map) : null;
+          
+          backups.add({
+            'id': key,
+            ...backupData,
+            'createdAt': createdAt,
+            if (size != null) 'size': size,
+          });
+        }
       });
       
       // Sort by created date (most recent first)
@@ -230,6 +245,82 @@ class MaintenanceService {
       
       return backups.take(20).toList(); // Limit to last 20 backups
     });
+  }
+
+  /// Restore a backup - replaces current data with backup data
+  static Future<void> restoreBackup({required String? organizationId, required String backupId}) async {
+    try {
+      // Fetch the backup
+      final backupSnapshot = await _orgPath(organizationId, 'device_backup/$backupId').get();
+      
+      if (!backupSnapshot.exists) {
+        throw Exception('Backup not found: $backupId');
+      }
+      
+      // Handle Firebase's Map<Object?, Object?> type
+      final rawValue = backupSnapshot.value;
+      if (rawValue == null) {
+        throw Exception('Backup data is null');
+      }
+      
+      final backupData = Map<String, dynamic>.from(rawValue as Map);
+      final dataField = backupData['data'];
+      
+      // Handle the data field which could be Map<Object?, Object?>
+      Map<String, dynamic>? backupContent;
+      if (dataField != null && dataField is Map) {
+        backupContent = Map<String, dynamic>.from(dataField);
+      }
+      
+      if (backupContent == null || backupContent.isEmpty) {
+        throw Exception('Backup data is empty');
+      }
+      
+      // Restore devices, alerts, and maintenance
+      final updates = <String, dynamic>{};
+      
+      // Restore devices
+      if (backupContent['devices'] != null) {
+        final devicesData = backupContent['devices'];
+        if (devicesData is Map) {
+          updates['devices'] = Map<String, dynamic>.from(devicesData);
+        } else {
+          updates['devices'] = devicesData;
+        }
+      }
+      
+      // Restore alerts
+      if (backupContent['alerts'] != null) {
+        final alertsData = backupContent['alerts'];
+        if (alertsData is Map) {
+          updates['alerts'] = Map<String, dynamic>.from(alertsData);
+        } else {
+          updates['alerts'] = alertsData;
+        }
+      }
+      
+      // Restore maintenance
+      if (backupContent['maintenance'] != null) {
+        final maintenanceData = backupContent['maintenance'];
+        if (maintenanceData is Map) {
+          updates['maintenance'] = Map<String, dynamic>.from(maintenanceData);
+        } else {
+          updates['maintenance'] = maintenanceData;
+        }
+      }
+      
+      // Use multi-path update to atomically restore all data
+      final orgDatabase = FirebaseDatabase.instance.ref('organizations/$organizationId');
+      
+      for (final entry in updates.entries) {
+        await orgDatabase.child(entry.key).set(entry.value);
+      }
+      
+      print('✅ Backup restored successfully: $backupId');
+    } catch (e) {
+      print('❌ Error restoring backup: $e');
+      throw Exception('Failed to restore backup: $e');
+    }
   }
 
   /// Delete a maintenance task

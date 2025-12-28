@@ -37,12 +37,12 @@ class _CreateOrganizationDialogState extends State<CreateOrganizationDialog> {
     });
 
     try {
-      // Check organization limit (max 3 orgs)
+      // Check organization limit (max 3 OWNED orgs)
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final currentOrgCount = authProvider.userOrganizations.length;
-      if (currentOrgCount >= 3) {
+      final ownedOrgCount = authProvider.ownedOrganizationsCount;
+      if (ownedOrgCount >= 3) {
         setState(() {
-          _error = 'You have reached the maximum limit of 3 organizations. Please leave or delete an existing organization to create a new one.';
+          _error = 'You have reached the maximum limit of 3 organizations you can own. You can still join other organizations, but cannot create more.';
           _isLoading = false;
         });
         return;

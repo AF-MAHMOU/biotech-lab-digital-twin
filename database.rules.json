@@ -50,11 +50,16 @@
           ".read": "auth != null && auth.uid === $userId",
           
           // Allow write if: user is owner OR (user is creating org and adding themselves) OR (user is accepting invite)
+          // For org creation: allow if user is adding themselves and either profile doesn't exist yet OR profile exists with matching createdBy
           // For invite acceptance: allow if user is adding themselves and org has invites
           // Security: The invite status/claimedBy rules validate email match - if those fail, the whole transaction fails
-          ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && $userId === auth.uid && (root.child('organizations').child($orgId).child('profile').child('createdBy').exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.hasChild('role') && newData.child('role').val() === 'owner') || root.child('organizations').child($orgId).child('invites').hasChildren()))",
+          ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && $userId === auth.uid && ((!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid) && newData.hasChild('role') && newData.child('role').val() === 'owner') || root.child('organizations').child($orgId).child('invites').hasChildren()))",
           
           // Validate membership structure
+          // 3-organization CREATION limit: Only enforce when user is CREATING a new organization (becoming owner as creator)
+          // Allow unlimited memberships when accepting invites (any role)
+          // Logic: If creating org (role='owner' AND profile doesn't exist AND user is creator), the parent validation enforces limit
+          // For invites or existing memberships, parent validation allows if count unchanged or if it's an invite (parent validation allows updates)
           ".validate": "newData.hasChildren(['role', 'joinedAt']) && newData.child('role').isString() && newData.child('joinedAt').isNumber() && (newData.child('role').val() === 'viewer' || newData.child('role').val() === 'tech' || newData.child('role').val() === 'admin' || newData.child('role').val() === 'owner')"
         }
       }
@@ -91,10 +96,11 @@
           
           "$memberId": {
             // Allow write if: user is owner OR (user is creating org and adding themselves as owner) OR (user is accepting invite)
+            // For org creation: allow if profile doesn't exist yet OR profile exists with matching createdBy (multi-path update)
             // For invite acceptance: allow if user is adding themselves and org has invites
             // Security: The invite status/claimedBy rules validate email match - if those fail, the whole transaction fails
             // Note: We can't query invites in write rules, so we rely on the invite status update rules for validation
-            ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && $memberId === auth.uid && (root.child('organizations').child($orgId).child('profile').child('createdBy').exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.hasChild('role') && newData.child('role').val() === 'owner') || root.child('organizations').child($orgId).child('invites').hasChildren()))",
+            ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && $memberId === auth.uid && ((!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid) && newData.hasChild('role') && newData.child('role').val() === 'owner') || root.child('organizations').child($orgId).child('invites').hasChildren()))",
             
             "role": {
               // Only owners can change roles (not during invite acceptance)
@@ -314,11 +320,13 @@
           // Allow write if: admin/owner OR (creator initializing empty structure)
           ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
           
-          "$deviceId": {
-            // Only admin/owner can create/restore/delete backups
+          // Single wildcard rule that handles both backup_* (general) and deviceId (device-specific)
+          "$backupKey": {
+            // Only admin/owner can create/delete backups
             ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')",
             
-            ".validate": "newData.hasChildren(['deviceId', 'deviceData', 'deletedAt']) && newData.child('deviceId').isString() && newData.child('deletedAt').isString()"
+            // Validate based on structure: general backup has 'id' field, device backup has 'deviceId' field
+            ".validate": "(newData.hasChild('id') && newData.hasChildren(['id', 'createdAt', 'status', 'size', 'data', 'metadata']) && newData.child('id').isString() && newData.child('createdAt').isNumber() && newData.child('status').isString()) || (newData.hasChild('deviceId') && newData.hasChildren(['deviceId', 'deviceData', 'deletedAt']) && newData.child('deviceId').isString() && newData.child('deletedAt').isString())"
           }
         },
         

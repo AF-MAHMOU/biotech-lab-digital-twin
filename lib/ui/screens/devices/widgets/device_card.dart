@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../data/models/device_model.dart';
+import '../../../../data/models/device_snapshot_model.dart';
+import '../../../../data/sources/rtdb_source.dart';
+import '../../../../state/auth/auth_provider.dart';
 import '../../../widgets/device_image_widget.dart';
 import '../../device_detail/device_detail_screen.dart';
 import '../../device_config/device_configuration_screen.dart';
+import '../snapshot_setup_dialog.dart';
 import '../utils/device_control_builder.dart';
 import '../utils/device_extensions.dart';
 
@@ -42,6 +47,10 @@ class DeviceCard extends StatelessWidget {
             _buildControls(context),
             const SizedBox(height: 16),
             _buildActionButtons(context),
+            if (device.canBeConfiguredByUser(context)) ...[
+              const SizedBox(height: 12),
+              _buildSnapshotButton(context),
+            ],
             if (onDelete != null) ...[
               const SizedBox(height: 12),
               _buildDeleteButton(context),
@@ -295,6 +304,102 @@ class DeviceCard extends StatelessWidget {
           ),
       ],
     );
+  }
+
+  Widget _buildSnapshotButton(BuildContext context) {
+    final deviceId = device.id;
+    if (deviceId == null) {
+      return const SizedBox.shrink();
+    }
+
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final orgId = authProvider.activeOrgId;
+    if (orgId == null) {
+      return const SizedBox.shrink();
+    }
+
+    final rtdbSource = RTDBSource(organizationId: orgId);
+
+    return StreamBuilder<List<DeviceSnapshot>>(
+      stream: rtdbSource.getSnapshotsStream(deviceId),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          // Show loading or default state while checking
+          return _buildSnapshotButtonWidget(
+            context,
+            hasSnapshots: false,
+            count: 0,
+          );
+        }
+
+        final snapshots = snapshot.data ?? [];
+        final hasSnapshots = snapshots.isNotEmpty;
+        final count = snapshots.length;
+
+        return _buildSnapshotButtonWidget(
+          context,
+          hasSnapshots: hasSnapshots,
+          count: count,
+        );
+      },
+    );
+  }
+
+  Widget _buildSnapshotButtonWidget(
+    BuildContext context, {
+    required bool hasSnapshots,
+    required int count,
+  }) {
+    if (hasSnapshots) {
+      // View Snapshots button
+      return SizedBox(
+        width: double.infinity,
+        child: ElevatedButton.icon(
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => DeviceDetailScreen(device: device),
+              ),
+            ).then((_) {
+              // Scroll to snapshots section after navigation
+              // The snapshots section is already visible in DeviceDetailScreen
+            });
+          },
+          icon: const Icon(Icons.camera_alt_rounded),
+          label: Text('View Snapshots${count > 0 ? ' ($count)' : ''}'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+      );
+    } else {
+      // Setup Snapshot button
+      return SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: () {
+            showDialog(
+              context: context,
+              builder: (context) => SnapshotSetupDialog(device: device),
+            );
+          },
+          icon: const Icon(Icons.camera_alt_rounded),
+          label: const Text('Setup Snapshot'),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+      );
+    }
   }
 
   Widget _buildDeleteButton(BuildContext context) {

@@ -19,7 +19,7 @@ class LogsScreen extends StatefulWidget {
 
 class _LogsScreenState extends State<LogsScreen> {
   String _selectedFilter = 'All';
-  String _selectedTimeRange = 'Last 24 hours';
+  String _selectedTimeRange = 'All time';
   List<Map<String, dynamic>> _timeseriesData = [];
   bool _isLoadingTimeseries = false;
 
@@ -30,14 +30,21 @@ class _LogsScreenState extends State<LogsScreen> {
     // Always default to 'All' filter
     _selectedFilter = 'All';
     
-    // Load device action logs from real Firebase data
-    print('🔄 LogsScreen: Calling _loadDeviceActionLogs()...');
-    _loadDeviceActionLogs();
-    // Load timeseries data
-    _loadTimeseriesData();
+    // Wait for next frame to ensure providers are ready, then load data
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        print('🔄 LogsScreen: Post-frame callback - loading data...');
+        // Load device action logs from real Firebase data
+        _loadDeviceActionLogs();
+        // Load timeseries data
+        _loadTimeseriesData();
+      }
+    });
   }
 
   Future<void> _loadTimeseriesData() async {
+    if (!mounted) return;
+    
     setState(() {
       _isLoadingTimeseries = true;
     });
@@ -45,17 +52,38 @@ class _LogsScreenState extends State<LogsScreen> {
     try {
       // Get device provider from context
       final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
-      final timeseriesData = await deviceProvider.getRecentTimeseriesData();
+      final devices = deviceProvider.devices;
+      print('📊 LogsScreen._loadTimeseriesData: Found ${devices.length} devices');
       
-      setState(() {
-        _timeseriesData = timeseriesData;
-        _isLoadingTimeseries = false;
-      });
-    } catch (e) {
-      print('Error loading timeseries data: $e');
-      setState(() {
-        _isLoadingTimeseries = false;
-      });
+      if (devices.isEmpty) {
+        print('⚠️ LogsScreen._loadTimeseriesData: No devices available yet, skipping timeseries load');
+        if (mounted) {
+          setState(() {
+            _timeseriesData = [];
+            _isLoadingTimeseries = false;
+          });
+        }
+        return;
+      }
+      
+      final timeseriesData = await deviceProvider.getRecentTimeseriesData();
+      print('📊 LogsScreen._loadTimeseriesData: Got ${timeseriesData.length} timeseries entries');
+      
+      if (mounted) {
+        setState(() {
+          _timeseriesData = timeseriesData;
+          _isLoadingTimeseries = false;
+        });
+      }
+    } catch (e, stackTrace) {
+      print('❌ LogsScreen: Error loading timeseries data: $e');
+      print('❌ Stack trace: $stackTrace');
+      if (mounted) {
+        setState(() {
+          _timeseriesData = [];
+          _isLoadingTimeseries = false;
+        });
+      }
     }
   }
 
@@ -135,16 +163,20 @@ class _LogsScreenState extends State<LogsScreen> {
       final sortedActions = uniqueActions.values.toList()
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
       
-      setState(() {
-        _deviceActionLogs = sortedActions;
-        _isLoadingDeviceActions = false;
-      });
+      if (mounted) {
+        setState(() {
+          _deviceActionLogs = sortedActions;
+          _isLoadingDeviceActions = false;
+        });
+      }
       
       print('✅ Device actions loaded: ${sortedActions.length} unique logs ($firebaseLogsCount from Firebase, ${allActions.length - firebaseLogsCount} detected)');
       
     } catch (e) {
       print('❌ Error loading device action logs: $e');
-      setState(() => _isLoadingDeviceActions = false);
+      if (mounted) {
+        setState(() => _isLoadingDeviceActions = false);
+      }
     }
   }
 
@@ -156,6 +188,7 @@ class _LogsScreenState extends State<LogsScreen> {
       final now = DateTime.now();
       final yesterday = now.subtract(const Duration(hours: 24));
       
+      print('👂 LogsScreen._getDeviceActions: Fetching timeseries for $deviceName ($deviceId)');
       final timeseriesData = await deviceProvider.getTimeseriesData(deviceId, yesterday, now);
       
       print('👂 Analyzing $deviceName ($deviceId): ${timeseriesData.length} timeseries entries');
@@ -658,30 +691,58 @@ class _LogsScreenState extends State<LogsScreen> {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: _selectedFilter,
-                              isExpanded: true,
-                              style: TextStyle(
-                                color: context.themeTextPrimary,
-                                fontSize: 14,
-                              ),
-                              icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.themeTextSecondary),
-                              items: _getFilterOptions(authProvider.activeRole ?? 'viewer').map((filter) {
-                                return DropdownMenuItem(
-                                  value: filter,
-                                  child: Text(
-                                    filter,
-                                    style: TextStyle(
-                                      color: context.themeTextPrimary,
-                                      fontSize: 14,
-                                    ),
+                            child: Builder(
+                              builder: (context) {
+                                final filterOptions = _getFilterOptions(authProvider.activeRole ?? 'viewer');
+                                
+                                // Ensure selected filter is valid for current role
+                                // Reset to 'All' if current filter is not available
+                                final validFilter = filterOptions.contains(_selectedFilter) 
+                                    ? _selectedFilter 
+                                    : 'All';
+                                
+                                // Update state if filter was invalid (but do it asynchronously to avoid setState during build)
+                                if (validFilter != _selectedFilter) {
+                                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                                    if (mounted) {
+                                      setState(() {
+                                        _selectedFilter = 'All';
+                                      });
+                                    }
+                                  });
+                                }
+                                
+                                // Ensure no duplicate values in the list
+                                final uniqueFilterOptions = filterOptions.toSet().toList();
+                                
+                                return DropdownButton<String>(
+                                  value: validFilter,
+                                  isExpanded: true,
+                                  style: TextStyle(
+                                    color: context.themeTextPrimary,
+                                    fontSize: 14,
                                   ),
+                                  icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.themeTextSecondary),
+                                  items: uniqueFilterOptions.map((filter) {
+                                    return DropdownMenuItem(
+                                      value: filter,
+                                      child: Text(
+                                        filter,
+                                        style: TextStyle(
+                                          color: context.themeTextPrimary,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                  onChanged: (value) {
+                                    if (value != null) {
+                                      setState(() {
+                                        _selectedFilter = value;
+                                      });
+                                    }
+                                  },
                                 );
-                              }).toList(),
-                              onChanged: (value) {
-                                setState(() {
-                                  _selectedFilter = value!;
-                                });
                               },
                             ),
                           ),

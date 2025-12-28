@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/utils/theme_utils.dart';
 import '../../../services/maintenance_service.dart';
 import '../../../state/auth/auth_provider.dart';
 
@@ -371,7 +372,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
               style: TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
+                color: context.themeTextPrimary,
               ),
             ),
             const SizedBox(height: 16),
@@ -379,7 +380,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
               'No abnormal behavior detected in any of your devices.',
               style: TextStyle(
                 fontSize: 16,
-                color: AppColors.textSecondary,
+                color: context.themeTextSecondary,
               ),
               textAlign: TextAlign.center,
             ),
@@ -402,7 +403,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
+                        color: context.themeTextPrimary,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -410,7 +411,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                       'Your devices are being continuously monitored for anomalies.',
                       style: TextStyle(
                         fontSize: 14,
-                        color: AppColors.textSecondary,
+                        color: context.themeTextSecondary,
                       ),
                       textAlign: TextAlign.center,
                     ),
@@ -484,16 +485,17 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                         children: [
                           Text(
                             deviceName,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
+                              color: context.themeTextPrimary,
                             ),
                           ),
                           Text(
                             _getAnomalyTypeDescription(type),
                             style: TextStyle(
                               fontSize: 14,
-                              color: AppColors.textSecondary,
+                              color: context.themeTextSecondary,
                             ),
                           ),
                         ],
@@ -541,7 +543,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                         message,
                         style: TextStyle(
                           fontSize: 15,
-                          color: AppColors.textPrimary,
+                          color: context.themeTextPrimary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -578,7 +580,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.textSecondary,
+                        color: context.themeTextSecondary,
                       ),
                     ),
                     children: [
@@ -594,7 +596,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary,
+                                color: context.themeTextSecondary,
                               ),
                             ),
                             Expanded(
@@ -602,7 +604,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                                 '${entry.value}',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: AppColors.textPrimary,
+                                  color: context.themeTextPrimary,
                                 ),
                               ),
                             ),
@@ -621,14 +623,14 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
                     Icon(
                       Icons.access_time,
                       size: 16,
-                      color: AppColors.textSecondary,
+                      color: context.themeTextSecondary,
                     ),
                     const SizedBox(width: 4),
                     Text(
                       _formatTimestamp(timestampMs),
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.textSecondary,
+                        color: context.themeTextSecondary,
                       ),
                     ),
                   ],
@@ -674,7 +676,7 @@ class _AbnormalBehaviorScreenState extends State<AbnormalBehaviorScreen> {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary,
+              color: context.themeTextSecondary,
             ),
           ),
           Text(

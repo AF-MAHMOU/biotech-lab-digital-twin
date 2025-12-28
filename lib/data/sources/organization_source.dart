@@ -127,6 +127,21 @@ class OrganizationSource {
       
       await _database.update(updates);
       
+      // Get user name for system message
+      final userSnapshot = await _database.child('users/$createdBy').get();
+      String userName = 'Owner';
+      if (userSnapshot.exists) {
+        final userData = Map<String, dynamic>.from(userSnapshot.value as Map);
+        userName = userData['displayName'] ?? userData['email']?.toString().split('@')[0] ?? 'Owner';
+      }
+      
+      // Send system message to chat (organization created)
+      await _sendSystemMessage(
+        organizationId: orgId,
+        message: '$userName created the organization and joined as Owner.',
+        userName: userName,
+      );
+      
       print('✅ Organization created: $orgId');
       return orgId;
     } catch (e, stackTrace) {
@@ -435,11 +450,65 @@ class OrganizationSource {
 
       await _database.update(updates);
 
+      // Get user name for system message
+      final userSnapshot = await _database.child('users/$userId').get();
+      String userName = 'Member';
+      if (userSnapshot.exists) {
+        final userData = Map<String, dynamic>.from(userSnapshot.value as Map);
+        userName = userData['displayName'] ?? userData['email']?.toString().split('@')[0] ?? 'Member';
+      }
+
+      // Send system message to chat
+      await _sendSystemMessage(
+        organizationId: organizationId,
+        message: '$userName joined the organization as ${_getRoleDisplayName(role)}.',
+        userName: userName,
+      );
+
       print('✅ Invitation accepted: $token');
       return true;
     } catch (e) {
       print('❌ Error accepting invitation: $e');
       return false;
+    }
+  }
+
+  /// Send a system message to organization chat
+  Future<void> _sendSystemMessage({
+    required String organizationId,
+    required String message,
+    required String userName,
+  }) async {
+    try {
+      final chatRef = _database.child('organizations/$organizationId/chat').push();
+      final now = DateTime.now();
+
+      await chatRef.set({
+        'organizationId': organizationId,
+        'userId': 'system',
+        'userName': 'System',
+        'message': message,
+        'timestamp': now.millisecondsSinceEpoch,
+        'isSystem': true,
+      });
+    } catch (e) {
+      // Don't fail the main operation if chat message fails
+      print('⚠️ Failed to send system message to chat: $e');
+    }
+  }
+
+  String _getRoleDisplayName(String role) {
+    switch (role.toLowerCase()) {
+      case 'owner':
+        return 'Owner';
+      case 'admin':
+        return 'Admin';
+      case 'tech':
+        return 'Tech';
+      case 'viewer':
+        return 'Viewer';
+      default:
+        return role;
     }
   }
 

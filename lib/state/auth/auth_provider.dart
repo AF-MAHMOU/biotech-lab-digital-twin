@@ -42,6 +42,12 @@ class AuthProvider with ChangeNotifier {
   String get roleDisplayName => activeMembership?.roleDisplayName ?? 'No Role';
   
   bool hasRole(String role) => activeMembership?.role == role;
+  
+  /// Get the count of organizations the user OWNS (not just is a member of)
+  int get ownedOrganizationsCount {
+    if (_user == null) return 0;
+    return _userOrganizations.values.where((membership) => membership.role == 'owner').length;
+  }
 
   AuthProvider() {
     DebugLogger.log('🚀 AuthProvider: Constructor called');

@@ -444,6 +444,10 @@ class RTDBSource {
     try {
       final List<Map<String, dynamic>> data = [];
       
+      // Log organization ID and path being used
+      print('📊 RTDBSource.getTimeseriesData: organizationId=$_organizationId, deviceId=$deviceId');
+      print('📊 RTDBSource.getTimeseriesData: Query range: $startDate to $endDate');
+      
       // NEW STRUCTURE: /timeseries/{serial}/{YYYYMMDD}/{HHMM}/
       // Generate date keys for the range
       final List<String> dateKeys = [];
@@ -456,10 +460,59 @@ class RTDBSource {
         currentDate = currentDate.add(const Duration(days: 1));
       }
       
+      print('📊 RTDBSource.getTimeseriesData: Generated ${dateKeys.length} date keys: $dateKeys');
+      
+      // Build the full path for logging
+      final orgPath = _organizationId != null && _organizationId.isNotEmpty
+          ? 'organizations/$_organizationId/timeseries/$deviceId'
+          : 'timeseries/$deviceId';
+      print('📊 RTDBSource.getTimeseriesData: Using path: $orgPath');
+      
+      // Warn if organizationId is missing
+      if (_organizationId == null || _organizationId.isEmpty) {
+        print('⚠️ RTDBSource.getTimeseriesData: WARNING - No organizationId! This may cause permission errors.');
+      }
+      
+      // First, check if device has any timeseries data at all
+      final deviceSnapshot = await _orgPath('timeseries').child(deviceId).get();
+      print('📊 RTDBSource.getTimeseriesData: Device timeseries node exists: ${deviceSnapshot.exists}');
+      
+      List<String> availableDateKeys = [];
+      if (deviceSnapshot.exists) {
+        final deviceData = deviceSnapshot.value;
+        if (deviceData is Map) {
+          availableDateKeys = Map<String, dynamic>.from(deviceData).keys.cast<String>().toList();
+          print('📊 RTDBSource.getTimeseriesData: Available date keys in database: $availableDateKeys');
+        }
+      }
+      
+      // If requested date keys don't overlap with available keys, use all available keys and filter by timestamp
+      // Otherwise, use the intersection of requested and available keys for efficiency
+      final keysToFetch = <String>{};
+      if (availableDateKeys.isEmpty) {
+        // No data available, just check requested keys (will return empty)
+        keysToFetch.addAll(dateKeys);
+      } else {
+        // Check intersection first (more efficient)
+        final intersection = dateKeys.where((k) => availableDateKeys.contains(k)).toList();
+        if (intersection.isNotEmpty) {
+          keysToFetch.addAll(intersection);
+          print('📊 RTDBSource.getTimeseriesData: Using intersection of requested and available dates: $intersection');
+        } else {
+          // No overlap - check all available dates and filter by timestamp
+          keysToFetch.addAll(availableDateKeys);
+          print('📊 RTDBSource.getTimeseriesData: No overlap with requested dates, checking all ${availableDateKeys.length} available dates and filtering by timestamp');
+        }
+      }
+      
       // Fetch data for each date
-      for (final dateKey in dateKeys) {
+      for (final dateKey in keysToFetch) {
         try {
+          final fullPath = '$orgPath/$dateKey';
+          print('📊 RTDBSource.getTimeseriesData: Fetching from path: $fullPath');
           final snapshot = await _orgPath('timeseries').child(deviceId).child(dateKey).get();
+          
+          print('📊 RTDBSource.getTimeseriesData: Snapshot exists for $dateKey: ${snapshot.exists}');
           
           if (snapshot.exists) {
             final dayData = Map<String, dynamic>.from(snapshot.value as Map);

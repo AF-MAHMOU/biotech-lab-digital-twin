@@ -109,6 +109,7 @@ class _InviteUserDialogState extends State<InviteUserDialog> {
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               value: _selectedRole,
+              isExpanded: true,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.person),
@@ -119,6 +120,7 @@ class _InviteUserDialogState extends State<InviteUserDialog> {
                   child: Text(
                     'Viewer - Can view data only',
                     overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
                   ),
                 ),
                 DropdownMenuItem(
@@ -126,6 +128,7 @@ class _InviteUserDialogState extends State<InviteUserDialog> {
                   child: Text(
                     'Tech - Can manage devices and maintenance',
                     overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
                   ),
                 ),
                 DropdownMenuItem(
@@ -133,6 +136,7 @@ class _InviteUserDialogState extends State<InviteUserDialog> {
                   child: Text(
                     'Admin - Can manage users and settings',
                     overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
                   ),
                 ),
               ],

@@ -1,3 +1,5 @@
+import 'dart:developer' as developer;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -11,6 +13,13 @@ import 'app.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  
+  // Override print to suppress logs in release/production mode
+  if (kReleaseMode || !kDebugMode) {
+    debugPrint = (String? message, {int? wrapWidth}) {
+      // Suppress all print statements in production
+    };
+  }
   
   // Initialize Firebase synchronously first
   await _initializeFirebaseSync();

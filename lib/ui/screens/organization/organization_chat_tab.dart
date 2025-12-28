@@ -242,6 +242,40 @@ class _OrganizationChatTabState extends State<OrganizationChatTab> {
   }
 
   Widget _buildMessageBubble(ChatMessage message, bool isCurrentUser) {
+    // Handle system messages
+    if (message.isSystem) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: context.themeCardBackground.withOpacity(0.5),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: context.themeBorder.withOpacity(0.3),
+                    width: 1,
+                  ),
+                ),
+                child: Text(
+                  message.message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: context.themeTextSecondary,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(

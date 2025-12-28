@@ -6,7 +6,6 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/theme_utils.dart';
 import '../../../state/auth/auth_provider.dart' as app_auth;
-import '../../../state/devices/device_provider.dart';
 import '../../../services/settings_service.dart';
 import '../../../services/theme_service.dart';
 import '../../../services/maintenance_service.dart';
@@ -528,16 +527,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 16),
             _buildAdminSettingItem(
-              'System Maintenance',
-              'Schedule system maintenance',
-              Icons.build_circle,
-              () => _showMaintenanceDialog(context),
-            ),
-            _buildAdminSettingItem(
               'Data Backup',
-              'Create system backup',
+              'Create or restore system backup',
               Icons.backup,
-              () => _showBackupDialog(context),
+              () => _showBackupManagementDialog(context),
             ),
             _buildAdminSettingItem(
               'Deleted Devices',
@@ -1143,17 +1136,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _showMaintenanceDialog(BuildContext context) {
+  void _showBackupManagementDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (context) => _MaintenanceDialog(),
-    );
-  }
-
-  void _showBackupDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => _BackupDialog(),
+      builder: (context) => _BackupManagementDialog(),
     );
   }
 
@@ -1429,380 +1415,326 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 }
 
-class _MaintenanceDialog extends StatefulWidget {
+class _BackupManagementDialog extends StatefulWidget {
+  const _BackupManagementDialog();
+
   @override
-  State<_MaintenanceDialog> createState() => _MaintenanceDialogState();
+  State<_BackupManagementDialog> createState() => _BackupManagementDialogState();
 }
 
-class _MaintenanceDialogState extends State<_MaintenanceDialog> {
-  final _formKey = GlobalKey<FormState>();
-  String? _selectedDeviceId; // Changed to deviceId instead of device name string
-  String? _selectedType;
-  String? _selectedPriority;
-  DateTime _selectedDate = DateTime.now().add(const Duration(days: 7));
-  String _reason = '';
-  String _customType = ''; // Add custom type field
-  bool _isLoading = false;
-  final List<String> _maintenanceTypes = [
-    'compressor_service',
-    'general_checkup',
-    'calibration',
-    'filter_change',
-    'sensor_calibration',
-    'preventive_maintenance',
-    'emergency_repair',
-    'custom', // Add custom option
-  ];
-  final List<String> _priorities = ['low', 'medium', 'high'];
+class _BackupManagementDialogState extends State<_BackupManagementDialog> {
+  bool _isCreatingBackup = false;
+  bool _isRestoringBackup = false;
+  String? _restoringBackupId;
 
   @override
   Widget build(BuildContext context) {
+    final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+    final backupsStream = MaintenanceService.getBackups(organizationId: authProvider.activeOrgId);
+
     return AlertDialog(
       title: Row(
         children: [
-          Icon(Icons.build, color: AppColors.primary, size: 24),
+          Icon(Icons.backup, color: AppColors.info, size: 24),
           const SizedBox(width: 8),
-          const Text('Schedule Maintenance'),
+          const Text('Backup Management'),
         ],
       ),
-      content: Container(
+      content: SizedBox(
         width: double.maxFinite,
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-              // Device Selection - Load from DeviceProvider
-              Consumer<DeviceProvider>(
-                builder: (context, deviceProvider, child) {
-                  final devices = deviceProvider.devices;
-                  
-                  if (devices.isEmpty) {
-                    return Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.warning.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.warning.withOpacity(0.3)),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.info_outline, color: AppColors.warning, size: 20),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'No devices available. Please add devices first.',
-                              style: TextStyle(color: AppColors.textSecondary),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-                  
-                  return DropdownButtonFormField<String>(
-                    value: _selectedDeviceId,
-                    decoration: InputDecoration(
-                      labelText: 'Device',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      prefixIcon: const Icon(Icons.devices),
-                    ),
-                    items: devices.map((device) {
-                      final displayName = device.name ?? device.model ?? 'Unknown Device';
-                      final location = device.location ?? 'Unknown Location';
-                      final deviceType = device.type ?? 'other';
-                      final displayText = '$displayName ($deviceType) - $location';
-                      
-                      return DropdownMenuItem(
-                        value: device.id,
-                        child: Text(
-                          displayText,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (value) => setState(() => _selectedDeviceId = value),
-                    validator: (value) => value == null ? 'Please select a device' : null,
-                  );
-                },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Create Backup Button
+            ElevatedButton.icon(
+              onPressed: _isCreatingBackup ? null : _createBackup,
+              icon: _isCreatingBackup
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
+                  : const Icon(Icons.add),
+              label: const Text('Create New Backup'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.info,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
               ),
-              
-              const SizedBox(height: 16),
-              
-              // Maintenance Type
-              DropdownButtonFormField<String>(
-                value: _selectedType,
-                decoration: InputDecoration(
-                  labelText: 'Maintenance Type',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  prefixIcon: const Icon(Icons.category),
-                ),
-                items: _maintenanceTypes.map((type) {
-                  final isCustom = type == 'custom';
-                  return DropdownMenuItem(
-                    value: type,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (isCustom) ...[
-                            Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Colors.orange.withOpacity(0.2),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: const Icon(
-                                Icons.edit,
-                                size: 16,
-                                color: Colors.orange,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                          Flexible(
-                            child: Text(
-                              type.replaceAll('_', ' ').toUpperCase(),
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: isCustom ? FontWeight.bold : FontWeight.normal,
-                                color: isCustom ? Colors.orange : null,
-                              ),
-                            ),
-                          ),
-                          if (isCustom) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Colors.orange.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.orange.withOpacity(0.3)),
-                              ),
-                              child: const Text(
-                                'CUSTOM',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.orange,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+            ),
+            const SizedBox(height: 16),
+            const Divider(),
+            const SizedBox(height: 8),
+            // Backups List
+            StreamBuilder<List<Map<String, dynamic>>>(
+              stream: backupsStream,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Padding(
+                    padding: EdgeInsets.all(24.0),
+                    child: CircularProgressIndicator(),
+                  );
+                }
+
+                if (snapshot.hasError) {
+                  return Padding(
+                    padding: const EdgeInsets.all(16.0),
+                    child: Text(
+                      'Error loading backups: ${snapshot.error}',
+                      style: TextStyle(color: AppColors.error),
                     ),
                   );
-                }).toList(),
-                onChanged: (value) => setState(() => _selectedType = value),
-                validator: (value) => value == null ? 'Please select maintenance type' : null,
-              ),
-              
-                const SizedBox(height: 16),
-                
-                // Custom Maintenance Type (only show if "custom" is selected)
-                if (_selectedType == 'custom') ...[
-                  TextFormField(
-                    decoration: InputDecoration(
-                      labelText: 'Custom Maintenance Type',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      prefixIcon: const Icon(Icons.edit),
-                      hintText: 'e.g., Fan replacement, Software update',
-                    ),
-                    onChanged: (value) => _customType = value,
-                    validator: (value) {
-                      if (_selectedType == 'custom' && (value == null || value.trim().isEmpty)) {
-                        return 'Please enter a custom maintenance type';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                
-                // Priority Selection
-              DropdownButtonFormField<String>(
-                value: _selectedPriority,
-                decoration: InputDecoration(
-                  labelText: 'Priority',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  prefixIcon: const Icon(Icons.flag),
-                ),
-                items: _priorities.map((priority) {
-                  return DropdownMenuItem(
-                    value: priority,
-                    child: Row(
+                }
+
+                final backups = snapshot.data ?? [];
+
+                if (backups.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.all(24.0),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: _getPriorityColor(priority),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
+                        Icon(Icons.inbox, size: 48, color: AppColors.textSecondary),
+                        const SizedBox(height: 8),
                         Text(
-                          priority.toUpperCase(),
+                          'No backups available',
+                          style: TextStyle(color: AppColors.textSecondary),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Create a backup to get started',
                           style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: _getPriorityColor(priority),
+                            color: AppColors.textSecondary,
+                            fontSize: 12,
                           ),
                         ),
                       ],
                     ),
                   );
-                }).toList(),
-                onChanged: (value) => setState(() => _selectedPriority = value),
-                validator: (value) => value == null ? 'Please select priority' : null,
-              ),
-              
-              const SizedBox(height: 16),
-              
-              // Due Date
-              InkWell(
-                onTap: () async {
-                  final date = await showDatePicker(
-                    context: context,
-                    initialDate: _selectedDate,
-                    firstDate: DateTime.now(),
-                    lastDate: DateTime.now().add(const Duration(days: 365)),
-                  );
-                  if (date != null) {
-                    final time = await showTimePicker(
-                      context: context,
-                      initialTime: TimeOfDay.fromDateTime(_selectedDate),
-                    );
-                    if (time != null) {
-                      setState(() {
-                        _selectedDate = DateTime(
-                          date.year, date.month, date.day,
-                          time.hour, time.minute,
-                        );
-                      });
-                    }
-                  }
-                },
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: AppColors.border),
-                    borderRadius: BorderRadius.circular(8),
+                }
+
+                return ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 400),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: backups.length,
+                    itemBuilder: (context, index) {
+                      final backup = backups[index];
+                      final backupId = backup['id'] as String;
+                      final createdAt = backup['createdAt'] as DateTime;
+                      // Handle Firebase's Map<Object?, Object?> type
+                      final sizeData = backup['size'];
+                      final size = sizeData != null 
+                          ? Map<String, dynamic>.from(sizeData as Map)
+                          : null;
+                      final isRestoring = _isRestoringBackup && _restoringBackupId == backupId;
+
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          leading: Icon(
+                            Icons.backup_outlined,
+                            color: AppColors.info,
+                          ),
+                          title: Text(
+                            'Backup ${index + 1}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Created: ${_formatDateTime(createdAt)}',
+                                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                              ),
+                              if (size != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Devices: ${size['devices'] ?? 0} | Alerts: ${size['alerts'] ?? 0} | Maintenance: ${size['maintenance'] ?? 0}',
+                                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ],
+                          ),
+                          trailing: ElevatedButton(
+                            onPressed: isRestoring ? null : () => _showRestoreWarningDialog(context, backupId, createdAt),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.success,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                            ),
+                            child: isRestoring
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                  )
+                                : const Text('Restore'),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.calendar_today, size: 20),
-                      const SizedBox(width: 12),
-                      Text(
-                        'Due: ${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year} at ${_selectedDate.hour.toString().padLeft(2, '0')}:${_selectedDate.minute.toString().padLeft(2, '0')}',
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              
-              const SizedBox(height: 16),
-              
-              // Reason
-              TextFormField(
-                decoration: InputDecoration(
-                  labelText: 'Reason/Notes',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  prefixIcon: const Icon(Icons.note),
-                  hintText: 'e.g., High vibration detected, Routine check',
-                ),
-                maxLines: 3,
-                onChanged: (value) => _reason = value,
-                onSaved: (value) => _reason = value ?? '',
-                validator: (value) => value == null || value.isEmpty ? 'Please provide a reason' : null,
-              ),
-            ],
-          ),
+                );
+              },
+            ),
+          ],
         ),
       ),
-    ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text('Cancel', style: TextStyle(color: context.themeTextSecondary)),
-        ),
-        ElevatedButton(
-          onPressed: _isLoading ? null : _scheduleMaintenance,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: Colors.white,
-          ),
-          child: _isLoading 
-              ? const SizedBox(
-                  width: 16, 
-                  height: 16, 
-                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                )
-              : const Text('Schedule'),
+          child: Text('Close', style: TextStyle(color: context.themeTextSecondary)),
         ),
       ],
     );
   }
 
-  Future<void> _scheduleMaintenance() async {
-    if (!_formKey.currentState!.validate()) return;
-    
-    if (_selectedDeviceId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('❌ Please select a device'),
-          backgroundColor: AppColors.error,
-        ),
-      );
-      return;
-    }
-    
-    setState(() => _isLoading = true);
-    
+  String _formatDateTime(DateTime dateTime) {
+    return '${dateTime.year}-${dateTime.month.toString().padLeft(2, '0')}-${dateTime.day.toString().padLeft(2, '0')} ${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _createBackup() async {
+    setState(() => _isCreatingBackup = true);
+
     try {
-      // Get device from DeviceProvider
-      final deviceProvider = Provider.of<DeviceProvider>(context, listen: false);
-      final device = deviceProvider.getDeviceById(_selectedDeviceId!);
-      
-      if (device == null) {
-        throw Exception('Device not found');
-      }
-      
-      // Extract device info
-      final deviceId = device.id;
-      final deviceName = device.name ?? device.model ?? 'Unknown Device';
-      final deviceType = device.type ?? 'other';
-      
-      // Get current user info
-      final user = FirebaseAuth.instance.currentUser;
-      final scheduledBy = user?.email ?? 'Unknown';
       final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
-      
-      // Use MaintenanceService to save to Firestore
-      await MaintenanceService.scheduleMaintenance(
-        organizationId: authProvider.activeOrgId,
-        deviceId: deviceId,
-        deviceName: deviceName,
-        deviceType: deviceType,
-        maintenanceType: _selectedType == 'custom' ? _customType.trim() : _selectedType!,
-        dueDate: _selectedDate,
-        reason: _reason,
-        scheduledBy: scheduledBy,
-        priority: _selectedPriority!,
-      );
-      
+      final backupResult = await MaintenanceService.createBackup(organizationId: authProvider.activeOrgId);
+
       if (mounted) {
-        Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('✅ Maintenance scheduled for $deviceName'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('✅ Backup completed successfully!'),
+                const SizedBox(height: 4),
+                Text('📱 Devices: ${backupResult['size']['devices']}'),
+                Text('🚨 Alerts: ${backupResult['size']['alerts']}'),
+                Text('🔧 Maintenance: ${backupResult['size']['maintenance']}'),
+                Text('📅 Created: ${backupResult['createdAt'].toString().substring(0, 16)}'),
+                Text('🆔 ID: ${backupResult['backupId']}'),
+              ],
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Backup failed: $e'),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isCreatingBackup = false);
+    }
+  }
+
+  void _showRestoreWarningDialog(BuildContext context, String backupId, DateTime createdAt) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.warning, color: AppColors.warning, size: 24),
+            const SizedBox(width: 8),
+            const Flexible(
+              child: Text(
+                'Warning: Restore Backup',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.warning.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.warning.withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, color: AppColors.warning, size: 24),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'This action will OVERRIDE all current data (devices, alerts, maintenance) with the backup data from ${_formatDateTime(createdAt)}.',
+                      style: TextStyle(color: AppColors.warning, fontSize: 14),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '⚠️ This action cannot be undone!',
+              style: TextStyle(
+                color: AppColors.error,
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Make sure to create a backup of your current data before restoring if you want to keep it.',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text('Cancel', style: TextStyle(color: context.themeTextSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _restoreBackup(backupId);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.warning,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Restore Anyway'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _restoreBackup(String backupId) async {
+    setState(() {
+      _isRestoringBackup = true;
+      _restoringBackupId = backupId;
+    });
+
+    try {
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+      await MaintenanceService.restoreBackup(
+        organizationId: authProvider.activeOrgId,
+        backupId: backupId,
+      );
+
+      if (mounted) {
+        Navigator.pop(context); // Close the backup management dialog
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('✅ Backup restored successfully!'),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -1814,29 +1746,20 @@ class _MaintenanceDialogState extends State<_MaintenanceDialog> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ Failed to schedule maintenance: $e'),
+            content: Text('Restore failed: $e'),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            duration: const Duration(seconds: 4),
           ),
         );
       }
     } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Color _getPriorityColor(String priority) {
-    switch (priority.toLowerCase()) {
-      case 'high':
-        return Colors.red.shade400;
-      case 'medium':
-        return Colors.orange.shade400;
-      case 'low':
-        return Colors.blue.shade400;
-      default:
-        return Colors.grey.shade400;
+      if (mounted) {
+        setState(() {
+          _isRestoringBackup = false;
+          _restoringBackupId = null;
+        });
+      }
     }
   }
 }
