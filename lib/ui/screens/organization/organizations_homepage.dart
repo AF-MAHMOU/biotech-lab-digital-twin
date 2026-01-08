@@ -11,6 +11,7 @@ import '../../../data/models/organization_model.dart';
 import '../../../data/models/user_model.dart';
 import '../main/main_navigation_screen.dart';
 import '../auth/login_screen.dart';
+import '../auth/email_verification_waiting_screen.dart';
 import '../account/account_settings_screen.dart';
 import 'create_organization_dialog.dart';
 
@@ -222,9 +223,16 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.themeBackground,
-      appBar: AppBar(
+    return Consumer<AuthProvider>(
+      builder: (context, authProvider, child) {
+        // Check if email is verified - show waiting screen if not
+        if (!authProvider.isEmailVerified) {
+          return const EmailVerificationWaitingScreen();
+        }
+        
+        return Scaffold(
+          backgroundColor: context.themeBackground,
+          appBar: AppBar(
         title: const Text(
           'Homepage',
           style: TextStyle(fontWeight: FontWeight.w700),
@@ -497,6 +505,8 @@ class _OrganizationsHomepageState extends State<OrganizationsHomepage> {
           );
         },
       ),
+        );
+      },
     );
   }
 

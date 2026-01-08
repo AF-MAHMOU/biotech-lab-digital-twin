@@ -1,193 +1,51 @@
 \chapter{Discussion}\label{chap:discussion}
 
-\section{System Strengths} \label{sec:strengths}
+This chapter analyzes the research findings, interprets results in the context of research objectives and related work, and discusses the implications and importance of design choices.
 
-\subsection{Architectural Advantages}
+\section{Interpretation of Key Findings} \label{sec:findings_interpretation}
 
-The multi-tenant architecture provides several key advantages:
+The successful enforcement of data isolation through Firebase security rules (Section~\ref{sec:functional_evaluation}, Scenarios 3.1--3.3) shows that a single, cost-effective Backend-as-a-Service (BaaS) instance can securely serve multiple independent tenants, making it easier for small and medium laboratories to use the system. Unlike commercial solutions that require separate deployments per organization or research prototypes that lack multi-tenancy entirely, this system confirms that organization-scoped data modeling combined with database-level security rules provides complete data isolation without requiring dedicated infrastructure per tenant. The evaluation results show zero data leakage between organizations across all tested scenarios, confirming that the path-based isolation strategy is both secure and scalable. This finding is important for collaborative research environments where multiple institutions or research groups need isolated data management while sharing infrastructure costs.
 
-\begin{itemize}
-    \item \textbf{Scalability}: System can support unlimited organizations without performance degradation
-    \item \textbf{Security}: Complete data isolation ensures privacy and compliance
-    \item \textbf{Flexibility}: Users can belong to multiple organizations with different roles
-    \item \textbf{Collaboration}: Enables secure sharing between research groups and institutions
-\end{itemize}
+The measured latency of 800ms from device-to-cloud and $<1$ second cloud-to-app (Section~\ref{sec:performance}) meets the sub-30 second requirement (NFR-01) by a large margin and supports near real-time intervention. More importantly, this performance shows that Firebase Realtime Database's push-based synchronization model provides sufficient responsiveness for important laboratory equipment monitoring scenarios where rapid temperature fluctuations can occur. The observed latency is approximately 30$\times$ faster than the requirement threshold, showing there is plenty of room for scaling or adding computational overhead (such as client-side data processing or additional validation layers) without degrading user experience. This performance confirms the technology selection rationale (Section~\ref{sec:tech_selection}), showing that Firebase Realtime Database provides the real-time capabilities needed for IoT monitoring applications.
 
-\subsection{Cloud-First Design}
+The snapshot system's 3--5 second availability time (Section~\ref{sec:functional_evaluation}) confirms the polling-based, cloud-driven architecture works well. While polling introduces a 2--3 second latency compared to hardware-interrupt approaches, it eliminated the need for complex MQTT infrastructure, reducing system complexity and maintenance overhead—a worthwhile trade-off for the target environment. This finding shows that for laboratory equipment monitoring, where door-opening events typically last 10+ seconds, the polling interval provides acceptable latency while maintaining operational simplicity. The decoupled architecture enables independent deployment and scaling of snapshot agents, a capability not present in hardware-integrated approaches. This design choice reflects a pragmatic balance between latency requirements and system complexity, appropriate for proof-of-concept and small-to-medium scale deployments.
 
-The cloud-first approach offers:
+The laboratory validation confirms that predictive maintenance can provide useful insights using statistical algorithms rather than complex machine learning models (Section~\ref{sec:functional_evaluation}). The observed health index range (0.72--0.91) and RUL estimates (90--180 days) during the monitored period show that relatively simple analytical approaches can effectively track device health and provide maintenance recommendations. This finding is important because it shows that advanced predictive maintenance capabilities do not necessarily require large datasets, complex model training, or extensive computational resources. The system shows that rule-based algorithms with weighted anomaly detection can provide practical value for laboratory equipment monitoring, making predictive maintenance accessible to organizations that lack machine learning expertise or large historical datasets.
 
-\begin{itemize}
-    \item \textbf{No Server Management}: Firebase handles infrastructure scaling automatically
-    \item \textbf{Real-Time Synchronization}: All clients receive updates immediately
-    \item \textbf{Background Services}: GitHub Actions eliminate need for dedicated servers
-    \item \textbf{Global Accessibility}: System accessible from anywhere with internet connection
-\end{itemize}
+\section{Revisiting the Research Gap and Related Work} \label{sec:gap_revisit}
 
-\subsection{Decoupled Components}
+Table~\ref{tab:feature_comparison} in Chapter~\ref{chap:background} visually shows the integrated gap this research addresses. Unlike commercial systems (TempTrak, SensoScientific) which provide real-time monitoring but lack predictive maintenance and multi-tenancy, or research prototypes which may include individual features but not integrated solutions, the Biotech Lab Digital Twin platform provides all capabilities within a single, cohesive system.
 
-The separation of snapshot agent from main sensor firmware provides:
+The evaluation results prove that this integration is not only feasible but performs reliably. The system successfully combines multi-tenant architecture with complete data isolation validated through scenarios 3.1--3.3, real-time monitoring with sub-second latency validated through performance measurements, predictive maintenance analytics validated through laboratory deployment, cloud-driven snapshot system validated through functional evaluation, and serverless automated background services validated through operational deployment.
 
-\begin{itemize}
-    \item \textbf{Independent Deployment}: Snapshot agents can be added/removed without affecting sensor monitoring
-    \item \textbf{Scalability}: Multiple snapshot agents can monitor the same device
-    \item \textbf{Simplicity}: No complex hardware wiring or GPIO interrupts required
-    \item \textbf{Flexibility}: Snapshot functionality can be enabled/disabled per device
-\end{itemize}
+This integrated approach addresses an important gap in the literature: while previous research has explored individual aspects (sensor integration, predictive algorithms, cloud architectures), no openly documented solution exists that combines all these capabilities specifically for biotech laboratory equipment. The successful implementation and validation show that such integration is not only possible but provides practical value for laboratory equipment management.
 
-\section{Design Decisions and Rationale} \label{sec:design_decisions}
+\section{Implications of Design Choices} \label{sec:design_implications}
 
-\subsection{Organization-Scoped Data Structure}
+The decision to use polling for snapshot capture (Section~\ref{sec:snapshot_design}) represents a deliberate trade-off between latency and complexity. While event-driven approaches (MQTT, webhooks, GPIO interrupts) could reduce latency to milliseconds, they require additional infrastructure (brokers, servers, hardware wiring) and increase system complexity. The evaluation confirms that 2-second polling provides acceptable latency for the target use case (door openings typically last 10+ seconds), while maintaining operational simplicity. This trade-off is particularly valuable for laboratory environments where reliability and maintainability often outweigh marginal latency improvements. The polling approach also provides robustness against transient failures: if a snapshot agent temporarily disconnects, it automatically resumes monitoring when reconnected, without requiring complex state synchronization. However, this trade-off has limitations: very brief events (less than 2 seconds) may be missed, and polling consumes more network resources than event-driven approaches. These limitations are acceptable for the current scope but represent clear paths for future enhancement if lower latency becomes critical.
 
-The decision to scope all data under organizations rather than using a flat structure with organization ID fields provides:
+The use of GitHub Actions for background services (Section~\ref{sec:background_impl}) eliminates infrastructure costs while maintaining reliability. The evaluation demonstrates that scheduled workflows execute consistently, process data correctly, and complete within timeout limits (predictive maintenance: $\sim$2 minutes per device). This approach provides important advantages over dedicated servers. Zero infrastructure costs are achieved as there are no server hosting, maintenance, or scaling costs. Automatic scaling is handled by GitHub which manages traffic spikes and concurrent executions. Version control integration ensures services are version-controlled with application code. Operational simplicity is achieved as no server management, deployment pipelines, or monitoring infrastructure is required. The successful deployment confirms that serverless approaches can effectively replace traditional server infrastructure for batch processing workloads in IoT monitoring systems. This finding is important for cost-sensitive research and development environments where infrastructure costs can be too high.
 
-\begin{itemize}
-    \item \textbf{Clear Data Hierarchy}: Intuitive path structure reflects organizational relationships
-    \item \textbf{Efficient Queries}: Firebase queries can be scoped to specific organizations
-    \item \textbf{Security Simplification}: Security rules can validate organization membership at path level
-    \item \textbf{Backup and Migration}: Easier to backup or migrate entire organizations
-\end{itemize}
+The organization-scoped data structure (Section~\ref{sec:data_architecture}) provides both security and scalability benefits confirmed through evaluation. Security rules check organization membership at the path level, eliminating the need for complex query-time filtering. This approach simplifies rule logic, improves performance, and reduces the attack surface. From a scalability perspective, the path-based organization structure enables efficient queries (scoped to specific organizations) and straightforward backup operations (entire organizations can be archived or moved). The evaluation confirms that this structure scales within Firebase service limits for proof-of-concept deployments, with clear paths for horizontal scaling if needed. However, this structure also creates dependencies: all data must be organization-scoped, which means global queries (across all organizations) are not straightforward. This limitation is intentional and aligns with the multi-tenant security model, but represents a design constraint that must be considered for future enhancements.
 
-\subsection{Polling vs. Event-Driven Snapshots}
+\section{Limitations as Future Work Opportunities} \label{sec:limitations_future}
 
-The snapshot agent uses polling rather than event-driven triggers because:
+The documented limitations (Section~\ref{sec:limitations}) are intentional boundaries that allow focus on core research contributions. However, they also define clear, logical paths for future research and development.
 
-\begin{itemize}
-    \item \textbf{Cloud State Monitoring}: Agent monitors cloud state, not local hardware
-    \item \textbf{Decoupling}: No physical connection required between sensor device and snapshot agent
-    \item \textbf{Simplicity}: Polling is easier to implement and debug
-    \item \textbf{Reliability}: Polling ensures agent stays synchronized with cloud state
-\end{itemize}
+The requirement for continuous internet connectivity is an intentional design choice prioritizing real-time synchronization over offline operation. For laboratory environments with reliable network infrastructure, this trade-off is appropriate. However, this limitation creates opportunities for future work including local data caching in mobile applications for offline viewing, queue management for failed uploads with automatic retry, offline alert generation with synchronization on reconnection, and edge computing approaches for critical alert processing. These enhancements would extend system applicability to environments with intermittent connectivity while maintaining the cloud-first architecture's benefits.
 
-For a proof-of-concept, polling every 2 seconds provides acceptable latency while maintaining simplicity.
+The intentional use of statistical algorithms rather than machine learning models provides a base for future enhancement. Current predictive maintenance algorithms use weighted anomaly detection and linear degradation modeling, which provide practical value but have accuracy limitations. Future work could explore deep learning models for failure prediction using larger datasets, neural network-based anomaly detection for pattern recognition, time-series forecasting models for proactive maintenance scheduling, and transfer learning approaches leveraging data from multiple devices. The current system's success with statistical approaches shows that predictive maintenance provides value even without complex models, making it a solid base for ML enhancement rather than a replacement target.
 
-\subsection{GitHub Actions for Background Services}
-
-Using GitHub Actions instead of dedicated servers offers:
-
-\begin{itemize}
-    \item \textbf{Cost Efficiency}: No server infrastructure costs
-    \item \textbf{Scalability}: Automatic scaling with usage
-    \item \textbf{Reliability}: GitHub's infrastructure ensures high availability
-    \item \textbf{Version Control}: Services are version-controlled with application code
-\end{itemize}
-
-\section{Limitations and Future Work} \label{sec:future_work}
-
-\subsection{Current Limitations}
-
-The following limitations are acknowledged as intentional design decisions or constraints based on the scope and timeframe of this thesis:
-
-\begin{itemize}
-    \item \textbf{Offline Functionality}: System requires continuous internet connectivity; offline mode not implemented. This limitation is acceptable for laboratory environments with reliable network infrastructure, where the cloud-first architecture prioritizes real-time synchronization over offline operation.
-    \item \textbf{Image Processing}: Face blur and transformations applied client-side using Cloudinary URL transformations; server-side processing could improve performance and enable more sophisticated image analysis.
-    \item \textbf{Snapshot Latency}: 2-second polling may miss very brief events; event-driven approach could reduce latency. For typical laboratory door-opening events (typically 10+ seconds), this polling interval is acceptable.
-    \item \textbf{Analytics Sophistication}: Current predictive maintenance uses rule-based algorithms and statistical analysis; advanced machine learning models could improve accuracy and enable more sophisticated anomaly detection patterns.
-    \item \textbf{Multi-Device Coordination}: No coordination between multiple snapshot agents monitoring same device. Future work could implement deduplication and load balancing for multiple snapshot devices.
-\end{itemize}
-
-\subsection{Explicit Future Work Identifications}
-
-The following features were identified during system design but were intentionally deferred to future work due to time constraints and scope limitations:
-
-\subsubsection{Advanced Snapshot System}
-
-The snapshot system implemented in this thesis provides a foundation for visual monitoring, but advanced image-based verification features were identified as future work rather than implemented in the current prototype. Due to time constraints, advanced image processing capabilities such as server-side face detection and blurring, object detection for inventory verification, and image analysis for anomaly detection were defined as future enhancements rather than core requirements.
-
-\subsubsection{Machine Learning Integration}
-
-Advanced AI-driven predictive maintenance using deep learning models and neural networks was explicitly identified as future work. The current system successfully validates that predictive maintenance can be implemented using relatively simple statistical algorithms, providing actionable insights without requiring complex machine learning models. Future enhancements could include deep learning models for failure prediction, anomaly detection using neural networks, and pattern recognition in telemetry data, which would require additional research and development beyond the scope of this thesis.
-
-\subsection{Future Enhancements}
-
-\subsubsection{Advanced Image Processing}
-
-\begin{itemize}
-    \item Server-side face detection and blurring
-    \item Object detection for inventory verification
-    \item Image analysis for anomaly detection
-    \item Automated image quality assessment
-\end{itemize}
-
-\subsubsection{Machine Learning Integration}
-
-\begin{itemize}
-    \item Deep learning models for failure prediction
-    \item Anomaly detection using neural networks
-    \item Predictive maintenance with higher accuracy
-    \item Pattern recognition in telemetry data
-\end{itemize}
-
-\subsubsection{Enhanced Offline Support}
-
-\begin{itemize}
-    \item Local data caching in mobile application
-    \item Offline alert generation
-    \item Data synchronization on reconnection
-    \item Queue management for failed uploads
-\end{itemize}
-
-\subsubsection{API and Integration}
-
-\begin{itemize}
-    \item REST API for third-party integrations
-    \item Webhook support for external systems
-    \item MQTT broker integration
-    \item Laboratory Information Management System (LIMS) integration
-\end{itemize}
-
-\subsubsection{Advanced Analytics}
-
-\begin{itemize}
-    \item Comparative analytics (device-to-device)
-    \item Trend forecasting
-    \item Energy consumption analysis
-    \item Usage pattern optimization
-\end{itemize}
-
-\section{Thesis Contributions Summary} \label{sec:contributions_summary}
-
-This thesis contributes to the field of IoT-based laboratory equipment management through:
-
-\begin{enumerate}
-    \item \textbf{Multi-Tenant IoT Architecture}: A novel organization-scoped data architecture ensuring complete tenant isolation while maintaining scalability
-    
-    \item \textbf{Cloud-Driven Snapshot System}: An innovative approach where snapshot devices react to cloud state changes rather than local hardware signals, enabling decoupled deployment
-    
-    \item \textbf{Automated Background Services}: Integration of GitHub Actions for continuous monitoring and analysis, eliminating server infrastructure requirements
-    
-    \item \textbf{Predictive Maintenance Framework}: A comprehensive analytics system combining health index, RUL estimation, and abnormal event detection
-    
-    \item \textbf{Cross-Platform Solution}: A Flutter-based application providing consistent experience across iOS, Android, and Web platforms
-\end{enumerate}
-
-\section{Lessons Learned} \label{sec:lessons}
-
-Key lessons from this project:
-
-\begin{itemize}
-    \item \textbf{Start with Data Model}: Designing the data structure first simplified later development
-    \item \textbf{Security from the Start}: Implementing security rules early prevented refactoring later
-    \item \textbf{Incremental Development}: Building core features first, then adding advanced features, enabled faster iteration
-    \item \textbf{Documentation Matters}: Clear documentation of contracts (e.g., DeviceSnapshot) enabled independent development
-    \item \textbf{Testing Early}: Testing with real hardware early revealed issues that would be costly to fix later
-\end{itemize}
+The intentional use of hardcoded credentials (a limitation for production) provides a clear path for future work: implementing certificate-based provisioning systems. While acceptable for controlled laboratory environments, production deployments would benefit from X.509 certificate-based device authentication, automated certificate provisioning and rotation, hardware security modules (HSM) for credential storage, and device identity management systems. The current implementation's simplicity enables rapid prototyping and deployment, while the documented limitation clearly identifies the security evolution path for production use.
 
 \section{Thesis Statement Validation} \label{sec:validation}
 
-The research successfully validates the following thesis statements:
+The research successfully confirms several key thesis statements that form the core research hypotheses. The implemented system proves that a multi-tenant IoT platform can provide secure, scalable laboratory equipment monitoring with complete data isolation between organizations, as confirmed through scenarios 3.1--3.3 and performance evaluation. The snapshot subsystem shows that cloud-driven approaches offer important advantages over hardware-integrated approaches, including decoupling, scalability, and deployment flexibility, as shown through functional evaluation and laboratory validation. The integration of GitHub Actions proves that automated background services can effectively replace dedicated server infrastructure, providing cost efficiency and operational simplicity, as confirmed through operational deployment and performance measurements. The system shows that predictive maintenance can be implemented using relatively simple statistical algorithms, providing useful insights without requiring complex machine learning models, as confirmed through laboratory deployment and health index calculations. The Flutter implementation proves that cross-platform mobile applications can provide consistent user experience across iOS, Android, and Web platforms while maintaining performance, as confirmed through deployment and usability testing.
 
-\begin{enumerate}
-    \item \textbf{Multi-Tenant IoT Platform Feasibility}: The implemented system demonstrates that a multi-tenant IoT platform can provide secure, scalable laboratory equipment monitoring with complete data isolation between organizations.
-    
-    \item \textbf{Cloud-Driven Architecture Advantages}: The snapshot subsystem validates that cloud-driven approaches offer significant advantages over hardware-integrated approaches, including decoupling, scalability, and deployment flexibility.
-    
-    \item \textbf{Serverless Background Services}: The integration of GitHub Actions demonstrates that automated background services can effectively replace dedicated server infrastructure, providing cost efficiency and operational simplicity.
-    
-    \item \textbf{Predictive Maintenance Algorithms}: The system validates that predictive maintenance can be implemented using relatively simple statistical algorithms, providing actionable insights without requiring complex machine learning models.
-    
-    \item \textbf{Cross-Platform Consistency}: The Flutter implementation demonstrates that cross-platform mobile applications can provide consistent user experience across iOS, Android, and Web platforms while maintaining performance.
-\end{enumerate}
+All thesis statements are supported by the validation results presented in Chapter~\ref{chap:results}. The evaluation shows not only that the system functions correctly, but that the underlying architectural and design decisions provide practical value for laboratory equipment monitoring applications.
 
-The implemented system validates the feasibility and effectiveness of the proposed architecture and design decisions. All thesis statements are supported by the validation results presented in Chapter \ref{chap:results}.
+\section{Significance and Impact} \label{sec:significance}
 
+This research addresses the "Equipment Failure Risk Chain" described in Chapter~\ref{chap:intro}, showing how automated monitoring and predictive maintenance can break the cascade from equipment failures to sample loss, research costs, and safety risks. The system provides continuous monitoring through 24/7 automated monitoring that eliminates gaps in manual inspection procedures. Early anomaly detection is achieved through predictive maintenance algorithms that identify issues before failures occur. Real-time alerts provide immediate notification enabling rapid intervention and preventing sample loss. Historical traceability through complete audit trails supports compliance and quality assurance. Multi-organization support enables collaborative research while maintaining data isolation.
+
+The system's validation under laboratory conditions confirms that modern IoT technologies, cloud computing services, and mobile application frameworks can be effectively integrated to create practical solutions for laboratory equipment management. This work contributes to the broader digitalization of laboratory operations, supporting Industry 4.0 initiatives in biotech and pharmaceutical research environments.

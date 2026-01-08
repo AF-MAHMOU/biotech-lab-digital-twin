@@ -181,53 +181,70 @@ class _TutorialVideoOverlayState extends State<TutorialVideoOverlay> {
 
     return Stack(
       children: [
-        // YouTube video player - fill screen width
-        Container(
-          color: Colors.black,
-          width: double.infinity,
-          height: double.infinity,
-          child: Center(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Use full width, maintain aspect ratio
-                final screenWidth = constraints.maxWidth;
-                final screenHeight = constraints.maxHeight;
-                
-                // Calculate aspect ratio - prefer 16:9 for landscape, but fill width
-                double aspectRatio = 16 / 9; // Default YouTube aspect ratio
-                
-                // If screen is portrait, use portrait-friendly aspect ratio
-                if (screenHeight > screenWidth) {
-                  // Portrait mode - use wider aspect ratio to fill more screen
-                  aspectRatio = screenWidth / (screenHeight * 0.8); // Fill 80% of height
-                }
-                
-                return SizedBox(
-                  width: screenWidth,
-                  child: AspectRatio(
-                    aspectRatio: aspectRatio,
-                    child: YoutubePlayer(
-                      controller: _controller!,
-                      showVideoProgressIndicator: true,
-                      progressIndicatorColor: AppColors.primary,
-                      progressColors: ProgressBarColors(
-                        playedColor: AppColors.primary,
-                        handleColor: AppColors.primary,
-                        bufferedColor: AppColors.primary.withOpacity(0.3),
-                        backgroundColor: Colors.grey.withOpacity(0.3),
-                      ),
+        // Black background - leave top-right corner (100x100) free for dark mode button
+        // This allows touches to pass through to the button behind
+        Stack(
+          children: [
+            // Cover left side
+            Positioned(
+              left: 0,
+              top: 0,
+              right: 100,
+              bottom: 0,
+              child: Container(color: Colors.black.withOpacity(0.95)),
+            ),
+            // Cover bottom part
+            Positioned(
+              left: 0,
+              top: 100,
+              right: 0,
+              bottom: 0,
+              child: Container(color: Colors.black.withOpacity(0.95)),
+            ),
+          ],
+        ),
+        // Video player
+        Center(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Use full width, maintain aspect ratio
+              final screenWidth = constraints.maxWidth;
+              final screenHeight = constraints.maxHeight;
+              
+              // Calculate aspect ratio - prefer 16:9 for landscape, but fill width
+              double aspectRatio = 16 / 9; // Default YouTube aspect ratio
+              
+              // If screen is portrait, use portrait-friendly aspect ratio
+              if (screenHeight > screenWidth) {
+                // Portrait mode - use wider aspect ratio to fill more screen
+                aspectRatio = screenWidth / (screenHeight * 0.8); // Fill 80% of height
+              }
+              
+              return SizedBox(
+                width: screenWidth,
+                child: AspectRatio(
+                  aspectRatio: aspectRatio,
+                  child: YoutubePlayer(
+                    controller: _controller!,
+                    showVideoProgressIndicator: true,
+                    progressIndicatorColor: AppColors.primary,
+                    progressColors: ProgressBarColors(
+                      playedColor: AppColors.primary,
+                      handleColor: AppColors.primary,
+                      bufferedColor: AppColors.primary.withOpacity(0.3),
+                      backgroundColor: Colors.grey.withOpacity(0.3),
                     ),
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         ),
         
-        // Skip button overlay
+        // Skip button overlay (moved to top-left to avoid conflict with dark mode button)
         Positioned(
           top: MediaQuery.of(context).padding.top + 16,
-          right: 16,
+          left: 16,
           child: SafeArea(
             child: Material(
               color: Colors.black54,

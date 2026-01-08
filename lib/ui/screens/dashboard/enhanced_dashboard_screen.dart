@@ -214,6 +214,8 @@ class _EnhancedDashboardScreenState extends State<EnhancedDashboardScreen> {
       leading: null, // Remove leading, use title area instead
       automaticallyImplyLeading: false,
       actions: [
+        // Tech Setup Requests button (only for tech users)
+        _buildTechSetupRequestsButton(),
         // Back to Organizations Homepage button
         IconButton(
           icon: const Icon(Icons.business_center),

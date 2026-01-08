@@ -2,40 +2,691 @@
 \renewcommand{\appendixtocname}{Appendix}
 \renewcommand{\appendixpagename}{\appendixtocname}
 \addappheadtotoc
-\setboolean{@twoside}{false}
 \appendixpage
 
-\chapter{Lists}
-\begin{acronym}[\hspace{3cm}]
-  \acro{iot}[IoT]{Internet of Things}
-  \acro{rtdb}[RTDB]{Realtime Database}
-  \acro{api}[API]{Application Programming Interface}
-  \acro{ui}[UI]{User Interface}
-  \acro{ux}[UX]{User Experience}
-  \acro{http}[HTTP]{Hypertext Transfer Protocol}
-  \acro{https}[HTTPS]{Hypertext Transfer Protocol Secure}
-  \acro{json}[JSON]{JavaScript Object Notation}
-  \acro{rest}[REST]{Representational State Transfer}
-  \acro{cd}[CD]{Continuous Deployment}
-  \acro{ci}[CI]{Continuous Integration}
-  \acro{psram}[PSRAM]{Pseudo Static Random Access Memory}
-  \acro{jpeg}[JPEG]{Joint Photographic Experts Group}
-  \acro{vga}[VGA]{Video Graphics Array}
-  \acro{ntp}[NTP]{Network Time Protocol}
-  \acro{hi}[HI]{Health Index}
-  \acro{rul}[RUL]{Remaining Useful Life}
-  \acro{gpio}[GPIO]{General Purpose Input/Output}
-  \acro{adc}[ADC]{Analog-to-Digital Converter}
-  \acro{i2c}[I2C]{Inter-Integrated Circuit}
-  \acro{spi}[SPI]{Serial Peripheral Interface}
-  \acro{cdn}[CDN]{Content Delivery Network}
-  \acro{lims}[LIMS]{Laboratory Information Management System}
-  \acro{mqtt}[MQTT]{Message Queuing Telemetry Transport}
-  \acro{ml}[ML]{Machine Learning}
-  \acro{ai}[AI]{Artificial Intelligence}
-\end{acronym}
+\chapter{Firebase Realtime Database Security Rules} \label{app:security_rules}
+
+This appendix provides the full Firebase RTDB security rules used to enforce organization scoping and RBAC (RO1, RO6). The following sections present selected rule excerpts that demonstrate the multi-tenant access control mechanisms described in Section~\ref{sec:security_design}.
+
+\textbf{Note:} The following rule snippets are simplified excerpts for readability. Full rules.json is provided in the repository for reproducibility. These excerpts illustrate key access control patterns but may omit complete validation logic or contain placeholder expressions (indicated by \texttt{...}). These excerpts are presented as representative patterns rather than deployable rules.
+
+\section{User-Organization Membership Rules}
+
+  The following rules govern user-organization membership, illustrating membership write constraints; additional safeguards (e.g., organization ownership limits) are enforced in the backend/services and in the full rules file provided in the repository.
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  "userOrgs": {
+    "$userId": {
+      ".read": "auth != null && auth.uid === $userId",
+      "$orgId": {
+        ".read": "auth != null && auth.uid === $userId",
+        // Users can write their own membership when creating org or accepting invite
+        ".write": "auth != null && (root.child('organizations').child($orgId)
+                    .child('members').child(auth.uid).child('role').val() === 'owner' 
+                    || (!data.exists() && $userId === auth.uid && ...))",
+        ".validate": "newData.hasChildren(['role', 'joinedAt']) 
+                      && newData.child('role').isString() 
+                      && newData.child('joinedAt').isNumber() 
+                      && (newData.child('role').val() === 'viewer' 
+                          || newData.child('role').val() === 'tech' 
+                          || newData.child('role').val() === 'admin' 
+                          || newData.child('role').val() === 'owner')"
+      }
+    }
+  }
+  \end{lstlisting}
+
+  \section{Organization-Scoped Device Rules}
+
+  Device data access is restricted to organization members, with write permissions based on role:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  "organizations": {
+    "$orgId": {
+      "devices": {
+        // Members can read devices
+        ".read": "auth != null && root.child('userOrgs').child(auth.uid)
+                  .child($orgId).exists()",
+        // Admin/owner can write device structure
+        ".write": "auth != null && ((root.child('organizations').child($orgId)
+                    .child('members').child(auth.uid).child('role').exists() 
+                    && (root.child('organizations').child($orgId)
+                        .child('members').child(auth.uid).child('role').val() === 'owner' 
+                        || root.child('organizations').child($orgId)
+                            .child('members').child(auth.uid).child('role').val() === 'admin'))
+                    || ... )",
+        "$deviceId": {
+          "profile": {
+            // Only admin/owner can modify device profile
+            ".write": "auth != null && root.child('organizations').child($orgId)
+                        .child('members').child(auth.uid).child('role').exists() 
+                        && (root.child('organizations').child($orgId)
+                            .child('members').child(auth.uid).child('role').val() === 'owner' 
+                            || root.child('organizations').child($orgId)
+                                .child('members').child(auth.uid).child('role').val() === 'admin')",
+            ".validate": "newData.hasChildren(['model', 'type', 'serialNo', 'name', 'deviceEmail']) 
+                          && newData.child('deviceEmail').val().endsWith('@lab.local')"
+          },
+          "liveData": {
+            // Devices authenticate with deviceEmail and can write their own liveData
+            ".write": "auth != null && auth.token.email !== null 
+                        && auth.token.email.endsWith('@lab.local') 
+                        && root.child('organizations').child($orgId)
+                            .child('devices').child($deviceId)
+                            .child('profile').child('deviceEmail').val() === auth.token.email",
+            ".validate": "newData.hasChildren(['timestamp', 'status']) 
+                          && newData.child('timestamp').isNumber() 
+                          && newData.child('status').isString()"
+          },
+          "config": {
+            // Tech/admin/owner can modify device configuration
+            ".write": "auth != null && root.child('organizations').child($orgId)
+                        .child('members').child(auth.uid).child('role').exists() 
+                        && (root.child('organizations').child($orgId)
+                            .child('members').child(auth.uid).child('role').val() === 'owner' 
+                            || root.child('organizations').child($orgId)
+                                .child('members').child(auth.uid).child('role').val() === 'admin' 
+                            || root.child('organizations').child($orgId)
+                                .child('members').child(auth.uid).child('role').val() === 'tech')"
+          }
+        }
+      }
+    }
+  }
+  \end{lstlisting}
+
+  \section{Organization-Scoped Alert Rules}
+
+  Alert access is restricted to organization members, with acknowledgment and closure permissions based on role:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  "organizations": {
+    "$orgId": {
+      "alerts": {
+        // Members or service accounts can read alerts
+        ".read": "auth != null && (root.child('userOrgs').child(auth.uid)
+                  .child($orgId).exists() 
+                  || auth.token.email === 'logical-alerts-bot@...' 
+                  || auth.token.email === 'predictive-maintenance-bot@...')",
+        ".indexOn": ["deviceId", "timestamp", "ackBy", "severity"],
+        "$alertId": {
+          // Admin/owner/tech or devices/service accounts can create alerts
+          ".write": "auth != null && ((root.child('organizations').child($orgId)
+                      .child('members').child(auth.uid).child('role').exists() 
+                      && (root.child('organizations').child($orgId)
+                          .child('members').child(auth.uid).child('role').val() === 'owner'
+                          || root.child('organizations').child($orgId)
+                              .child('members').child(auth.uid).child('role').val() === 'admin'
+                          || root.child('organizations').child($orgId)
+                              .child('members').child(auth.uid).child('role').val() === 'tech')) 
+                      || auth.token.email.endsWith('@lab.local') 
+                      || auth.token.email === 'logical-alerts-bot@...')",
+          // Any authenticated member can acknowledge
+          "ackBy": {
+            ".write": "auth != null && root.child('userOrgs').child(auth.uid)
+                        .child($orgId).exists() 
+                        && !data.exists() 
+                        && newData.val() === auth.uid"
+          },
+          // Only admin/owner can close alerts
+          "closedBy": {
+            ".write": "auth != null && root.child('organizations').child($orgId)
+                        .child('members').child(auth.uid).child('role').exists() 
+                        && (root.child('organizations').child($orgId)
+                            .child('members').child(auth.uid).child('role').val() === 'owner'
+                            || root.child('organizations').child($orgId)
+                                .child('members').child(auth.uid).child('role').val() === 'admin')"
+          },
+          ".validate": "newData.hasChildren(['deviceId', 'deviceName', 'message', 
+                                              'severity', 'timestamp', 'status']) 
+                        && (newData.child('severity').val() === 'warning' 
+                            || newData.child('severity').val() === 'critical')"
+        }
+      }
+    }
+  }
+  \end{lstlisting}
+
+  \clearpage
+
+  \chapter{Database Structure Examples} \label{app:database_structure}
+
+  This appendix provides example JSON structures for key data entities in the Firebase Realtime Database, organized according to the organization-scoped architecture described in Section~\ref{sec:data_architecture}.
+
+  \section{Organization Profile Structure}
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/profile/
+  {
+    "id": "org123",
+    "name": "Biotech Research Lab",
+    "slug": "biotech-research-lab",
+    "createdBy": "user456",
+    "createdAt": 1704067200000,
+    "updatedAt": 1704067200000
+  }
+  \end{lstlisting}
+
+  \section{User-Organization Membership Structure}
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /userOrgs/{userId}/{orgId}/
+  {
+    "role": "owner",
+    "joinedAt": 1704067200000
+  }
+
+  /organizations/{orgId}/members/{userId}/
+  {
+    "role": "owner",
+    "joinedAt": 1704067200000
+  }
+  \end{lstlisting}
+
+  \section{Device Profile Structure}
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/devices/{deviceId}/profile/
+  {
+    "model": "Freezer Model XYZ",
+    "name": "Ultra-Low Temperature Freezer A",
+    "type": "freezer",
+    "serialNo": "SN123456",
+    "deviceId": "ESP32_DEVICE_001",
+    "deviceEmail": "ESP32_DEVICE_001@lab.local",
+    "location": "Lab Room A",
+    "description": "Primary storage freezer",
+    "status": "active",
+    "firmware": {
+      "version": "1.0",
+      "esp32": "v4.4.2",
+      "build": "20240115"
+    },
+    "enableLiveData": true,
+    "enableTimeseries": true,
+    "enableAlerts": true,
+    "dataIntervalSeconds": 30,
+    "heartbeatIntervalMinutes": 5,
+    "alertThresholdMinutes": 30,
+    "buildYear": 2022,
+    "ipProtection": "IP20"
+  }
+  \end{lstlisting}
+
+  \section{Device LiveData Structure}
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/devices/{deviceId}/liveData/
+  {
+    "timestamp": 1704067200000,
+    "status": "online",
+    "temperatureC": -80.5,
+    "temperatureF": -112.9,
+    "doorStatus": "closed",
+    "serviceStatus": "OK",
+    "batteryLevel": 100.0
+  }
+  \end{lstlisting}
+
+  \section{Device Configuration Structure}
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/devices/{deviceId}/config/
+  {
+    "dataIntervalSeconds": 30,
+    "heartbeatIntervalMinutes": 5,
+    "alertThresholdMinutes": 30,
+    "updatedAt": 1704067200000,
+    "updatedBy": "user456"
+  }
+  \end{lstlisting}
+
+  \section{Alert Record Structure}
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/alerts/{alertId}/
+  {
+    "deviceId": "ESP32_DEVICE_001",
+    "deviceName": "Ultra-Low Temperature Freezer A",
+    "message": "Temperature exceeded threshold: -75 deg C (threshold: -70 deg C)",
+    "severity": "critical",
+    "timestamp": 1704067200000,
+    "status": "active",
+    "source": "telemetry",
+    "ackBy": "user789",
+    "ackAt": 1704067300000,
+    "closedBy": null,
+    "closedAt": null
+  }
+  \end{lstlisting}
+
+  \section{Timeseries Data Structure}
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/timeseries/{deviceId}/{date}/{minuteKey}/
+  {
+    "timestamp": 1704067200000,
+    "temperatureC": -80.5,
+    "temperatureF": -112.9,
+    "doorStatus": "closed",
+    "serviceStatus": "OK",
+    "batteryLevel": 100.0
+  }
+
+  // Example path: /organizations/org123/timeseries/ESP32_DEVICE_001/20240115/0930/
+  \end{lstlisting}
+
+  \section{Organization Invitation Structure}
+
+  Invitation objects are accessed via per-token paths (\texttt{/organizations/\{orgId\}/invites/\{token\}/}); read access is restricted to organization owners or the invited user whose authenticated email matches the invitation email.
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/invites/{token}/
+  {
+    "email": "newuser@example.com",
+    "role": "viewer",
+    "createdBy": "user456",
+    "createdAt": 1704067200000,
+    "status": "pending",
+    "claimedBy": null
+  }
+  \end{lstlisting}
+
+  \clearpage
+
+  \chapter{DeviceSnapshot Contract Specification} \label{app:snapshot_contract}
+
+  This appendix documents the complete contract specification for the DeviceSnapshot system, as described in Section~\ref{sec:snapshot_design}.
+
+  \section{Metadata Schema}
+
+  The DeviceSnapshot metadata stored in Firebase Realtime Database follows this minimum required structure:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  {
+    "url": "https://res.cloudinary.com/dq7x1olym/image/upload/v1735233123/abc123.jpg",
+    "publicId": "device_snapshots/org123/device456/abc123",
+    "timestamp": 1766775481000
+  }
+  \end{lstlisting}
+
+  \subsection{Required Fields}
+
+  \begin{itemize}
+      \item \textbf{url} (string): Cloudinary secure URL (HTTPS). Used for displaying images in the application. Example: \texttt{https://res.cloudinary.com/dq7x1olym/image/upload/v1735233123/abc123.jpg}
+      \item \textbf{publicId} (string): Cloudinary public ID. Required for image transformations (blur, resize, crop) and deletion. Example: \texttt{device\_snapshots/org123/device456/abc123}
+      \item \textbf{timestamp} (number): Device-generated timestamp in Unix epoch milliseconds. Must be generated on ESP32 before upload, not from Cloudinary's \texttt{created\_at} field.
+  \end{itemize}
+
+  \subsection{Optional Fields (Additional Metadata)}
+
+  Optional metadata may be appended by the ESP32 snapshot agent beyond the required contract:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  {
+    "url": "...",
+    "publicId": "...",
+    "timestamp": 1766775481000,
+    "deviceId": "ESP32_DEVICE_001",
+    "organizationId": "org123",
+    "trigger": "door_open",
+    "source": "esp32_snapshot_agent"
+  }
+  \end{lstlisting}
+
+  \section{Cloudinary Response Mapping}
+
+  When ESP32 uploads an image to Cloudinary, it receives a JSON response. The firmware extracts only these fields:
+
+  \begin{itemize}
+      \item \texttt{secure\_url} → \texttt{url}
+      \item \texttt{public\_id} → \texttt{publicId}
+      \item Device-generated timestamp → \texttt{timestamp}
+  \end{itemize}
+
+  All other Cloudinary response fields (signature, etag, version, resource\_type, asset\_id, api\_key) are ignored.
+
+  \section{Firebase Path Structure}
+
+  Snapshot metadata is stored under:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/devices/{deviceId}/snapshots/{timestamp}/
+  \end{lstlisting}
+
+  Example:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/org123/devices/ESP32_DEVICE_001/snapshots/1766775481000/
+  \end{lstlisting}
+
+  For quick access to the most recent snapshot, a convenience node is automatically updated:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/devices/{deviceId}/latestSnapshot/
+  \end{lstlisting}
+
+  This node contains the same metadata structure as individual snapshot entries.
+
+  \section{Cloudinary Upload Preset Requirements}
+
+  The snapshot system requires an unsigned upload preset in Cloudinary with the following configuration:
+
+  \begin{itemize}
+      \item \textbf{Name}: \texttt{device\_snapshots} (or configured via \texttt{CLOUDINARY\_UPLOAD\_PRESET})
+      \item \textbf{Folder}: \texttt{device\_snapshots/\{orgId\}/\{deviceId\}/} (auto-created)
+      \item \textbf{Format}: \texttt{auto}
+      \item \textbf{Quality}: \texttt{auto:good}
+      \item \textbf{Transformation}: Optional (e.g., \texttt{w\_800,c\_limit} for max width)
+  \end{itemize}
+
+  \clearpage
+
+  \chapter{Predictive Maintenance Analytics Schema} \label{app:analytics_schema}
+
+  This appendix documents the complete structure of predictive maintenance analytics output stored in Firebase, as described in Section~\ref{sec:predictive_design}.
+
+  \section{Analytics Output Path Structure}
+
+  Predictive maintenance results are stored under the organization-scoped analytics path:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/analytics/{deviceId}/
+    summary/            # Health index, RUL, risk level
+    abnormal/{eventId}/ # Individual abnormal events
+  \end{lstlisting}
+
+  \section{Summary Analytics Structure}
+
+  The summary node contains health index, RUL estimation, and risk assessment:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/analytics/{deviceId}/summary/
+  {
+    "healthIndex": 0.85,
+    "rulDays": 145,
+    "riskLevel": "low",
+    "confidence": 0.82,
+    "lastUpdate": 1704067200000,
+    "degradationRate": -0.0012,
+    "hiHistory": {
+      "20240108": 0.87,
+      "20240115": 0.85,
+      "20240122": 0.83
+    },
+    "predictions": [
+      "Monitor temperature stability trends",
+      "Schedule preventive maintenance within 90 days"
+    ]
+  }
+  \end{lstlisting}
+
+  \subsection{Field Descriptions}
+
+  \begin{itemize}
+      \item \textbf{healthIndex} (float, 0.0-1.0): Device health score where 1.0 represents optimal health and 0.0 indicates critical condition
+      \item \textbf{rulDays} (int): Estimated Remaining Useful Life in days, bounded to [30, 365] to avoid unstable extrapolation in low-data regimes
+      \item \textbf{riskLevel} (string): Risk assessment level: \texttt{"low"}, \texttt{"medium"}, \texttt{"high"}, or \texttt{"critical"}
+      \item \textbf{confidence} (float, 0.0-1.0): Analysis confidence score based on data availability and quality
+      \item \textbf{lastUpdate} (number): Timestamp (epoch milliseconds) of last analysis run
+      \item \textbf{degradationRate} (float): Health index degradation rate per day, calculated from historical trends
+      \item \textbf{hiHistory} (object): Health index history by date (YYYYMMDD format), used for trend analysis
+      \item \textbf{predictions} (array of strings): Maintenance recommendations based on detected patterns
+  \end{itemize}
+
+  \section{Abnormal Event Structure}
+
+  Individual abnormal events are stored with unique event IDs:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  /organizations/{orgId}/analytics/{deviceId}/abnormal/{eventId}/
+  {
+    "type": "temperature_high",
+    "severity": "warning",
+    "message": "Temperature exceeded normal operating range: -78 deg C (normal: -80 deg C to -70 deg C)",
+    "timestamp": 1704067200000,
+    "meta": {
+      "value": -78.5,
+      "threshold": -70.0,
+      "normalMin": -80.0,
+      "normalMax": -70.0,
+      "deviceType": "freezer"
+    }
+  }
+  \end{lstlisting}
+
+  \subsection{Event Types}
+
+  The system detects various abnormal event types:
+
+  \begin{itemize}
+      \item \textbf{temperature\_high}: Temperature exceeded upper threshold
+      \item \textbf{temperature\_low}: Temperature below lower threshold
+      \item \textbf{temperature\_instability}: High temperature variance detected
+      \item \textbf{door\_open\_long}: Door remained open beyond threshold duration
+      \item \textbf{door\_events\_excessive}: Excessive door open/close events
+      \item \textbf{sensor\_stuck}: Sensor reading indicates stuck or quantized behavior
+      \item \textbf{recovery\_time\_slow}: Slow recovery after door opening
+      \item \textbf{humidity\_anomaly}: Humidity deviation (incubators)
+      \item \textbf{co2\_anomaly}: CO\textsubscript{2} level anomaly (incubators)
+  \end{itemize}
+
+  \subsection{Severity Levels}
+
+  \begin{itemize}
+      \item \textbf{critical}: Immediate attention required
+      \item \textbf{warning}: Monitor closely, potential issue
+      \item \textbf{info}: Informational, within acceptable limits but noteworthy
+  \end{itemize}
+
+  \section{Analysis Period}
+
+  By default, the predictive maintenance service analyzes the last 7 days of timeseries data and alerts. Events older than the analysis period are cleaned before writing new results, ensuring idempotent execution.
+
+  \clearpage
+
+  \chapter{GitHub Actions Workflow Configuration} \label{app:github_actions}
+
+  This appendix presents simplified workflow configurations for the background services described in Section~\ref{sec:background_impl}.
+
+  \section{Predictive Maintenance Workflow}
+
+  The predictive maintenance service runs weekly (Monday 02:00 UTC; GitHub Actions cron uses UTC) and performs health index calculation, RUL estimation, and abnormal event detection:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  name: Predictive Maintenance
+
+  on:
+    schedule:
+      - cron: '0 2 * * 1'  # Monday 02:00 UTC
+    workflow_dispatch:  # Allow manual triggers
+
+  jobs:
+    analyze:
+      runs-on: ubuntu-latest
+      steps:
+        - uses: actions/checkout@v3
+        - name: Setup Node.js
+          uses: actions/setup-node@v3
+          with:
+            node-version: '18'
+        - name: Install dependencies
+          run: |
+            cd github-actions/predictive-maintenance
+            npm install
+        - name: Run Predictive Maintenance Analysis
+          env:
+            FIREBASE_SERVICE_ACCOUNT: ${{ secrets.PREDICTIVE_MAINTENANCE_BOT }}
+            FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          run: |
+            cd github-actions/predictive-maintenance
+            node index.js
+  \end{lstlisting}
+
+  \section{Logical Alerts Workflow}
+
+  The logical alerts service runs every 5 minutes to detect higher-level anomalies (door open too long, missing telemetry, repeated threshold breaches):
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  name: Logical Alerts
+
+  on:
+    schedule:
+      - cron: '*/5 * * * *'  # Every 5 minutes
+    workflow_dispatch:
+
+  jobs:
+    check:
+      runs-on: ubuntu-latest
+      steps:
+        - uses: actions/checkout@v3
+        - name: Setup Node.js
+          uses: actions/setup-node@v3
+          with:
+            node-version: '18'
+        - name: Install dependencies
+          run: |
+            cd github-actions/logical-alerts
+            npm install
+        - name: Check Logical Alerts
+          env:
+            FIREBASE_SERVICE_ACCOUNT: ${{ secrets.LOGICAL_ALERTS_BOT }}
+            FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          run: |
+            cd github-actions/logical-alerts
+            node index.js
+  \end{lstlisting}
+
+  \section{Weekly Alert Report Workflow}
+
+  The weekly alert report service generates and emails organization-specific alert summaries every Monday at 08:00 UTC (GitHub Actions cron uses UTC):
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  name: Weekly Alert Report
+
+  on:
+    schedule:
+      - cron: '0 8 * * 1'  # Monday 08:00 UTC
+    workflow_dispatch:
+
+  jobs:
+    report:
+      runs-on: ubuntu-latest
+      steps:
+        - uses: actions/checkout@v3
+        - name: Setup Node.js
+          uses: actions/setup-node@v3
+          with:
+            node-version: '18'
+        - name: Install dependencies
+          run: |
+            cd github-actions/weekly-alert-report
+            npm install
+        - name: Generate and Send Reports
+          env:
+            FIREBASE_SERVICE_ACCOUNT: ${{ secrets.WEEKLY_REPORT_BOT }}
+            FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+            SMTP_HOST: ${{ secrets.SMTP_HOST }}
+            SMTP_USER: ${{ secrets.SMTP_USER }}
+            SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          run: |
+            cd github-actions/weekly-alert-report
+            node index.js
+  \end{lstlisting}
+
+  \section{Service Account Configuration}
+
+  All workflows require Firebase service account credentials stored as GitHub Secrets:
+
+  \begin{itemize}
+      \item \texttt{PREDICTIVE\_MAINTENANCE\_BOT}: Service account JSON for predictive maintenance analysis
+      \item \texttt{LOGICAL\_ALERTS\_BOT}: Service account JSON for logical alert checks
+      \item \texttt{WEEKLY\_REPORT\_BOT}: Service account JSON for weekly reports
+      \item \texttt{FIREBASE\_DATABASE\_URL}: Firebase Realtime Database URL
+  \end{itemize}
+
+  Service accounts are scoped to required Firebase Realtime Database paths only, following the principle of least privilege. They are authenticated using the \texttt{firebase-admin} SDK. Execution is handled by GitHub-hosted runners, providing stable and repeatable job execution. All workflow runs produce logs retained by GitHub Actions for audit and debugging purposes. Cron schedules are expressed in UTC by GitHub Actions; local time conversions are handled in monitoring documentation.
+
 \clearpage
-\listoffigures
-\addcontentsline{toc}{section}{List of Figures}
-% \listoftables
-% \addcontentsline{toc}{section}{List of Tables}
+
+  \chapter{ESP32 Device Authentication Flow} \label{app:esp32_auth}
+
+  This appendix documents the device authentication mechanism used by ESP32 devices, as described in Section~\ref{sec:esp32_impl}.
+
+  \section{Device Credential Structure}
+
+  ESP32 devices authenticate using email-password authentication with credentials following this pattern:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  Email: {deviceId}@lab.local
+  Password: {devicePassword}
+  \end{lstlisting}
+
+  Example:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  Email: ESP32_DEVICE_001@lab.local
+  Password: SecureDevicePassword123
+  \end{lstlisting}
+
+  \textbf{Note:} Device passwords are provisioned out-of-band during setup; the database stores only the device email identifier (\texttt{/organizations/\{orgId\}/devices/\{deviceId\}/profile/deviceEmail}) for access control verification. The password is stored locally on the ESP32 (NVS/flash memory) and is never stored in Firebase.
+
+  \section{Authentication Flow}
+
+  The ESP32 firmware performs Firebase authentication using the REST API:
+
+  \begin{enumerate}
+      \item \textbf{Initial Authentication}: Device sends HTTP POST request to Firebase Auth REST endpoint with device email and password
+      \item \textbf{Token Receipt}: Firebase responds with ID token and refresh token
+      \item \textbf{Token Usage}: ID token is included as query parameter (\texttt{?auth=\{idToken\}}) for all Firebase Realtime Database REST API requests
+      \item \textbf{Token Refresh}: When ID token expires (typically after 1 hour), device uses refresh token to obtain new ID token
+  \end{enumerate}
+
+  \section{Authentication Endpoint}
+
+  Firebase Authentication REST API endpoint:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  POST https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={API_KEY}
+  Content-Type: application/json
+
+  {
+    "email": "ESP32_DEVICE_001@lab.local",
+    "password": "SecureDevicePassword123",
+    "returnSecureToken": true
+  }
+  \end{lstlisting}
+
+  Response:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  {
+    "idToken": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "email": "ESP32_DEVICE_001@lab.local",
+    "refreshToken": "AEu4IL0yQ2...",
+    "expiresIn": "3600"
+  }
+  \end{lstlisting}
+
+  \section{Database Request Authentication}
+
+  All Firebase Realtime Database REST API requests include the ID token as a query parameter:
+
+  \begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+  GET https://{database-url}/organizations/{orgId}/devices/{deviceId}/liveData.json?auth={idToken}
+  \end{lstlisting}
+
+  \section{Security Considerations}
+
+  This authentication approach is acceptable for a controlled laboratory prototype. The device password is stored locally on the device (NVS/flash) and transmitted over HTTPS only during authentication requests. For production deployments, certificate-based provisioning or per-device secrets managed via a secure provisioning process is recommended.
+
+  \section{Token Management}
+
+  The ESP32 firmware implements token refresh logic to maintain authentication:
+
+  \begin{itemize}
+      \item ID tokens expire after 1 hour (3600 seconds)
+      \item Refresh token is used to obtain new ID tokens without re-authentication
+      \item Token refresh is performed automatically before token expiration or when receiving 401 Unauthorized responses
+      \item Failed authentication attempts trigger reconnection and retry logic
+  \end{itemize}

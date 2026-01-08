@@ -10,6 +10,7 @@ class AlertAudioService {
   final AudioPlayer _audioPlayer = AudioPlayer();
   bool _isInitialized = false;
   bool _isPlaying = false;
+  double _volume = 0.5; // Default volume (50% - lowered from 100%)
 
   /// Initialize the audio service
   Future<void> initialize() async {
@@ -18,6 +19,8 @@ class AlertAudioService {
     try {
       // Set audio mode for playback
       await _audioPlayer.setReleaseMode(ReleaseMode.stop);
+      // Set default volume to 50% (lowered from 100%)
+      await _audioPlayer.setVolume(_volume);
       _isInitialized = true;
       print('✅ AlertAudioService initialized');
     } catch (e) {
@@ -52,6 +55,9 @@ class AlertAudioService {
 
       print('🔊 Playing alert sound: $soundFile (severity: $severity)');
 
+      // Ensure volume is set before playing
+      await _audioPlayer.setVolume(_volume);
+      
       // Play the sound - try specific sound first, then fallback to default
       try {
         await _audioPlayer.play(AssetSource(soundFile));

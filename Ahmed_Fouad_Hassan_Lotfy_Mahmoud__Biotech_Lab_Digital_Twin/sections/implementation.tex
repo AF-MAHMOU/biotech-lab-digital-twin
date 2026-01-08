@@ -1,309 +1,108 @@
 \chapter{Implementation}\label{chap:implementation}
 
-\section{Technology Stack} \label{sec:tech_implementation}
+This chapter describes the concrete realization of the system architecture and design decisions introduced in Chapters~\ref{chap:overall_design},~\ref{chap:system_modules}, and~\ref{chap:hardware_co_design}. This chapter presents implementation details including technology choices, code structures, data formats, and configuration approaches. While technical details are included here, the presentation emphasizes how design decisions are realized in code and how components interact at the implementation level.
 
-\subsection{Frontend: Flutter Framework}
+\section{Technology Stack}
 
-The mobile and web application is built using Flutter 3.x with the following key dependencies:
+The system implementation uses a modern technology stack selected to support real-time synchronization, cross-platform deployment, and serverless automation. The frontend is built using Flutter 3.x framework, which enables a single codebase to target iOS, Android, and Web platforms. Key Flutter dependencies include firebase\_core for Firebase SDK integration, firebase\_auth for user and device authentication, firebase\_database for Realtime Database access, provider for state management, flutter\_feather\_icons for modern icon libraries, and shared\_preferences for local storage of theme preferences and user settings.
 
-\begin{itemize}
-    \item \textbf{firebase\_core}: Firebase SDK integration
-    \item \textbf{firebase\_auth}: User and device authentication
-    \item \textbf{firebase\_database}: Realtime Database access
-    \item \textbf{provider}: State management
-    \item \textbf{flutter\_feather\_icons}: Modern icon library
-    \item \textbf{shared\_preferences}: Local storage for theme preferences
-\end{itemize}
+The backend implementation uses Firebase services exclusively. Firebase Realtime Database serves as the primary data storage with real-time synchronization capabilities. Firebase Authentication handles user and device account management, providing secure authentication without requiring custom authentication infrastructure. Firebase Storage is available for future image storage needs, though the current implementation uses Cloudinary for image management. Firebase Hosting provides web application deployment capabilities, enabling the Flutter web build to be served through Firebase's CDN infrastructure. Firebase Realtime Database provides a proven architecture for IoT monitoring systems, enabling efficient real-time data transmission with high success rates in continuous monitoring applications \cite{Rafly2025}.
 
-\subsection{Backend: Firebase Services}
+Automation and background services are implemented as GitHub Actions workflows running on Node.js runtime environments. These workflows use the Firebase Admin SDK for database access with service account credentials, enabling elevated permissions for automated operations. Nodemailer is used for email report generation and delivery. Workflows are scheduled using cron syntax, enabling flexible timing for different services. The GitHub Actions approach eliminates the need for dedicated server infrastructure while providing reliable, version-controlled automation.
 
-\begin{itemize}
-    \item \textbf{Firebase Realtime Database}: Primary data storage with real-time synchronization
-    \item \textbf{Firebase Authentication}: User and device account management
-    \item \textbf{Firebase Storage}: Image storage (for future use)
-    \item \textbf{Firebase Hosting}: Web application deployment
-\end{itemize}
-
-\subsection{Automation: GitHub Actions}
-
-Background services implemented as GitHub Actions workflows:
-
-\begin{itemize}
-    \item Node.js runtime environment
-    \item Firebase Admin SDK for database access
-    \item Nodemailer for email reports
-    \item Scheduled execution via cron syntax
-\end{itemize}
-
-\subsection{Image Management: Cloudinary}
-
-\begin{itemize}
-    \item REST API for image uploads
-    \item Unsigned upload presets for device authentication
-    \item Automatic folder organization
-    \item On-the-fly transformations
-\end{itemize}
+Image management is handled through Cloudinary's REST API using unsigned upload presets for device authentication. Images are automatically organized into folders by organization and device identifiers. Cloudinary provides automatic optimization and format conversion, on-the-fly transformations such as resize, blur, and crop, and CDN delivery for fast global image loading. The unsigned preset approach enables devices to upload images without requiring complex authentication tokens while maintaining security through preset configuration.
 
 \section{ESP32 Firmware Implementation} \label{sec:esp32_impl}
 
+The ESP32 firmware implementation consists of two distinct firmware variants: the main sensor device firmware for devices equipped with sensors, and the snapshot agent firmware for devices equipped with cameras. Each firmware variant serves a specific purpose and interacts with the cloud backend through well-defined interfaces. The device wizard interface guides users through firmware generation with configuration options, as shown in Figure~\ref{fig:device_wizard_code}.
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.6\textwidth]{figures/add_device_wizard_esp_code_generation_showing_details.PNG}
+    \caption[Device wizard code generation]{Device wizard interface showing ESP32 firmware code generation with device configuration, sensor selection, and network settings.}
+    \label{fig:device_wizard_code}
+\end{figure}
+
 \subsection{Main Sensor Device Firmware}
 
-The main ESP32 firmware (for devices with sensors) implements the following key functions:
+The main ESP32 firmware implements sensor reading, data formatting, and cloud transmission for devices equipped with temperature, humidity, door status, and other environmental sensors. Sensor reading functionality supports multiple sensor types including DS18B20 digital temperature sensors with calibration offset support, magnetic reed switches for door status detection with pull-up resistor configuration, and additional sensors such as DHT22 humidity sensors, CO\textsubscript{2} sensors, vibration sensors, and voltage monitors depending on device configuration.
 
-\subsubsection{Sensor Reading}
+Data transmission to Firebase occurs in two formats to support both real-time monitoring and historical analysis. Live data represents the current device state and is updated every 30 seconds to the path \texttt{/organizations/\{orgId\}/devices/\{deviceId\}/liveData}. The live data structure includes a Unix epoch timestamp in milliseconds, device status as online or offline, temperature readings as an object with air and mass temperature values, door state as a binary value where 0 represents open and 1 represents closed, and door status as a string value for human-readable display. Timeseries data represents historical measurements organized by date and time, stored at the path \texttt{/organizations/\{orgId\}/timeseries/\{deviceId\}/\{YYYYMMDD\}/\{HHmm\}} where YYYYMMDD represents the date and HHmm represents the hour and minute. The timeseries structure includes a Unix epoch timestamp, device identifier, temperature readings, and door status, enabling efficient querying of historical data by date ranges.
 
-\begin{itemize}
-    \item \textbf{Temperature}: DS18B20 digital sensor with calibration offset
-    \item \textbf{Door Status}: Magnetic switch with pull-up resistor
-    \item \textbf{Additional Sensors}: Humidity, CO\textsubscript{2}, vibration, voltage (device-dependent)
-\end{itemize}
+Alert generation occurs at the device level for threshold violations detected locally. Alerts are generated when temperature readings exceed configured threshold values, doors remain open for extended durations exceeding 10 seconds, sensor reading failures occur indicating hardware problems, or data transmission failures persist indicating network connectivity issues. Device-local alert generation enables immediate notification even when background services are temporarily unavailable, providing defense-in-depth for critical threshold violations.
 
-\subsubsection{Data Transmission}
-
-Data is transmitted to Firebase in two formats:
-
-\begin{enumerate}
-    \item \textbf{Live Data}: Current device state updated every 30 seconds
-    \begin{verbatim}
-    /organizations/{orgId}/devices/{deviceId}/liveData
-    {
-      "timestamp": 1766775481000,
-      "status": "online",
-      "temperatureC": {"air": -78.5, "mass": -75.0},
-      "door": 1,  // 0=open, 1=closed
-      "doorStatus": "closed"
-    }
-    \end{verbatim}
-    
-    \item \textbf{Timeseries}: Historical data organized by date and time
-    \begin{verbatim}
-    /organizations/{orgId}/timeseries/{deviceId}/{YYYYMMDD}/{HHmm}
-    {
-      "timestamp": 1766775481000,
-      "deviceId": "20220000007549",
-      "temperatureC": {"air": -78.5, "mass": -75.0},
-      "doorStatus": "closed"
-    }
-    \end{verbatim}
-\end{enumerate}
-
-\subsubsection{Alert Generation}
-
-Alerts are generated when:
-
-\begin{itemize}
-    \item Temperature exceeds configured thresholds
-    \item Door remains open for extended duration ($>10$ seconds)
-    \item Sensor reading failures occur
-    \item Data transmission failures persist
-\end{itemize}
+The firmware implements Wi-Fi connectivity management with automatic reconnection logic to handle intermittent network connectivity common in laboratory environments. When network connectivity is lost, the firmware enters a reconnection loop, attempting to reconnect at increasing intervals. Once connectivity is restored, the firmware resumes normal operation and transmits any buffered data. This autonomous operation ensures continuous data collection even during network outages, with data being transmitted once connectivity is restored.
 
 \subsection{Snapshot Agent Firmware}
 
-The snapshot agent firmware implements a minimal polling-based system:
+The snapshot agent firmware implements a minimal polling-based system for capturing images when specific state transitions are detected. The firmware runs on ESP32-WROVER-DEV boards equipped with OV2640 cameras, providing camera functionality in addition to standard ESP32 capabilities.
 
-\subsubsection{Camera Initialization}
+Camera initialization configures the OV2640 camera for VGA resolution of 640 by 480 pixels, providing a good balance between image quality and file size. JPEG quality is set to 10, representing good quality with small file size suitable for network transmission. The camera is configured with a single frame buffer to minimize memory usage, as frames are captured, uploaded, and released immediately.
 
-\begin{itemize}
-    \item OV2640 camera configuration
-    \item VGA resolution (640×480) for optimal file size
-    \item JPEG quality setting (10 = good quality, small size)
-    \item Single frame buffer (fb\_count = 1)
-\end{itemize}
+The polling mechanism reads door status from Firebase every 2 seconds by querying the path \texttt{/organizations/\{orgId\}/devices/\{deviceId\}/liveData/doorStatus}. The firmware maintains the previous door status state to detect transitions from closed to open. When a transition is detected, the firmware triggers image capture. This cloud-driven approach eliminates the need for physical wiring between sensor devices and snapshot agents, enabling independent deployment and scaling.
 
-\subsubsection{Polling Mechanism}
+Image upload to Cloudinary occurs via HTTPS POST request to Cloudinary's upload endpoint using an unsigned upload preset. The firmware captures a JPEG frame using the \texttt{esp\_camera\_fb\_get()} function, reads the frame buffer, uploads it to Cloudinary, and releases the frame buffer after upload completion. The Cloudinary response includes a secure URL for image access and a public ID for transformations and deletion. These values are extracted from the JSON response and used in metadata storage.
 
-\begin{itemize}
-    \item Polls Firebase every 2 seconds
-    \item Reads: \texttt{/organizations/\{orgId\}/devices/\{deviceId\}/liveData/doorStatus}
-    \item Tracks previous state to detect transitions
-    \item Triggers capture only on \texttt{closed} $\rightarrow$ \texttt{open} transition
-\end{itemize}
-
-\subsubsection{Image Upload}
-
-\begin{itemize}
-    \item Captures JPEG frame using \texttt{esp\_camera\_fb\_get()}
-    \item Uploads to Cloudinary via HTTPS POST
-    \item Extracts \texttt{secure\_url} and \texttt{public\_id} from JSON response
-    \item Releases frame buffer after upload
-\end{itemize}
-
-\subsubsection{Metadata Storage}
-
-Writes snapshot metadata to Firebase following the DeviceSnapshot contract:
-
-\begin{verbatim}
-{
-  "url": "https://res.cloudinary.com/.../image.jpg",
-  "publicId": "device_snapshots/org123/device456/abc123",
-  "timestamp": 1766775481000,
-  "deviceId": "20220000007549",
-  "organizationId": "-GIU_MIGRATION_202501",
-  "trigger": "door_open",
-  "source": "esp32_snapshot_agent"
-}
-\end{verbatim}
+Snapshot metadata is written to Firebase following a strict contract that enables the application layer to display and manage snapshots without firmware modifications. The metadata structure includes the Cloudinary secure URL for HTTPS image access, the Cloudinary public ID for transformations and deletion operations, a device-generated timestamp in Unix epoch milliseconds for chronological ordering, and additional fields including device identifier, organization identifier, trigger type indicating the event that caused the snapshot, and source identifier indicating the firmware variant that captured the snapshot. This metadata is stored at the path \texttt{/organizations/\{orgId\}/devices/\{deviceId\}/snapshots/\{timestamp\}} and also updates a convenience node at \texttt{/organizations/\{orgId\}/devices/\{deviceId\}/latestSnapshot} for quick access to the most recent snapshot.
 
 \section{Mobile Application Implementation} \label{sec:mobile_impl}
 
-\subsection{State Management}
+The mobile application is implemented using Flutter framework, providing consistent user experience across iOS, Android, and Web platforms. The application follows a provider-based state management pattern where different providers handle different aspects of application state, enabling clear separation of concerns and efficient state updates.
 
-The application uses Provider pattern for state management:
+State management is implemented through three primary providers. The AuthProvider manages user authentication state and organization context, tracking which user is currently logged in, which organization they are currently viewing, the user's memberships across all organizations, and role-based helper methods such as \texttt{isOwner()}, \texttt{isAdmin()}, \texttt{isTech()}, and \texttt{isViewer()} that enable UI-level access control. The AuthProvider also handles organization switching functionality, updating the active organization context when users switch between organizations. The DeviceProvider manages device data and telemetry, maintaining real-time device lists, alert management including acknowledgment and resolution, setup request handling for new device registration, and organization-scoped data access ensuring users only see devices from their active organization. The ThemeService manages application theme preferences including light and dark mode toggles, theme persistence using SharedPreferences to maintain user preferences across sessions, and theme-aware color utilities that adapt UI colors based on the current theme.
 
-\subsubsection{AuthProvider}
+Key user interfaces are implemented as separate screens, each serving a specific purpose in the application workflow. The Organizations Homepage displays all user organizations and pending invitations, enables organization creation with enforcement of the three-organization limit, shows notification badges for new alerts and logs, and provides user profile access and logout functionality. The Enhanced Dashboard provides real-time device cards with status indicators showing online/offline state, temperature readings, and alert status, displays organization and user information, enables quick navigation to device details, and implements pull-to-refresh functionality for manual data updates. Figure~\ref{fig:dashboard_screen} shows the dashboard interface displaying device status and alerts.
 
-Manages user authentication and organization context:
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\textwidth]{figures/dashboard_screen_inside_org_with_alerts_showing.PNG}
+    \caption[Enhanced dashboard interface]{Enhanced dashboard interface showing real-time device status, temperature readings, and alert notifications within an organization.}
+    \label{fig:dashboard_screen}
+\end{figure}
 
-\begin{itemize}
-    \item User authentication state
-    \item Active organization ID
-    \item User's organization memberships
-    \item Role-based helper methods (\texttt{isOwner}, \texttt{isAdmin}, etc.)
-    \item Organization switching functionality
-\end{itemize}
+The Organization Management Screen implements a four-tab interface for comprehensive organization administration. The Members Tab enables viewing and managing organization members, changing member roles with appropriate permission checks, and removing members from organizations. The Invitations Tab enables sending invitations to new members via email, viewing pending invitations, and revoking invitations before acceptance. The Chat Tab provides organization-wide group chat functionality with real-time message synchronization. The Info Tab displays organization details and statistics, and enables editing organization information for owners only. Figure~\ref{fig:org_members} shows the organization members interface.
 
-\subsubsection{DeviceProvider}
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\textwidth]{figures/org_tab_showing_org_members.PNG}
+    \caption[Organization members management]{Organization Management Screen showing the Members Tab with role-based access control and member management capabilities.}
+    \label{fig:org_members}
+\end{figure}
 
-Manages device data and telemetry:
+The Device Detail Screen provides comprehensive device information and history. The screen displays current telemetry data including temperature, humidity, door status, and other sensor readings, presents historical charts and graphs for trend analysis, shows health metrics and predictive maintenance insights from analytics data, displays alert history with filtering and search capabilities, and presents a snapshot gallery when snapshots are available for the device. Figure~\ref{fig:device_detail} shows the device detail screen with performance metrics and graphs.
 
-\begin{itemize}
-    \item Real-time device list
-    \item Alert management
-    \item Setup request handling
-    \item Organization-scoped data access
-\end{itemize}
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\textwidth]{figures/device_detail_screen_with_performance_metric_graph_showing.PNG}
+    \caption[Device detail screen with metrics]{Device detail screen showing comprehensive device information, performance metrics, and historical graphs.}
+    \label{fig:device_detail}
+\end{figure}
 
-\subsubsection{ThemeService}
-
-Manages application theme:
-
-\begin{itemize}
-    \item Light/dark mode toggle
-    \item Theme persistence using SharedPreferences
-    \item Theme-aware color utilities
-\end{itemize}
-
-\subsection{Key User Interfaces}
-
-\subsubsection{Organizations Homepage}
-
-\begin{itemize}
-    \item Displays all user organizations
-    \item Shows pending invitations
-    \item Organization creation (with 3-organization limit)
-    \item Notification badges for new alerts/logs
-    \item User profile and logout options
-\end{itemize}
-
-\subsubsection{Enhanced Dashboard}
-
-\begin{itemize}
-    \item Real-time device cards with status indicators
-    \item Organization and user information display
-    \item Quick navigation to device details
-    \item Pull-to-refresh functionality
-\end{itemize}
-
-\subsubsection{Organization Management Screen}
-
-Four-tab interface:
-
-\begin{itemize}
-    \item \textbf{Members Tab}: View and manage organization members, change roles
-    \item \textbf{Invitations Tab}: Send, view, and revoke invitations
-    \item \textbf{Chat Tab}: Organization-wide group chat
-    \item \textbf{Info Tab}: Organization details, statistics, editing (owners only)
-\end{itemize}
-
-\subsubsection{Device Detail Screen}
-
-\begin{itemize}
-    \item Current telemetry display
-    \item Historical charts and graphs
-    \item Health metrics and predictive maintenance insights
-    \item Alert history
-    \item Snapshot gallery (when available)
-\end{itemize}
+The application does not enforce business rules or perform data analysis, as these responsibilities are handled by Firebase security rules and background services respectively. Instead, the application focuses on presentation and user interaction, displaying data in meaningful formats, providing intuitive controls for user actions, and enforcing UI-level access control to guide users toward permitted actions based on their roles. This separation ensures that business logic updates can be made in the backend without requiring application updates, and that the application remains simple and maintainable.
 
 \section{Background Services Implementation} \label{sec:background_impl}
 
-\subsection{Logical Alerts Service}
+Background services are implemented as GitHub Actions workflows, providing automated monitoring, analysis, and reporting capabilities without requiring dedicated server infrastructure. Figure~\ref{fig:github_actions_workflows} illustrates the workflow structure and scheduling configuration. These services operate as scheduled, stateless batch processors that read data from Firebase, perform analysis or monitoring operations, and write results back to Firebase.
 
-Runs twice daily (8 AM and 8 PM UTC) via GitHub Actions:
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/github-actions-workflows.PNG}
+    \caption[GitHub Actions workflow configuration]{GitHub Actions workflow configuration showing scheduled execution of background services including logical alerts, predictive maintenance, and weekly reporting.}
+    \label{fig:github_actions_workflows}
+\end{figure}
 
-\begin{itemize}
-    \item Iterates through all organizations
-    \item Checks devices within each organization
-    \item Validates logical conditions:
-    \begin{itemize}
-        \item Door open/closed duration
-        \item Temperature range violations
-        \item Missing data detection
-        \item Device-specific conditions (CO\textsubscript{2}, humidity, vibration)
-        \item Clock drift detection
-        \item Sensor stuck detection
-        \item Telemetry rate anomalies
-    \end{itemize}
-    \item Creates alerts in organization-scoped path
-\end{itemize}
+The Logical Alerts Service runs twice daily at 8 AM and 8 PM UTC via GitHub Actions scheduled workflows. The service iterates through all organizations in the database, checks devices within each organization, and validates logical conditions to detect problems that device-local threshold checking cannot identify. The service checks for doors open or closed for excessive durations, temperature range violations that may not trigger immediate alerts, missing data detection indicating device communication failures, device-specific conditions such as CO\textsubscript{2} levels, humidity extremes, vibration anomalies, clock drift detection where device timestamps diverge significantly from server time, sensor stuck detection where sensor readings remain constant for extended periods, and telemetry rate anomalies where data transmission frequency deviates from expected patterns. When logical conditions indicate problems, the service creates alerts in the organization-scoped alerts path with appropriate severity levels and descriptive messages.
 
-\subsection{Predictive Maintenance Service}
+The Predictive Maintenance Service runs weekly on Monday at 2 AM UTC, analyzing the last 7 days of timeseries data per organization. The service detects abnormal behavior patterns by analyzing temperature stability, door usage patterns, sensor reliability, and cross-feature correlations. Health indexes are calculated based on penalty factors including critical alerts, warning alerts, temperature out-of-range events, door issues, sensor failures, and other anomalies. Remaining useful life is estimated using health index values, degradation rates calculated from health index history using linear regression, and trend analysis to predict time to critical thresholds. Maintenance predictions are generated and stored in the analytics path at \texttt{/organizations/\{orgId\}/analytics/\{deviceId\}/}, enabling the mobile application to display predictive maintenance insights.
 
-Runs weekly (Monday 2 AM UTC):
+The Weekly Alert Report Service runs every Monday at 8 AM UTC, gathering alerts from the past week per organization. The service generates HTML and plain text email reports that include organization name in subject and content, alert statistics summarizing the number and types of alerts, detailed alert lists with timestamps and descriptions, and device-specific alert breakdowns. Reports are sent to all organization members via email using Nodemailer, providing weekly summaries of system activity and alert patterns.
 
-\begin{itemize}
-    \item Analyzes last 7 days of timeseries data per organization
-    \item Detects abnormal behavior patterns
-    \item Calculates health indexes
-    \item Estimates remaining useful life
-    \item Generates maintenance predictions
-    \item Updates analytics: \texttt{/organizations/\{orgId\}/analytics/\{deviceId\}/}
-\end{itemize}
+All background services are organization-aware and process data per organization, ensuring complete data isolation. Services use Firebase Admin SDK with service account credentials, enabling elevated permissions for automated operations while maintaining security through service account access control. Services are implemented as stateless functions, reading current data from Firebase, performing analysis, and writing results back to Firebase without maintaining state between executions. This stateless design enables services to be scaled horizontally if needed, allows services to recover automatically from failures, and simplifies debugging and testing since each execution is self-contained.
 
-\subsection{Weekly Alert Report Service}
+\section{Database Security Rules}
 
-Runs every Monday at 8 AM UTC:
+Firebase Realtime Database security rules enforce access control at the database level, providing defense-in-depth beyond application-level checks. The rules validate organization membership by checking that users belong to the organization they are accessing, validate user roles by checking role values stored in the members path, enforce data validation to ensure data integrity including email format validation and timestamp range checking, and grant service account access with appropriate permissions for automated operations.
 
-\begin{itemize}
-    \item Gathers alerts from past week per organization
-    \item Generates HTML and plain text email reports
-    \item Includes organization name in subject and content
-    \item Sends to all organization members
-    \item Provides statistics and detailed alert lists
-\end{itemize}
+Key rule patterns ensure secure multi-tenant operation. The \texttt{organizations/\$orgId} path allows reads if the user is a member of the organization or is checking for pending invitations, ensuring users can see organization information for organizations they belong to. The \texttt{organizations/\$orgId/devices} path allows writes if the user has an appropriate role such as owner, admin, or tech, with role checks performed using path-based validation. The \texttt{organizations/\$orgId/alerts} path allows reads for all members but restricts writes to tech roles and above, ensuring alerts can be acknowledged and resolved by appropriate users. The \texttt{userOrgs/\$userId} path validates the three-organization limit during organization creation, preventing users from exceeding the limit.
 
-\section{Database Security Rules} \label{sec:security_impl}
-
-Firebase Realtime Database security rules enforce:
-
-\begin{itemize}
-    \item \textbf{Organization Access}: Users can only access their organizations
-    \item \textbf{Role Validation}: Role checks at database level
-    \item \textbf{Data Validation}: Schema validation for all writes
-    \item \textbf{Service Accounts}: Background services have appropriate permissions
-    \item \textbf{Organization Creation}: Rules allow authenticated users to create organizations (with 3-org limit)
-    \item \textbf{Invitation System}: Rules allow reading pending invites and accepting them
-\end{itemize}
-
-Key rule patterns:
-
-\begin{itemize}
-    \item \texttt{organizations/\$orgId}: Read if user is member or checking invites
-    \item \texttt{organizations/\$orgId/devices}: Write if user has appropriate role
-    \item \texttt{organizations/\$orgId/alerts}: Read if member, write if Tech or above
-    \item \texttt{userOrgs/\$userId}: Validate 3-organization limit
-\end{itemize}
-
-\section{Data Migration} \label{sec:migration_impl}
-
-Existing single-tenant data was migrated to multi-organization structure:
-
-\begin{itemize}
-    \item All root-level data moved under \texttt{/organizations/-GIU\_MIGRATION\_202501/}
-    \item User roles converted to organization memberships
-    \item Global \texttt{users} node maintained for authentication
-    \item \texttt{userOrgs} index created for efficient lookup
-    \item Migration script validated data integrity
-\end{itemize}
-
+Security rules are defined in JSON format and deployed to Firebase, where they are enforced on Firebase servers independently of client code. This server-side enforcement ensures that security cannot be bypassed through client code modifications, providing defense-in-depth essential for multi-tenant systems. Detailed security rules are presented in Appendix~\ref{app:security_rules}.

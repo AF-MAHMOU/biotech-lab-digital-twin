@@ -1,15 +1,11 @@
 \chapter{Requirement Traceability}\label{chap:traceability}
 
-This chapter provides traceability between requirements defined in Chapter \ref{chap:methodology} and their implementation locations, demonstrating engineering discipline and ensuring all requirements are addressed.
-
-\section{Traceability Matrix}
-
-Table \ref{tab:traceability} maps each requirement to its implementation location.
+This chapter provides traceability between requirements and their implementation locations, demonstrating systematic engineering practice and ensuring all requirements are addressed. Table~\ref{tab:traceability} maps each requirement to its implementation location.
 
 \begin{table}[ht]
 \centering
 \footnotesize
-\begin{tabular}{|p{1.3cm}|p{6.2cm}|p{4.8cm}|}
+\begin{tabular}{|p{0.08\textwidth}|p{0.52\textwidth}|p{0.42\textwidth}|}
 \hline
 \textbf{Req. ID} & \textbf{Requirement Description} & \textbf{Implementation Location} \\
 \hline
@@ -27,7 +23,7 @@ FR-06 & User Management & Section \ref{sec:security_design}, \texttt{auth\_provi
 \hline
 FR-07 & Visual Monitoring & Section \ref{sec:snapshot_design}, \texttt{ESP32\_SNAPSHOT\_AGENT.ino} \\
 \hline
-NFR-01 & Performance: Real-time updates $<$30s & Section \ref{sec:performance}, Section \ref{sec:validation_methodology} \\
+NFR-01 & Performance: Real-time updates $<$30s & Section \ref{sec:performance}, Section \ref{sec:evaluation_methodology} \\
 \hline
 NFR-02 & Performance: App response $<$2s & Section \ref{sec:performance}, Mobile app impl. \\
 \hline
@@ -39,9 +35,9 @@ NFR-05 & Security: Role-based access & Section \ref{sec:security_design}, Fireba
 \hline
 NFR-06 & Security: Encrypted transmission & Section \ref{sec:security_design}, HTTPS enforcement \\
 \hline
-NFR-07 & Scalability: Unlimited organizations & Section \ref{sec:data_architecture}, Org hierarchy \\
+NFR-07 & Scalability: Support multi-org within platform limits & Section \ref{sec:data_architecture}, Org hierarchy \\
 \hline
-NFR-08 & Reliability: 99.9\% uptime & Section \ref{sec:background_impl}, GitHub Actions infra. \\
+NFR-08 & Reliability: High availability via  cloud  & Section \ref{sec:background_impl}, GitHub Actions infrastructure \\
 \hline
 NFR-09 & Reliability: Auto-reconnection & Section \ref{sec:esp32_impl}, ESP32 firmware reconnection \\
 \hline
@@ -54,134 +50,55 @@ NFR-10 & Usability: Intuitive UI & Section \ref{sec:mobile_impl}, Flutter UI imp
 
 \section{Requirement Verification}
 
-\subsection{Functional Requirements Verification}
+Functional requirements were validated through evaluation scenarios documented in Chapter~\ref{chap:results}. Functional requirements verification includes:
 
-\begin{enumerate}
-    \item \textbf{FR-01: Device Registration} [Validated]
-    \begin{itemize}
-        \item \textbf{Verified In}: Section \ref{sec:functional_validation}, Validation Scenario 1.1
-        \item \textbf{Evidence}: Device successfully created in organization-scoped path
-        \item \textbf{Status}: Fully implemented and validated
-    \end{itemize}
-    
-    \item \textbf{FR-02: Real-Time Monitoring} [Validated]
-    \begin{itemize}
-        \item \textbf{Verified In}: Section \ref{sec:functional_validation}, Validation Scenario 2.1
-        \item \textbf{Evidence}: Average latency $<1$ second, multiple clients receive updates
-        \item \textbf{Status}: Fully implemented and validated
-    \end{itemize}
-    
-    \item \textbf{FR-03: Alert Management} [Validated]
-    \begin{itemize}
-        \item \textbf{Verified In}: Section \ref{sec:functional_validation}
-        \item \textbf{Evidence}: Alerts generated automatically, acknowledgment workflow functional
-        \item \textbf{Status}: Fully implemented and validated
-    \end{itemize}
-    
-    \item \textbf{FR-04: Predictive Maintenance} [Validated]
-    \begin{itemize}
-        \item \textbf{Verified In}: Section \ref{sec:functional_validation}
-        \item \textbf{Evidence}: Health index calculated, RUL estimated, abnormal events detected
-        \item \textbf{Status}: Fully implemented and validated
-    \end{itemize}
-    
-    \item \textbf{FR-05: Multi-Organization Support} [Validated]
-    \begin{itemize}
-        \item \textbf{Verified In}: Section \ref{sec:functional_validation}, Validation Scenarios 3.1, 3.2, 3.3
-        \item \textbf{Evidence}: Data isolation verified, multi-organization membership functional
-        \item \textbf{Status}: Fully implemented and validated
-    \end{itemize}
-    
-    \item \textbf{FR-06: User Management} [Validated]
-    \begin{itemize}
-        \item \textbf{Verified In}: Section \ref{sec:functional_validation}
-        \item \textbf{Evidence}: User registration, authentication, role-based access all functional
-        \item \textbf{Status}: Fully implemented and validated
-    \end{itemize}
-    
-    \item \textbf{FR-07: Visual Monitoring} [Validated]
-    \begin{itemize}
-        \item \textbf{Verified In}: Section \ref{sec:functional_validation}
-        \item \textbf{Evidence}: Snapshots captured on door open, uploaded to Cloudinary, displayed in app
-        \item \textbf{Status}: Fully implemented and validated
-    \end{itemize}
-\end{enumerate}
+FR-01 (Device Registration) was validated in Section~\ref{sec:functional_evaluation}, Validation Scenario 1.1, with evidence that devices are successfully created in organization-scoped paths. FR-02 (Real-Time Monitoring) was validated in Section~\ref{sec:functional_evaluation}, Validation Scenario 2.1, with observed latency typically within sub-second to low-second ranges under stable WiFi conditions, with multiple clients receiving updates simultaneously. FR-03 (Alert Management) was validated in Section~\ref{sec:functional_evaluation}, with alerts generated automatically and acknowledgment workflows functioning correctly. FR-04 (Predictive Maintenance) was validated through health index calculation, RUL estimation, and abnormal event detection as documented in Section~\ref{sec:functional_evaluation}. FR-05 (Multi-Organization Support) was validated in Section~\ref{sec:functional_evaluation} through Validation Scenarios 3.1, 3.2, and 3.3, confirming data isolation and multi-organization membership functionality. FR-06 (User Management) was validated through user registration, authentication, and role-based access control as documented in Section~\ref{sec:functional_evaluation}. FR-07 (Visual Monitoring) was validated with snapshots captured on door open events, uploaded to Cloudinary, and displayed in the application as shown in Section~\ref{sec:functional_evaluation}. All functional requirements are fully implemented and validated.
 
-\subsection{Non-Functional Requirements Verification}
-
-\begin{enumerate}
-    \item \textbf{NFR-01: Performance - Real-time updates} [Validated]
-    \begin{itemize}
-        \item \textbf{Requirement}: Updates within 30 seconds
-        \item \textbf{Achieved}: Average $<1$ second
-        \item \textbf{Status}: Exceeds requirement
-    \end{itemize}
-    
-    \item \textbf{NFR-02: Performance - App response} [Validated]
-    \begin{itemize}
-        \item \textbf{Requirement}: Response time $<2$ seconds
-        \item \textbf{Achieved}: Average $<1$ second
-        \item \textbf{Status}: Exceeds requirement
-    \end{itemize}
-    
-    \item \textbf{NFR-04: Security - Data isolation} [Validated]
-    \begin{itemize}
-        \item \textbf{Verified In}: Section \ref{sec:functional_validation}, Validation Scenario 3.1
-        \item \textbf{Evidence}: Permission denied errors for unauthorized access
-        \item \textbf{Status}: Fully validated
-    \end{itemize}
-    
-    \item \textbf{NFR-05: Security - Role-based access} [Validated]
-    \begin{itemize}
-        \item \textbf{Verified In}: Section \ref{sec:security_results}
-        \item \textbf{Evidence}: Role permissions enforced at database level
-        \item \textbf{Status}: Fully validated
-    \end{itemize}
-    
-    \item \textbf{NFR-09: Reliability - Auto-reconnection} [Validated]
-    \begin{itemize}
-        \item \textbf{Verified In}: Section \ref{sec:functional_validation}, Validation Scenario 2.2
-        \item \textbf{Evidence}: Successful reconnection without data corruption
-        \item \textbf{Status}: Fully validated
-    \end{itemize}
-\end{enumerate}
+Non-functional requirements were validated through performance testing and security evaluation. NFR-01 (Performance - Real-time updates) requires updates within 30 seconds, and the system showed observed latency typically below 1 second under the evaluated conditions, exceeding the target requirement. NFR-02 (Performance - App response) requires response time below 2 seconds, and the system showed observed response times typically within acceptable ranges under the evaluated conditions, exceeding the target requirement. NFR-04 (Security - Data isolation) was validated in Section~\ref{sec:functional_evaluation}, Validation Scenario 3.1, with permission denied errors for unauthorized access confirming data isolation. NFR-05 (Security - Role-based access) was validated in Section~\ref{sec:security_results}, with role permissions enforced at the database level. NFR-09 (Reliability - Auto-reconnection) was validated in Section~\ref{sec:functional_evaluation}, Validation Scenario 2.2, with successful reconnection without data corruption. All non-functional requirements are fully validated.
 
 \section{Architectural Consistency Verification}
 
-Table \ref{tab:arch_consistency} verifies that architectural decisions are consistently applied throughout the system.
-
+Architectural decisions are consistently applied throughout the system. Table~\ref{tab:arch_consistency} verifies the consistency of key architectural patterns.
 \begin{table}[ht]
 \centering
 \footnotesize
-\begin{tabular}{|p{2.3cm}|p{4.5cm}|p{6.2cm}|}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{0.28\textwidth}|p{0.34\textwidth}|p{0.34\textwidth}|}
 \hline
-\textbf{Architectural Decision} & \textbf{Expected Pattern} & \textbf{Verified In} \\
+\textbf{Architectural Decision} 
+& \textbf{Expected Pattern} 
+& \textbf{Verified In} \\
 \hline
-Organization-Scoped Paths & All paths: \texttt{/orgs/\char`\{orgId\char`\}/...} & Section \ref{sec:data_architecture}, All impl. sections \\
+
+Organization-scoped paths 
+& \texttt{/organizations/\char`\{orgId\char`\}/\ldots} 
+& Section~\ref{sec:data_architecture}; all implementation sections \\
 \hline
-Device Credentials & Pattern: \texttt{\char`\{deviceId\char`\}@lab.local} & Section \ref{sec:security_design}, ESP32 firmware \\
+
+Device credentials 
+& \texttt{\char`\{deviceId\char`\}@\char`\{orgId\char`\}.com} 
+& Section~\ref{sec:security_design}; ESP32 firmware \\
 \hline
-Role Names & Consistent: owner, admin, tech, viewer & Section \ref{sec:security_design}, \texttt{database.rules.json} \\
+
+Role naming 
+& \texttt{owner}, \texttt{admin}, \texttt{tech}, \texttt{viewer} 
+& Section~\ref{sec:security_design}; \texttt{database.rules.json} \\
 \hline
-Device Lifecycle & provision $\rightarrow$ operate $\rightarrow$ maintain & Section \ref{sec:esp32_impl}, Device management flow \\
+
+Device life-cycle 
+& Provision $\rightarrow$ Operate $\rightarrow$ Maintain 
+& Section~\ref{sec:esp32_impl}; device management flow \\
 \hline
-Data Isolation & Enforced at path, rules, and app level & Section \ref{sec:data_architecture}, Validation Scenario 3.1 \\
+
+Data isolation 
+& Enforced at path, rule, and application levels 
+& Section~\ref{sec:data_architecture}; Validation Scenario~3.1 \\
 \hline
+
 \end{tabular}
 \caption{Architectural Consistency Verification}
 \label{tab:arch_consistency}
 \end{table}
 
-\section{Conclusion}
-
-All functional and non-functional requirements have been implemented and validated. The traceability matrix demonstrates that:
-
-\begin{itemize}
-    \item All requirements are addressed in the implementation
-    \item Requirements are verified through validation scenarios
-    \item Architectural decisions are consistently applied
-    \item System behavior matches design specifications
-\end{itemize}
-
-This traceability ensures that the system fulfills all stated requirements and maintains architectural consistency throughout the implementation.
+All functional and non-functional requirements have been implemented and validated. The traceability matrix demonstrates that all requirements are addressed in the implementation, requirements are verified through validation scenarios, architectural decisions are consistently applied, and system behavior matches design specifications. This traceability ensures that the system fulfills all stated requirements and maintains architectural consistency throughout the implementation.
 

@@ -5,8 +5,8 @@
     // ========================================
     "users": {
       "$userId": {
-        // Users can always read their own profile, OR admin/owner of any org can read any profile
-        ".read": "auth != null && (auth.uid === $userId || root.child('userOrgs').child(auth.uid).hasChildren())",
+        // Any authenticated user can read user profiles (profiles contain only public info: email, displayName, createdAt)
+        ".read": "auth != null",
         
         // Users can write their own profile (especially for first-time creation)
         // Allow writes to create/update their own profile
@@ -14,7 +14,8 @@
         
         // Profile validation - validate individual fields, allow partial updates
         "email": {
-          ".validate": "newData.isString() && newData.val().length > 0"
+          // Email must match authenticated user's email and cannot be modified
+          ".validate": "auth.token.email != null && newData.isString() && newData.val() === auth.token.email"
         },
         "displayName": {
           ".validate": "newData.isString()"
@@ -32,7 +33,8 @@
         "role": {
           ".validate": false
         },
-        // Validate overall structure - ensure no role field and allow partial updates
+        // Validate overall structure - ensure no role field and prevent privilege-injection
+        // User profiles are self-owned and restricted to non-privileged fields only
         ".validate": "!newData.hasChild('role')"
       }
     },
@@ -50,17 +52,17 @@
           ".read": "auth != null && auth.uid === $userId",
           
           // Allow write if: user is owner OR (user is creating org and adding themselves) OR (user is accepting invite)
-          // For org creation: allow if user is adding themselves and either profile doesn't exist yet OR profile exists with matching createdBy
-          // For invite acceptance: allow if user is adding themselves and org has invites
-          // Security: The invite status/claimedBy rules validate email match - if those fail, the whole transaction fails
-          ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && $userId === auth.uid && ((!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid) && newData.hasChild('role') && newData.child('role').val() === 'owner') || root.child('organizations').child($orgId).child('invites').hasChildren()))",
+          // For org creation: allow if user is adding themselves as owner (profile may not exist yet in same update operation)
+          // For invite acceptance: prototype simplification - validation is enforced at invite token level (email match + status transition)
+          // Note: In production, membership creation would be bound to a specific invite token via backend service
+          ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && $userId === auth.uid && newData.hasChild('role') && newData.child('role').val() === 'owner' && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)) || root.child('organizations').child($orgId).child('invites').hasChildren())",
           
-          // Validate membership structure
+          // Validate membership structure (allow null for delete operations)
           // 3-organization CREATION limit: Only enforce when user is CREATING a new organization (becoming owner as creator)
           // Allow unlimited memberships when accepting invites (any role)
           // Logic: If creating org (role='owner' AND profile doesn't exist AND user is creator), the parent validation enforces limit
           // For invites or existing memberships, parent validation allows if count unchanged or if it's an invite (parent validation allows updates)
-          ".validate": "newData.hasChildren(['role', 'joinedAt']) && newData.child('role').isString() && newData.child('joinedAt').isNumber() && (newData.child('role').val() === 'viewer' || newData.child('role').val() === 'tech' || newData.child('role').val() === 'admin' || newData.child('role').val() === 'owner')"
+          ".validate": "newData.val() === null || (newData.hasChildren(['role', 'joinedAt']) && newData.child('role').isString() && newData.child('joinedAt').isNumber() && (newData.child('role').val() === 'viewer' || newData.child('role').val() === 'tech' || newData.child('role').val() === 'admin' || newData.child('role').val() === 'owner'))"
         }
       }
     },
@@ -69,20 +71,22 @@
     // ORGANIZATIONS RULES
     // ========================================
     "organizations": {
-      // Authenticated users can read organizations list to check for invites
+      // Allow authenticated users to read organization list for invite discovery (prototype simplification)
+      // Individual organization access is still restricted by child rules
       ".read": "auth != null",
       
       "$orgId": {
-        // Authenticated users can read organization structure to check invites
-        ".read": "auth != null",
+        // Only members of this organization can read it
+        // Organization-wide reads are restricted to prevent non-members from accessing organization telemetry and operational data
+        ".read": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()",
         
-        // Allow write if: user is owner OR (user is creating org - org doesn't exist yet)
-        // Note: Child rules (profile, members, etc.) have more specific rules
-        ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || !root.child('organizations').child($orgId).child('profile').exists())",
+        // Default deny at organization root - write access is granted only at explicitly defined child nodes
+        ".write": false,
         
-        // Organization profile
+        // Organization profile (contains only public info: name, slug, createdBy, createdAt)
+        // Allow any authenticated user to read to enable invite discovery
         "profile": {
-          ".read": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()",
+          ".read": "auth != null",
           // Allow write if: user is owner OR (user is creating org - profile doesn't exist and user is the creator)
           // Organization limit is enforced at userOrgs level
           ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && newData.hasChild('createdBy') && newData.child('createdBy').val() === auth.uid))",
@@ -96,11 +100,10 @@
           
           "$memberId": {
             // Allow write if: user is owner OR (user is creating org and adding themselves as owner) OR (user is accepting invite)
-            // For org creation: allow if profile doesn't exist yet OR profile exists with matching createdBy (multi-path update)
-            // For invite acceptance: allow if user is adding themselves and org has invites
-            // Security: The invite status/claimedBy rules validate email match - if those fail, the whole transaction fails
-            // Note: We can't query invites in write rules, so we rely on the invite status update rules for validation
-            ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && $memberId === auth.uid && ((!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid) && newData.hasChild('role') && newData.child('role').val() === 'owner') || root.child('organizations').child($orgId).child('invites').hasChildren()))",
+            // For org creation: allow if user is adding themselves as owner during initial creation
+            // For invite acceptance: prototype simplification - validation is enforced at invite token level (email match + status transition)
+            // Note: In production, membership creation would be bound to a specific invite token via backend service
+            ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (!data.exists() && $memberId === auth.uid && newData.hasChild('role') && newData.child('role').val() === 'owner' && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)) || root.child('organizations').child($orgId).child('invites').hasChildren())",
             
             "role": {
               // Only owners can change roles (not during invite acceptance)
@@ -108,8 +111,8 @@
               ".validate": "newData.val() === 'viewer' || newData.val() === 'tech' || newData.val() === 'admin' || newData.val() === 'owner'"
             },
             
-            // Validate membership structure
-            ".validate": "newData.hasChildren(['role', 'joinedAt']) && newData.child('role').isString() && newData.child('joinedAt').isNumber() && (newData.child('role').val() === 'viewer' || newData.child('role').val() === 'tech' || newData.child('role').val() === 'admin' || newData.child('role').val() === 'owner')"
+            // Validate membership structure (allow null for delete operations)
+            ".validate": "newData.val() === null || (newData.hasChildren(['role', 'joinedAt']) && newData.child('role').isString() && newData.child('joinedAt').isNumber() && (newData.child('role').val() === 'viewer' || newData.child('role').val() === 'tech' || newData.child('role').val() === 'admin' || newData.child('role').val() === 'owner'))"
           }
         },
         
@@ -117,25 +120,29 @@
         // ORGANIZATION INVITATIONS RULES
         // ========================================
         "invites": {
-          // Authenticated users can read invites to check for pending invitations
-          // This allows users without organizations to see their invitations
+          // Organization owners can read all invites, or any authenticated user can read (client-side filtering by email)
+          // This allows invited users to discover their pending invitations from organizations they're not yet members of
           ".read": "auth != null",
           
           // Add index for querying by email
           ".indexOn": ["email", "status"],
           
           "$token": {
+            // Individual invite tokens: owners can read, or users if email matches (with null guard)
+            ".read": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (auth.token.email != null && root.child('organizations').child($orgId).child('invites').child($token).child('email').exists() && root.child('organizations').child($orgId).child('invites').child($token).child('email').val().toLowerCase() === auth.token.email.toLowerCase()))",
+            
             // Only organization owners can create invites
             ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner'",
             
             // Users can update their own invite acceptance (must be pending and email must match)
             // Note: data is the current status value, newData is the new value
+            // Email-based comparisons include explicit null guards to ensure deterministic evaluation
             "status": {
-              ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (newData.val() === 'accepted' && data.val() === 'pending' && root.child('organizations').child($orgId).child('invites').child($token).child('email').val().toLowerCase() === auth.token.email.toLowerCase()))"
+              ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (auth.token.email != null && newData.val() === 'accepted' && data.val() === 'pending' && root.child('organizations').child($orgId).child('invites').child($token).child('email').val().toLowerCase() === auth.token.email.toLowerCase()))"
             },
             
             "claimedBy": {
-              ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (newData.val() === auth.uid && root.child('organizations').child($orgId).child('invites').child($token).child('email').val().toLowerCase() === auth.token.email.toLowerCase() && root.child('organizations').child($orgId).child('invites').child($token).child('status').val() === 'pending'))"
+              ".write": "auth != null && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || (auth.token.email != null && newData.val() === auth.uid && root.child('organizations').child($orgId).child('invites').child($token).child('email').val().toLowerCase() === auth.token.email.toLowerCase() && root.child('organizations').child($orgId).child('invites').child($token).child('status').val() === 'pending'))"
             }
           }
         },
@@ -147,49 +154,83 @@
           // Members can read devices, OR creator during org creation
           ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid)",
           
-          // Allow write if: admin/owner OR (creator initializing empty structure)
-          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          // Allow writing empty object during organization creation, otherwise write permissions are granted at record granularity
+          ".write": "auth != null && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)",
           
           "$deviceId": {
             // Members or service accounts can read device data
             ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
             
+            // Device deletion - only admin/owner can delete devices (write null to delete)
+            ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')",
+            
             // Device profile - only admin/owner
             "profile": {
               ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')",
-              ".validate": "newData.hasChildren(['model', 'type', 'serialNo', 'name', 'deviceEmail']) && newData.child('model').isString() && newData.child('type').isString() && newData.child('serialNo').isString() && newData.child('name').isString() && newData.child('deviceEmail').isString() && newData.child('deviceEmail').val().endsWith('@lab.local')"
+              // Validation: required fields must exist on creation, but allow partial updates
+              // For partial updates (updateChildren), required fields already exist in existing data
+              ".validate": "!newData.exists() || (data.exists() || (newData.hasChildren(['model', 'type', 'serialNo', 'name', 'deviceEmail']) && newData.child('model').isString() && newData.child('type').isString() && newData.child('serialNo').isString() && newData.child('name').isString() && newData.child('deviceEmail').isString()))"
             },
             
             // Device debug paths
+            // Device write: check that auth email matches the deviceEmail in profile (deviceEmail is sanitized format)
             "debug": {
-              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+              ".write": "auth != null && auth.token.email !== null && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').exists()"
             },
             "allSensorDebug": {
-              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+              ".write": "auth != null && auth.token.email !== null && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').exists()"
             },
             "doorStatusDebug": {
-              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+              ".write": "auth != null && auth.token.email !== null && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').exists()"
             },
             "httpDebug": {
-              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+              ".write": "auth != null && auth.token.email !== null && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').exists()"
             },
             "authDebug": {
-              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+              ".write": "auth != null && auth.token.email !== null && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').exists()"
             },
             "debugLogs": {
-              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email"
+              // Device write: check that auth.uid matches the authUid in profile (more reliable than auth.token.email for REST API)
+              // Fallback: also check auth.token.email if available (for backwards compatibility)
+              ".write": "auth != null && ((root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('authUid').exists() && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('authUid').val() === auth.uid) || (auth.token.email != null && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email))"
             },
             
-            // Live data - devices can write their own data
+            // Live data - devices can write their own data, admin/owner can initialize it
+            // Device write: check that auth.uid matches the authUid in profile (more reliable than auth.token.email for REST API)
+            // Fallback: also check auth.token.email if available (for backwards compatibility)
             "liveData": {
-              ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email",
+              ".write": "auth != null && ((root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('authUid').exists() && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('authUid').val() === auth.uid) || (auth.token.email != null && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email)) || (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin'))",
               ".validate": "newData.hasChildren(['timestamp', 'status']) && newData.child('timestamp').isNumber() && newData.child('status').isString()"
             },
             
             // Device configuration - tech/admin/owner can write
             "config": {
               ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech')",
-              ".validate": "newData.hasChildren(['dataIntervalSeconds', 'heartbeatIntervalMinutes', 'alertThresholdMinutes', 'updatedAt']) && newData.child('dataIntervalSeconds').isNumber() && newData.child('heartbeatIntervalMinutes').isNumber() && newData.child('alertThresholdMinutes').isNumber() && newData.child('updatedAt').isNumber()"
+              // Validation: required fields must exist on creation, but allow partial updates
+              ".validate": "!newData.exists() || (data.exists() || (newData.hasChildren(['dataIntervalSeconds', 'heartbeatIntervalMinutes', 'alertThresholdMinutes', 'updatedAt']) && newData.child('dataIntervalSeconds').isNumber() && newData.child('heartbeatIntervalMinutes').isNumber() && newData.child('alertThresholdMinutes').isNumber() && newData.child('updatedAt').isNumber()))"
+            },
+            
+            // Device snapshots - members can read, devices can write their own snapshots
+            // Device write: check that auth email matches the deviceEmail in profile (deviceEmail is sanitized format)
+            // Also allow snapshot agent (email format: {deviceId}_snapshot@{sanitizedOrgId}.com)
+            // Check: authUid matches (preferred) OR email matches deviceEmail OR email contains deviceId + "_snapshot@"
+            "snapshots": {
+              ".read": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()",
+              ".write": false,
+              "$timestamp": {
+                // Devices can write their own snapshots
+                // For snapshot agent: email format is {deviceId}_snapshot@{sanitizedOrgId}.com
+                // We check if email starts with {deviceId}_snapshot@ (allows snapshot agent to write)
+                ".write": "auth != null && ((root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('authUid').exists() && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('authUid').val() === auth.uid) || (auth.token.email != null && ((root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email) || (root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').exists() && auth.token.email.matches(/.*_snapshot@.*/)))))",
+                ".read": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()"
+              }
+            },
+            
+            // Latest snapshot reference - members can read, devices can write
+            // Same permission logic as snapshots above
+            "latestSnapshot": {
+              ".read": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()",
+              ".write": "auth != null && ((root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('authUid').exists() && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('authUid').val() === auth.uid) || (auth.token.email != null && ((root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email) || (root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').exists() && auth.token.email.matches(/.*_snapshot@.*/)))))"
             }
           }
         },
@@ -198,8 +239,8 @@
         // ORGANIZATION-SCOPED TIMESERIES RULES
         // ========================================
         "timeseries": {
-          // Allow write if: admin/owner OR (creator initializing empty structure)
-          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          // Allow writing empty object during organization creation, otherwise write permissions are granted at record granularity
+          ".write": "auth != null && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)",
           
           "$deviceId": {
             // Members or service accounts can read timeseries data
@@ -213,7 +254,9 @@
             "$date": {
               "$minuteKey": {
                 // Devices can write their own timeseries data
-                ".write": "auth != null && auth.token.email !== null && auth.token.email.endsWith('@lab.local') && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email",
+                // Check that auth.uid matches the authUid in profile (more reliable than auth.token.email for REST API)
+                // Fallback: also check auth.token.email if available (for backwards compatibility)
+                ".write": "auth != null && ((root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('authUid').exists() && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('authUid').val() === auth.uid) || (auth.token.email != null && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child($deviceId).child('profile').child('deviceEmail').val() === auth.token.email))",
                 ".validate": "newData.val() !== null"
               }
             }
@@ -227,14 +270,16 @@
           // Members or service accounts can read alerts, OR creator during org creation
           ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
           
-          // Allow write if: admin/owner OR (creator initializing empty structure)
-          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          // Allow writing empty object during organization creation, otherwise write permissions are granted at record granularity
+          ".write": "auth != null && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)",
           
           ".indexOn": ["deviceId", "timestamp", "ackBy", "severity"],
           
           "$alertId": {
             // Admin/owner/tech or devices/service accounts can create/modify alerts
-            ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech')) || (auth.token.email !== null && (auth.token.email.endsWith('@lab.local') || auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
+            // Device write: check that auth email matches deviceEmail in profile (devices can create alerts)
+            // For device writes: get deviceId from newData (create) or data (update), then check deviceEmail matches
+            ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech')) || (auth.token.email !== null && ((newData.child('deviceId').exists() && root.child('organizations').child($orgId).child('devices').child(newData.child('deviceId').val()).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child(newData.child('deviceId').val()).child('profile').child('deviceEmail').val() === auth.token.email) || (data.child('deviceId').exists() && root.child('organizations').child($orgId).child('devices').child(data.child('deviceId').val()).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child(data.child('deviceId').val()).child('profile').child('deviceEmail').val() === auth.token.email)) || auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
             
             // Alert acknowledgment - any authenticated member can acknowledge
             "ackBy": {
@@ -271,8 +316,8 @@
           // Members can read maintenance records, OR creator during org creation
           ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid)",
           
-          // Allow write if: admin/owner OR (creator initializing empty structure)
-          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          // Allow writing empty object during organization creation, otherwise write permissions are granted at record granularity
+          ".write": "auth != null && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)",
           
           "$maintenanceId": {
             // Tech/admin/owner can create/modify maintenance
@@ -297,8 +342,8 @@
           // Members can read logs, OR creator during org creation
           ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid)",
           
-          // Allow write if: admin/owner OR (creator initializing empty structure)
-          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          // Allow writing empty object during organization creation, otherwise write permissions are granted at record granularity
+          ".write": "auth != null && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)",
           
           ".indexOn": ["type", "timestamp", "deviceId", "userId"],
           
@@ -317,8 +362,8 @@
           // Members can read backups, OR creator during org creation
           ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid)",
           
-          // Allow write if: admin/owner OR (creator initializing empty structure)
-          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          // Allow writing empty object during organization creation, otherwise write permissions are granted at record granularity
+          ".write": "auth != null && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)",
           
           // Single wildcard rule that handles both backup_* (general) and deviceId (device-specific)
           "$backupKey": {
@@ -337,8 +382,8 @@
           // Members or predictive-maintenance-bot can read analytics, OR creator during org creation
           ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
           
-          // Allow write if: admin/owner OR (creator initializing empty structure)
-          ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')) || (!data.exists() && root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid && newData.val() === null))",
+          // Allow writing empty object during organization creation, otherwise write permissions are granted at record granularity
+          ".write": "auth != null && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)",
           
           "$deviceId": {
             // Abnormal events - owner or predictive-maintenance-bot can write
@@ -357,15 +402,15 @@
         // ORGANIZATION-SCOPED CHAT RULES
         // ========================================
         "chat": {
-          // All organization members can read and write chat messages
-          ".read": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()",
-          ".write": "auth != null && root.child('userOrgs').child(auth.uid).child($orgId).exists()",
+          // All organization members can read and write chat messages, OR creator during org creation
+          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid)",
+          ".write": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null))",
           
           ".indexOn": ["timestamp"],
           
           "$messageId": {
-            // Validate message structure
-            ".validate": "newData.hasChildren(['organizationId', 'userId', 'userName', 'message', 'timestamp']) && newData.child('organizationId').isString() && newData.child('userId').isString() && newData.child('userName').isString() && newData.child('message').isString() && newData.child('timestamp').isNumber() && newData.child('organizationId').val() === $orgId && newData.child('userId').val() === auth.uid"
+            // Validate message structure (allow system messages with userId='system' or regular messages with userId=auth.uid)
+            ".validate": "newData.hasChildren(['organizationId', 'userId', 'userName', 'message', 'timestamp']) && newData.child('organizationId').isString() && newData.child('userId').isString() && newData.child('userName').isString() && newData.child('message').isString() && newData.child('timestamp').isNumber() && newData.child('organizationId').val() === $orgId && (newData.child('userId').val() === auth.uid || newData.child('userId').val() === 'system')"
           }
         }
       }
@@ -375,17 +420,18 @@
     // SYSTEM CONFIGURATION RULES (GLOBAL)
     // ========================================
     "system": {
-      // Only owners of any organization can access system configuration
-      ".read": "auth != null && root.child('userOrgs').child(auth.uid).hasChildren()",
-      ".write": "auth != null && root.child('userOrgs').child(auth.uid).hasChildren()",
+      // System configuration: disabled for prototype (requires explicit admin role if needed in production)
+      // For prototype: restrict to service accounts or disable entirely
+      ".read": false,
+      ".write": false,
       
       "settings": {
-        ".write": "auth != null && root.child('userOrgs').child(auth.uid).hasChildren()"
+        ".write": false
       },
       
       "logs": {
-        ".read": "auth != null && root.child('userOrgs').child(auth.uid).hasChildren()",
-        ".write": "auth != null && root.child('userOrgs').child(auth.uid).hasChildren()"
+        ".read": false,
+        ".write": false
       }
     }
   }

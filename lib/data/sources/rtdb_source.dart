@@ -73,6 +73,21 @@ class RTDBSource {
     return getDevices();
   }
 
+  Stream<DeviceModel?> getDeviceStream(String deviceId) {
+    return _orgPath('devices').child(deviceId).child('profile').onValue.map((event) {
+      if (event.snapshot.exists) {
+        try {
+          final profileData = Map<String, dynamic>.from(event.snapshot.value as Map);
+          return DeviceModel.fromMap(deviceId, {'profile': profileData});
+        } catch (e) {
+          print('RTDBSource: Error parsing device $deviceId: $e');
+          return null;
+        }
+      }
+      return null;
+    });
+  }
+
   Future<DeviceModel?> getDeviceById(String deviceId) async {
     try {
       final snapshot = await _orgPath('devices').child(deviceId).get();
@@ -788,11 +803,13 @@ class RTDBSource {
       final profileUpdateData = <String, dynamic>{};
       
       // Map update data to profile fields
+      // Note: dataSource, configSource, timeseriesSource, alertsSource are auto-generated from orgId
+      // and stored in config, not profile. isOnline is managed automatically by device heartbeats.
       final profileFields = {
         'name', 'model', 'location', 'description', 'type', 'status',
-        'isOnline', 'enableAlerts', 'enableTimeseries', 'enableLiveData',
+        'enableAlerts', 'enableTimeseries', 'enableLiveData',
         'dataIntervalSeconds', 'heartbeatIntervalMinutes', 'alertThresholdMinutes',
-        'dataSource', 'timeseriesSource', 'alertsSource', 'configSource', 'imageUrl'
+        'imageUrl'
       };
       
       for (final field in profileFields) {
@@ -879,7 +896,7 @@ class RTDBSource {
       } catch (e) {
         // Log but don't fail device deletion if auth deletion fails
         print('⚠️ RTDBSource: Failed to delete device auth user (non-critical): $e');
-        print('⚠️ RTDBSource: Please manually delete user $deviceId@lab.local from Firebase Console');
+        print('⚠️ RTDBSource: Please manually delete user with deviceId $deviceId from Firebase Console (email format: {deviceId}@{orgId}.com)');
       }
       
       print('✅ RTDBSource: Device soft-deleted successfully (backed up)');
@@ -959,6 +976,14 @@ class RTDBSource {
     try {
       print('🔄 RTDBSource: Creating device $deviceId');
       
+      // CRITICAL: Ensure deviceEmail is present in profileData for Firebase security rules
+      if (!profileData.containsKey('deviceEmail') || profileData['deviceEmail'] == null || (profileData['deviceEmail'] as String).isEmpty) {
+        throw Exception('Device email (deviceEmail) is required in profileData but is missing or empty');
+      }
+      
+      final deviceEmail = profileData['deviceEmail'] as String;
+      print('📧 RTDBSource: Device email in profile: $deviceEmail');
+      
       // Create device profile
       await _orgPath('devices').child(deviceId).child('profile').set({
         ...profileData,
@@ -967,6 +992,14 @@ class RTDBSource {
         'status': 'active',
         'isOnline': false,
       });
+      
+      // Verify deviceEmail was saved correctly
+      final savedProfile = await _orgPath('devices').child(deviceId).child('profile').child('deviceEmail').get();
+      if (savedProfile.exists && savedProfile.value == deviceEmail) {
+        print('✅ RTDBSource: Device email verified in profile: ${savedProfile.value}');
+      } else {
+        print('⚠️ RTDBSource: Device email verification failed. Expected: $deviceEmail, Got: ${savedProfile.value}');
+      }
       
       // Create device config
       await _orgPath('devices').child(deviceId).child('config').set({

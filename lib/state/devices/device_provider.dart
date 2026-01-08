@@ -10,6 +10,7 @@ import '../../services/real_notification_service.dart';
 import '../../services/alert_state_service.dart';
 import '../../services/global_interval_service.dart';
 import '../../services/alert_audio_service.dart';
+import '../../state/auth/auth_provider.dart' as app_auth;
 
 class DeviceProvider with ChangeNotifier {
   RTDBSource _rtdbSource;
@@ -24,6 +25,7 @@ class DeviceProvider with ChangeNotifier {
   final Set<String> _notifiedAlerts = {}; // Track which alerts we've already notified about
   DateTime? _lastNotificationCheck; // Track last notification check time
   String? _organizationId;
+  app_auth.AuthProvider? _authProvider; // Reference to AuthProvider for checking login time and active org
 
   List<DeviceModel> get devices => _devices;
   List<AlertModel> get alerts => _alerts;
@@ -38,6 +40,11 @@ class DeviceProvider with ChangeNotifier {
     _init();
   }
 
+  /// Set AuthProvider reference for checking login time and active organization
+  void setAuthProvider(app_auth.AuthProvider? authProvider) {
+    _authProvider = authProvider;
+  }
+
   /// Update organization ID and recreate RTDBSource
   void updateOrganizationId(String? organizationId) {
     if (_organizationId != organizationId) {
@@ -49,6 +56,34 @@ class DeviceProvider with ChangeNotifier {
       restartServices();
       notifyListeners();
     }
+  }
+  
+  /// Check if alert sound should be played
+  /// Returns true only if:
+  /// 1. User has an active organization (not on OrganizationsHomepage)
+  /// 2. Alert was created AFTER user logged in (not old alerts)
+  bool _shouldPlayAlertSound(AlertModel alert) {
+    // Check if user has an active organization (not on OrganizationsHomepage)
+    if (_authProvider == null || !_authProvider!.hasActiveOrganization) {
+      DebugLogger.log('🔇 Skipping alert sound - user not inside an organization');
+      return false;
+    }
+    
+    // Check if alert was created after login time
+    final loginTime = _authProvider!.loginTimestamp;
+    if (loginTime == null) {
+      DebugLogger.log('🔇 Skipping alert sound - no login timestamp available');
+      return false;
+    }
+    
+    // Only play sound if alert was created AFTER login
+    final alertCreatedAfterLogin = alert.timestamp.isAfter(loginTime);
+    if (!alertCreatedAfterLogin) {
+      DebugLogger.log('🔇 Skipping alert sound - alert is old (created: ${alert.timestamp}, login: $loginTime)');
+      return false;
+    }
+    
+    return true;
   }
 
   void _init() {
@@ -491,12 +526,14 @@ class DeviceProvider with ChangeNotifier {
         // Mark as notified (but NOT as viewed - that happens when user sees it)
         _notifiedAlerts.add(newAlert.id);
         
-        // Play in-app alert sound (since app is open)
-        final audioService = AlertAudioService();
-        if (newAlert.severity == 'critical') {
-          await audioService.playCriticalAlert();
-        } else {
-          await audioService.playWarningAlert();
+        // Play in-app alert sound only if conditions are met (inside org + alert is new)
+        if (_shouldPlayAlertSound(newAlert)) {
+          final audioService = AlertAudioService();
+          if (newAlert.severity == 'critical') {
+            await audioService.playCriticalAlert();
+          } else {
+            await audioService.playWarningAlert();
+          }
         }
         
         // Show notification (visual only, sound is handled by audio service)
@@ -547,12 +584,14 @@ class DeviceProvider with ChangeNotifier {
           // Mark this alert as notified
           _notifiedAlerts.add(alert.id);
           
-          // Play in-app alert sound (since app is open)
-          final audioService = AlertAudioService();
-          if (alert.severity == 'critical') {
-            await audioService.playCriticalAlert();
-          } else {
-            await audioService.playWarningAlert();
+          // Play in-app alert sound only if conditions are met (inside org + alert is new)
+          if (_shouldPlayAlertSound(alert)) {
+            final audioService = AlertAudioService();
+            if (alert.severity == 'critical') {
+              await audioService.playCriticalAlert();
+            } else {
+              await audioService.playWarningAlert();
+            }
           }
           
           // Show alert notification using background method (visual only)
@@ -586,12 +625,14 @@ class DeviceProvider with ChangeNotifier {
         // Mark this alert as notified
         _notifiedAlerts.add(alert.id);
         
-        // Play in-app alert sound (since app is open)
-        final audioService = AlertAudioService();
-        if (alert.severity == 'critical') {
-          await audioService.playCriticalAlert();
-        } else {
-          await audioService.playWarningAlert();
+        // Play in-app alert sound only if conditions are met (inside org + alert is new)
+        if (_shouldPlayAlertSound(alert)) {
+          final audioService = AlertAudioService();
+          if (alert.severity == 'critical') {
+            await audioService.playCriticalAlert();
+          } else {
+            await audioService.playWarningAlert();
+          }
         }
         
         // Show alert notification using background method (visual only)

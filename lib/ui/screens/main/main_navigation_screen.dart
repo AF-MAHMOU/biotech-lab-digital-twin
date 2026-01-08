@@ -4,6 +4,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/utils/theme_utils.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../auth/login_screen.dart';
+import '../auth/email_verification_waiting_screen.dart';
 import '../dashboard/enhanced_dashboard_screen.dart';
 import '../devices/devices_screen.dart';
 import '../maintenance/maintenance_homepage.dart';
@@ -265,6 +266,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               ),
             ),
           );
+        }
+
+        // Check if email is verified - show waiting screen if not
+        if (!authProvider.isEmailVerified) {
+          return const EmailVerificationWaitingScreen();
         }
 
         // Show organizations homepage if no active organization

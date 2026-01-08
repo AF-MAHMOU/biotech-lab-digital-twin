@@ -25,15 +25,10 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
   late TextEditingController _modelController;
   late TextEditingController _locationController;
   late TextEditingController _descriptionController;
-  late TextEditingController _dataSourceController;
-  late TextEditingController _timeseriesSourceController;
-  late TextEditingController _alertsSourceController;
-  late TextEditingController _configSourceController;
   
   // Configuration values
   String _selectedType = 'freezer';
   String _selectedStatus = 'active';
-  bool _isOnline = true;
   bool _enableAlerts = true;
   bool _enableTimeseries = true;
   bool _enableLiveData = true;
@@ -69,10 +64,6 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
     _modelController = TextEditingController();
     _locationController = TextEditingController();
     _descriptionController = TextEditingController();
-    _dataSourceController = TextEditingController();
-    _timeseriesSourceController = TextEditingController();
-    _alertsSourceController = TextEditingController();
-    _configSourceController = TextEditingController();
   }
 
   void _loadDeviceData() {
@@ -81,16 +72,9 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
     _locationController.text = widget.device.location ?? '';
     _descriptionController.text = widget.device.description ?? '';
     
-    // Set data source paths
-    _dataSourceController.text = widget.device.dataSource ?? '/devices/${widget.device.id}/liveData';
-    _timeseriesSourceController.text = widget.device.timeseriesSource ?? '/timeseries/${widget.device.id}';
-    _alertsSourceController.text = widget.device.alertsSource ?? '/alerts';
-    _configSourceController.text = widget.device.configSource ?? '/devices/${widget.device.id}/config';
-    
     // Set configuration values
     _selectedType = widget.device.type ?? 'freezer';
     _selectedStatus = widget.device.status ?? 'active';
-    _isOnline = widget.device.isOnline ?? true;
     _enableAlerts = widget.device.enableAlerts ?? true;
     _enableTimeseries = widget.device.enableTimeseries ?? true;
     _enableLiveData = widget.device.enableLiveData ?? true;
@@ -241,10 +225,6 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
     _modelController.dispose();
     _locationController.dispose();
     _descriptionController.dispose();
-    _dataSourceController.dispose();
-    _timeseriesSourceController.dispose();
-    _alertsSourceController.dispose();
-    _configSourceController.dispose();
     super.dispose();
   }
 
@@ -483,38 +463,6 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
           'Configure where the app reads data from Firebase',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
         ),
-        const SizedBox(height: 16),
-        _buildTextField(
-          controller: _dataSourceController,
-          label: 'Live Data Path',
-          hint: '/devices/{deviceId}/liveData',
-          icon: Icons.sensors_rounded,
-          helperText: 'Path to live telemetry data',
-        ),
-        const SizedBox(height: 16),
-        _buildTextField(
-          controller: _timeseriesSourceController,
-          label: 'Timeseries Path',
-          hint: '/timeseries/{deviceId}',
-          icon: Icons.timeline_rounded,
-          helperText: 'Path to historical data',
-        ),
-        const SizedBox(height: 16),
-        _buildTextField(
-          controller: _alertsSourceController,
-          label: 'Alerts Path',
-          hint: '/alerts',
-          icon: Icons.warning_rounded,
-          helperText: 'Path to device alerts',
-        ),
-        const SizedBox(height: 16),
-        _buildTextField(
-          controller: _configSourceController,
-          label: 'Configuration Path',
-          hint: '/devices/{deviceId}/config',
-          icon: Icons.settings_rounded,
-          helperText: 'Path to device configuration',
-        ),
       ],
     );
   }
@@ -546,14 +494,6 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
           icon: Icons.warning_rounded,
           value: _enableAlerts,
           onChanged: (value) => setState(() => _enableAlerts = value),
-        ),
-        const SizedBox(height: 16),
-        _buildSwitchField(
-          title: 'Device Online',
-          subtitle: 'Mark device as online/offline',
-          icon: Icons.wifi_rounded,
-          value: _isOnline,
-          onChanged: (value) => setState(() => _isOnline = value),
         ),
       ],
     );
@@ -923,18 +863,12 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
     setState(() {
       _selectedType = 'freezer';
       _selectedStatus = 'active';
-      _isOnline = true;
       _enableAlerts = true;
       _enableTimeseries = true;
       _enableLiveData = true;
       _dataIntervalSeconds = 30;
       _heartbeatIntervalMinutes = 5;
       _alertThresholdMinutes = 60;
-      
-      _dataSourceController.text = '/devices/${widget.device.id}/liveData';
-      _timeseriesSourceController.text = '/timeseries/${widget.device.id}';
-      _alertsSourceController.text = '/alerts';
-      _configSourceController.text = '/devices/${widget.device.id}/config';
     });
   }
 
@@ -977,17 +911,15 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
         'description': _descriptionController.text.trim(),
         'type': _selectedType,
         'status': _selectedStatus,
-        'isOnline': _isOnline,
+        // Note: isOnline is managed automatically by device heartbeats
+        // Paths (dataSource, configSource, timeseriesSource, alertsSource) are auto-generated from orgId in config
+        // and should not be updated manually
         'enableAlerts': _enableAlerts,
         'enableTimeseries': _enableTimeseries,
         'enableLiveData': _enableLiveData,
         'dataIntervalSeconds': _dataIntervalSeconds,
         'heartbeatIntervalMinutes': _heartbeatIntervalMinutes,
         'alertThresholdMinutes': _alertThresholdMinutes,
-        'dataSource': _dataSourceController.text.trim(),
-        'timeseriesSource': _timeseriesSourceController.text.trim(),
-        'alertsSource': _alertsSourceController.text.trim(),
-        'configSource': _configSourceController.text.trim(),
       };
       
       // Handle image upload if needed

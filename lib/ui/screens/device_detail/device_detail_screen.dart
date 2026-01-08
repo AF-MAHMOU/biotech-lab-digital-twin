@@ -37,6 +37,8 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   Map<String, dynamic>? _latestTimeseriesEntry; // Latest data from timeseries for live display
   bool _isLoadingLatestData = false;
   String? _lastLoadedOrgId; // Track which org we last loaded data for
+  final ScrollController _scrollController = ScrollController(); // For scrolling to snapshots
+  final GlobalKey _snapshotsSectionKey = GlobalKey(); // Key to locate snapshots section
   
   // Graph control states
   String _selectedChartHeight = 'Medium';
@@ -71,6 +73,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
   void dispose() {
     _probableFailuresSubscription?.cancel();
     _abnormalBehaviorsSubscription?.cancel();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -428,6 +431,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         ],
       ),
       body: SingleChildScrollView(
+        controller: _scrollController,
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -635,13 +639,15 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
       return const SizedBox.shrink();
     }
 
-    return _InfoCard(
-      icon: Icons.camera_alt_rounded,
-      title: 'Device Snapshots',
+    return Container(
+      key: _snapshotsSectionKey,
+      child: _InfoCard(
+        icon: Icons.camera_alt_rounded,
+        title: 'Device Snapshots',
       children: [
         const SizedBox(height: 20),
         StreamBuilder<List<DeviceSnapshot>>(
-          stream: _rtdbSource.getSnapshotsStream(deviceId, limit: 10),
+          stream: _rtdbSource.getSnapshotsStream(deviceId), // Remove limit to show all snapshots
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(
@@ -731,27 +737,17 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Recent Snapshots (${otherSnapshots.length})',
+                        'Recent Snapshots (${otherSnapshots.length} of ${snapshots.length})',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: context.themeTextPrimary,
                         ),
                       ),
-                      if (snapshots.length > 10)
-                        TextButton(
-                          onPressed: () {
-                            // TODO: Navigate to full gallery
-                          },
-                          child: Text(
-                            'View All',
-                            style: TextStyle(color: AppColors.primary),
-                          ),
-                        ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  // Gallery grid
+                  // Gallery grid - show all remaining snapshots
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -761,7 +757,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                       mainAxisSpacing: 8,
                       childAspectRatio: 1,
                     ),
-                    itemCount: otherSnapshots.length > 9 ? 9 : otherSnapshots.length,
+                    itemCount: otherSnapshots.length, // Show all snapshots
                     itemBuilder: (context, index) {
                       return _buildSnapshotThumbnail(otherSnapshots[index]);
                     },
@@ -772,6 +768,7 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
           },
         ),
       ],
+      ),
     );
   }
 
@@ -3597,17 +3594,15 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
             'View Snapshots${count > 0 ? ' ($count)' : ''}',
             Icons.camera_alt_rounded,
             () {
-              // Scroll to snapshots section - it's already visible on the same screen
-              Future.delayed(const Duration(milliseconds: 100), () {
-                final scrollController = PrimaryScrollController.of(context);
-                if (scrollController != null && scrollController.hasClients) {
-                  scrollController.animateTo(
-                    scrollController.position.maxScrollExtent,
-                    duration: const Duration(milliseconds: 500),
-                    curve: Curves.easeInOut,
-                  );
-                }
-              });
+              // Scroll to snapshots section
+              if (_snapshotsSectionKey.currentContext != null) {
+                Scrollable.ensureVisible(
+                  _snapshotsSectionKey.currentContext!,
+                  duration: const Duration(milliseconds: 500),
+                  curve: Curves.easeInOut,
+                  alignment: 0.1, // Scroll to top 10% of viewport
+                );
+              }
             },
           );
         } else {

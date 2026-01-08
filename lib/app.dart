@@ -29,6 +29,7 @@ class BiotechLabApp extends StatelessWidget {
             final orgId = authProvider.activeOrgId;
             previous ??= DeviceProvider(organizationId: orgId);
             previous.updateOrganizationId(orgId);
+            previous.setAuthProvider(authProvider); // Set AuthProvider reference for alert filtering
             return previous;
           },
         ),

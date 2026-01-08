@@ -34,47 +34,63 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
 
   int _currentTabIndex = 0;
   String? _lastLoadedOrgId; // Track which org we last loaded data for
+  int? _lastTabLength; // Track the last tab length to detect changes
 
-  TabController get _getTabController {
-    if (_tabController == null || _tabController!.length != 4) {
-      // Dispose old controller if it exists but is wrong length
-      _tabController?.dispose();
-      
-      // Initialize if null or invalid (handles hot reload scenarios)
-      _tabController = TabController(length: 4, vsync: this, initialIndex: _currentTabIndex.clamp(0, 3));
-      _tabController!.addListener(() {
-        if (_tabController != null && mounted && (_tabController!.indexIsChanging || _tabController!.index != _currentTabIndex)) {
-          setState(() {
-            _currentTabIndex = _tabController!.index;
-          });
-        }
+  void _tabControllerListener() {
+    if (_tabController != null && mounted && !_tabController!.indexIsChanging) {
+      setState(() {
+        _currentTabIndex = _tabController!.index;
       });
     }
-    return _tabController!;
   }
 
   @override
   void initState() {
     super.initState();
-    // Always create TabController - we'll handle viewer mode in build method
-    // This prevents issues if role isn't loaded yet during initState
-    _tabController = TabController(length: 4, vsync: this, initialIndex: 0);
-    _tabController!.addListener(() {
-      if (_tabController != null && (_tabController!.indexIsChanging || _tabController!.index != _currentTabIndex)) {
-        if (mounted) {
-          setState(() {
-            _currentTabIndex = _tabController!.index;
-          });
-        }
-      }
-    });
     _loadData();
   }
 
   @override
   void dispose() {
-    _tabController?.dispose();
+    if (_tabController != null) {
+      _tabController!.removeListener(_tabControllerListener);
+      _tabController!.dispose();
+    }
     super.dispose();
+  }
+  
+  TabController _ensureTabController(int length) {
+    // Only create if doesn't exist
+    if (_tabController == null) {
+      _tabController = TabController(length: length, vsync: this, initialIndex: 0);
+      _tabController!.addListener(_tabControllerListener);
+      _lastTabLength = length;
+      return _tabController!;
+    }
+    
+    // If length changed, recreate in next frame
+    if (_tabController!.length != length && _lastTabLength != length) {
+      // Mark that we need to update
+      _lastTabLength = length;
+      
+      // Schedule controller update for next frame to avoid disposing during build
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          if (_tabController != null) {
+            _tabController!.removeListener(_tabControllerListener);
+            _tabController!.dispose();
+          }
+          _tabController = TabController(length: length, vsync: this, initialIndex: 0);
+          _tabController!.addListener(_tabControllerListener);
+          _currentTabIndex = 0;
+          if (mounted) {
+            setState(() {});
+          }
+        }
+      });
+    }
+    
+    return _tabController!;
   }
 
   Future<void> _loadData() async {
@@ -405,55 +421,8 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
           });
         }
         
-        if (!authProvider.isOwner && !authProvider.isAdmin) {
-          return Scaffold(
-            appBar: AppBar(
-              title: const Text('Organization'),
-              elevation: 0,
-            ),
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 100,
-                      height: 100,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withOpacity(0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.lock_rounded,
-                        size: 48,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      'Access Restricted',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                        color: context.themeTextPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Only organization owners and admins can manage the organization.',
-                      style: TextStyle(
-                        color: context.themeTextSecondary,
-                        fontSize: 16,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
+        // Tech users can access chat and info, but not members/invites management
+        final canManageOrg = authProvider.isOwner || authProvider.isAdmin;
 
         if (_isLoading) {
           return Scaffold(
@@ -515,7 +484,71 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
           );
         }
         
-        // Non-viewers: show all tabs
+        // Build tabs based on user role
+        final tabs = <Widget>[];
+        final tabViews = <Widget>[];
+        
+        if (canManageOrg) {
+          // Admin/Owner: show all tabs
+          tabs.addAll([
+            Tab(
+              icon: Icon(FeatherIcons.users, color: Colors.white),
+              text: 'Members',
+            ),
+            Tab(
+              icon: Icon(FeatherIcons.mail, color: Colors.white),
+              text: 'Invites',
+            ),
+            Tab(
+              icon: Icon(FeatherIcons.messageCircle, color: Colors.white),
+              text: 'Org Chat',
+            ),
+            Tab(
+              icon: Icon(FeatherIcons.info, color: Colors.white),
+              text: 'Info',
+            ),
+          ]);
+          tabViews.addAll([
+            _buildMembersTab(),
+            _buildInvitationsTab(),
+            _buildChatTab(),
+            _buildInfoTab(),
+          ]);
+        } else {
+          // Tech/Viewer: show only Chat and Info tabs
+          tabs.addAll([
+            Tab(
+              icon: Icon(FeatherIcons.messageCircle, color: Colors.white),
+              text: 'Org Chat',
+            ),
+            Tab(
+              icon: Icon(FeatherIcons.info, color: Colors.white),
+              text: 'Info',
+            ),
+          ]);
+          tabViews.addAll([
+            _buildChatTab(),
+            _buildInfoTab(),
+          ]);
+        }
+        
+        // Ensure TabController exists with correct length
+        final tabController = _ensureTabController(tabs.length);
+        
+        // If controller length doesn't match, show loading while it updates
+        if (tabController.length != tabs.length) {
+          return Scaffold(
+            appBar: AppBar(
+              title: Text(
+                _orgProfile?.name ?? 'Organization',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              elevation: 0,
+            ),
+            body: const Center(child: CircularProgressIndicator()),
+          );
+        }
+        
         return Scaffold(
           appBar: AppBar(
             title: Text(
@@ -524,30 +557,13 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
             ),
             elevation: 0,
             bottom: TabBar(
-              controller: _getTabController,
+              controller: tabController,
               indicatorColor: Colors.white,
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white.withOpacity(0.7),
               indicatorSize: TabBarIndicatorSize.label,
               labelStyle: const TextStyle(fontWeight: FontWeight.w600),
-              tabs: [
-                Tab(
-                  icon: Icon(FeatherIcons.users, color: Colors.white),
-                  text: 'Members',
-                ),
-                Tab(
-                  icon: Icon(FeatherIcons.mail, color: Colors.white),
-                  text: 'Invites',
-                ),
-                Tab(
-                  icon: Icon(FeatherIcons.messageCircle, color: Colors.white),
-                  text: 'Org Chat',
-                ),
-                Tab(
-                  icon: Icon(FeatherIcons.info, color: Colors.white),
-                  text: 'Info',
-                ),
-              ],
+              tabs: tabs,
             ),
           ),
           body: Container(
@@ -562,16 +578,11 @@ class _OrganizationManagementScreenState extends State<OrganizationManagementScr
               ),
             ),
             child: TabBarView(
-              controller: _getTabController,
-              children: [
-                _buildMembersTab(),
-                _buildInvitationsTab(),
-                _buildChatTab(),
-                _buildInfoTab(),
-              ],
+              controller: tabController,
+              children: tabViews,
             ),
           ),
-          floatingActionButton: _currentTabIndex == 1
+          floatingActionButton: canManageOrg && _currentTabIndex == 1
               ? FloatingActionButton.extended(
                   onPressed: _sendInvite,
                   backgroundColor: AppColors.primary,

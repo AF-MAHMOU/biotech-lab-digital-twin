@@ -1,6 +1,6 @@
 \documentclass[12pt, a4paper]{book}%, oneside
 
-\usepackage[headings]{fullpage}
+\usepackage[a4paper,margin=1in]{geometry}
 \usepackage{setspace}
 
 % \usepackage[top=1.5cm,right=1.5cm,bottom=1.5cm,left=1.5cm]{geometry}
@@ -14,16 +14,34 @@
 % \usepackage{xtab}
 \usepackage{multirow}
 \usepackage{booktabs}
+\usepackage{amssymb}
 \usepackage{appendix}
 \usepackage[pdfborder={0 0 0}, colorlinks=true, linkcolor=black, citecolor=blue]{hyperref}
-\usepackage[printonlyused]{acronym}
+\usepackage[noforwardlinks]{acronym}
+\usepackage{caption}
+\captionsetup{justification=raggedright,singlelinecheck=false}
 \usepackage{algorithmic}
 \usepackage{algorithm}
 \usepackage{ifpdf}
 \usepackage{textcomp}
 \usepackage{listings}
+\usepackage{pdflscape}
+\usepackage[english]{babel}
+\usepackage{microtype}
+\usepackage{fix-cm}
+\emergencystretch=2em
+\hyphenation{
+laboratory-assisted
+hardware-software
+ultra-low
+multi-organization
+real-world
+}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
 % \setlength{\parindent}{0pt}
-
+  
 \newcommand{\submissionDay}{27}
 \newcommand{\submissionMonth}{January}
 \newcommand{\submissionYear}{2025}
@@ -32,7 +50,7 @@
 
 \newcommand{\titleOfThesisOne}{Biotech Lab Digital Twin: A Multi-Tenant IoT Platform for Real-Time Laboratory Equipment Monitoring and Predictive Maintenance}
 
-\newcommand{\authorOfThesis}{Ahmed Fouad Hassan Lotfy}
+\newcommand{\authorOfThesis}{Ahmed Fouad Hassan Lotfy Mahmoud}
 \newcommand{\supervisorOne}{Prof. Slim Abdennadher}
 \newcommand{\supervisorTwo}{Dr. Rana Younes}
 \newcommand{\supervisorThree}{Dr. Nada Sharaf}
@@ -40,7 +58,7 @@
 \newcommand{\includefig}[4]{
     \begin{figure}[ht]
      \centering
-      \includegraphics[width=#1\textwidth]{images/#2}
+      \includegraphics[width=#1\textwidth]{figures/#2}
       \caption{#3}
       \label{#4}
     \end{figure}
@@ -49,7 +67,7 @@
 \newcommand{\includefigWSC}[5]{
     \begin{figure}[ht]
      \centering
-      \includegraphics[width=#1\textwidth]{images/#2}
+      \includegraphics[width=#1\textwidth]{figures/#2}
       \caption[#3]{#4}
       \label{#5}
     \end{figure}
@@ -85,8 +103,20 @@
 
 \include{abstract}
 \tableofcontents
-% \addcontentsline{toc}{chapter}{Contents}
-\clearpage 
+\clearpage
+
+\chapter*{List of Acronyms}
+\addcontentsline{toc}{chapter}{List of Acronyms}
+\input{acronyms}
+\clearpage
+
+\listoffigures
+\addcontentsline{toc}{chapter}{List of Figures}
+\clearpage
+
+\listoftables
+\addcontentsline{toc}{chapter}{List of Tables}
+\clearpage
 
 \pagestyle{headings}
 \pagenumbering{arabic}
@@ -99,10 +129,11 @@
 
 \include{sections/introduction}
 \include{sections/background}
-\include{sections/methodology}
-\include{sections/system_design}
-\include{sections/design_rationale}
+\include{sections/system_design_new}
+\include{sections/system_modules}
+\include{sections/hardware_co_design}
 \include{sections/implementation}
+\include{sections/methodology}
 \include{sections/results}
 \include{sections/discussion}
 \include{sections/requirement_traceability}
@@ -111,6 +142,7 @@
 
 
 \bibliographystyle{plain}
+\nocite{Akello2020}
 \bibliography{references}
 \addcontentsline{toc}{chapter}{References}
 

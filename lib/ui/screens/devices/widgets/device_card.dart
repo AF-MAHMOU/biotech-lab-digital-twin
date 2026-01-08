@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../data/models/device_model.dart';
 import '../../../../data/models/device_snapshot_model.dart';
@@ -319,29 +320,166 @@ class DeviceCard extends StatelessWidget {
     }
 
     final rtdbSource = RTDBSource(organizationId: orgId);
+    final snapshotAgentId = '${deviceId}_snapshot';
 
-    return StreamBuilder<List<DeviceSnapshot>>(
-      stream: rtdbSource.getSnapshotsStream(deviceId),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          // Show loading or default state while checking
-          return _buildSnapshotButtonWidget(
-            context,
-            hasSnapshots: false,
-            count: 0,
-          );
-        }
+    // Check if snapshot agent device exists AND if snapshots exist
+    return StreamBuilder<DeviceModel?>(
+      stream: rtdbSource.getDeviceStream(snapshotAgentId),
+      builder: (context, agentSnapshot) {
+        // Also check for snapshots
+        return StreamBuilder<List<DeviceSnapshot>>(
+          stream: rtdbSource.getSnapshotsStream(deviceId),
+          builder: (context, snapshotsSnapshot) {
+            final hasSnapshotAgent = agentSnapshot.data != null;
+            final snapshots = snapshotsSnapshot.data ?? [];
+            final hasSnapshots = snapshots.isNotEmpty;
+            final count = snapshots.length;
 
-        final snapshots = snapshot.data ?? [];
-        final hasSnapshots = snapshots.isNotEmpty;
-        final count = snapshots.length;
-
-        return _buildSnapshotButtonWidget(
-          context,
-          hasSnapshots: hasSnapshots,
-          count: count,
+            // If snapshots exist OR snapshot agent exists, show "View Snapshots" button
+            if (hasSnapshots || hasSnapshotAgent) {
+              return Column(
+                children: [
+                  _buildSnapshotButtonWidget(
+                    context,
+                    hasSnapshots: hasSnapshots,
+                    count: count,
+                  ),
+                  if (hasSnapshotAgent) ...[
+                    const SizedBox(height: 8),
+                    _buildViewStreamButton(context),
+                  ],
+                ],
+              );
+            } else {
+              // No snapshots and no snapshot agent - show setup button
+              return _buildSnapshotButtonWidget(
+                context,
+                hasSnapshots: false,
+                count: 0,
+              );
+            }
+          },
         );
       },
+    );
+  }
+
+  Widget _buildViewStreamButton(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: () {
+          _showStreamDialog(context);
+        },
+        icon: const Icon(Icons.videocam_rounded),
+        label: const Text('View Stream'),
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showStreamDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.videocam_rounded, color: AppColors.primary),
+            const SizedBox(width: 8),
+            const Text('View Live Stream'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'This feature will open the device\'s live video stream in your browser.',
+              style: TextStyle(fontSize: 14),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.orange.shade200),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: Colors.orange.shade700, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'This will only work if you are connected to the same WiFi network as the device.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.orange.shade900,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'The stream will open at:',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: SelectableText(
+                'http://10.220.48.148',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final url = Uri.parse('http://10.220.48.148');
+              if (await canLaunchUrl(url)) {
+                await launchUrl(url, mode: LaunchMode.externalApplication);
+                Navigator.of(context).pop();
+              } else {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Could not open stream URL'),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Open Stream'),
+          ),
+        ],
+      ),
     );
   }
 

@@ -83,6 +83,11 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
   // User-selected pins per sensor, e.g. { 'temperature': 4, 'door': 16 }
   final Map<String, int> _sensorPins = {};
   
+  // Temperature sensor type selection: 'auto', 'ds18b20', or 'max31865'
+  String _temperatureSensorType = 'auto'; // Default to auto-detect based on range
+  // Temperature calibration option for DS18B20 (ultra-low temp freezers)
+  bool _temperatureCalibrationEnabled = false; // Enable calibration offset and smoothing
+  
   // Per-sensor recommended GPIOs (for external ESP32)
   final Map<String, List<int>> _recommendedPins = {
     'temperature': [4, 5, 18, 19],
@@ -895,6 +900,10 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                                   final range = _sensorRanges[sensor] ?? {'min': 0, 'max': 100};
                                   range['min'] = double.tryParse(value) ?? 0;
                                   _sensorRanges[sensor] = range;
+                                  // If temperature sensor and auto mode, update recommendation
+                                  if (sensor == 'temperature' && _temperatureSensorType == 'auto') {
+                                    setState(() {}); // Trigger rebuild to update recommendations
+                                  }
                                 },
                               ),
                             ),
@@ -919,6 +928,10 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                                   final range = _sensorRanges[sensor] ?? {'min': 0, 'max': 100};
                                   range['max'] = double.tryParse(value) ?? 100;
                                   _sensorRanges[sensor] = range;
+                                  // If temperature sensor and auto mode, update recommendation
+                                  if (sensor == 'temperature' && _temperatureSensorType == 'auto') {
+                                    setState(() {}); // Trigger rebuild to update recommendations
+                                  }
                                 },
                               ),
                             ),
@@ -939,6 +952,117 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                             ),
                           ],
                         ),
+                        // Temperature sensor type selector (only for temperature sensor)
+                        if (sensor == 'temperature') ...[
+                          const SizedBox(height: 16),
+                          const Divider(),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Temperature Sensor Type',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Select which temperature sensor hardware to use. Auto-select chooses based on your temperature range.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade600,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _buildTemperatureSensorTypeOption(
+                                  title: 'Auto-Select',
+                                  description: 'Based on temp range',
+                                  value: 'auto',
+                                  icon: Icons.auto_awesome,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _buildTemperatureSensorTypeOption(
+                                  title: 'DS18B20',
+                                  description: 'Standard range (-55°C to 125°C)',
+                                  value: 'ds18b20',
+                                  icon: Icons.thermostat,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _buildTemperatureSensorTypeOption(
+                                  title: 'MAX31865 + PT100',
+                                  description: 'Ultra-low temp (-200°C to 200°C)',
+                                  value: 'max31865',
+                                  icon: Icons.ac_unit,
+                                ),
+                              ),
+                            ],
+                          ),
+                          // Show calibration option for DS18B20 on ultra-low temp freezers
+                          if (_shouldShowTemperatureCalibrationOption()) ...[
+                            const SizedBox(height: 16),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade50,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.amber.shade200),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(Icons.info_outline, size: 18, color: Colors.amber.shade800),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'DS18B20 Calibration for Ultra-Low Temperature',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.amber.shade900,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'DS18B20 may need calibration offset for accurate readings in ultra-low temperature ranges. Enable calibration to apply offset (-33.87°C) and smoothing.',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.amber.shade900,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _buildCalibrationOption(
+                                          title: 'No Calibration',
+                                          description: 'Use raw sensor values',
+                                          value: false,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: _buildCalibrationOption(
+                                          title: 'With Calibration',
+                                          description: 'Apply offset & smoothing',
+                                          value: true,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
                       ],
                     ),
                   );
@@ -1195,6 +1319,163 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
     );
   }
   
+  Widget _buildTemperatureSensorTypeOption({
+    required String title,
+    required String description,
+    required IconData icon,
+    required String value,
+  }) {
+    final isSelected = _temperatureSensorType == value;
+    final currentType = _getTemperatureSensorType();
+    final isRecommended = value == 'auto' || 
+        (value == 'max31865' && currentType == 'max31865') ||
+        (value == 'ds18b20' && currentType == 'ds18b20');
+    
+    return GestureDetector(
+      onTap: () {
+        setState(() => _temperatureSensorType = value);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected 
+              ? (isRecommended ? Colors.blue.shade50 : AppColors.primary.withOpacity(0.1))
+              : Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected
+                ? (isRecommended ? Colors.blue.shade400 : AppColors.primary)
+                : (isRecommended ? Colors.blue.shade200 : Colors.grey.shade300),
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? (isRecommended ? Colors.blue.shade100 : AppColors.primary.withOpacity(0.2))
+                        : Colors.grey.shade200,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Icon(
+                    icon,
+                    color: isSelected
+                        ? (isRecommended ? Colors.blue.shade700 : AppColors.primary)
+                        : Colors.grey.shade600,
+                    size: 20,
+                  ),
+                ),
+                const Spacer(),
+                if (isRecommended && isSelected) ...[
+                  Icon(Icons.check_circle, size: 16, color: Colors.blue.shade700),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: isSelected
+                    ? (isRecommended ? Colors.blue.shade900 : AppColors.textPrimary)
+                    : Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              description,
+              style: TextStyle(
+                fontSize: 10,
+                color: isSelected ? Colors.grey.shade700 : Colors.grey.shade500,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Check if temperature calibration option should be shown
+  /// Shown when: DS18B20 selected, freezer type, ultra-low temp range (< -50°C)
+  bool _shouldShowTemperatureCalibrationOption() {
+    if (!_selectedSensors['temperature']!) return false;
+    if (_getTemperatureSensorType() != 'ds18b20') return false;
+    
+    final deviceType = _deviceType ?? '';
+    final isFreezer = deviceType.toLowerCase() == 'freezer';
+    if (!isFreezer) return false;
+    
+    final tempRange = _sensorRanges['temperature'];
+    final tempMin = tempRange?['min'] as double?;
+    final isUltraLowTemp = tempMin != null && tempMin < -50.0;
+    
+    return isUltraLowTemp;
+  }
+
+  Widget _buildCalibrationOption({
+    required String title,
+    required String description,
+    required bool value,
+  }) {
+    final isSelected = _temperatureCalibrationEnabled == value;
+    
+    return GestureDetector(
+      onTap: () {
+        setState(() => _temperatureCalibrationEnabled = value);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: isSelected ? Colors.amber.shade100 : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected ? Colors.amber.shade600 : Colors.amber.shade300,
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: isSelected ? Colors.amber.shade900 : Colors.amber.shade800,
+                    ),
+                  ),
+                ),
+                if (isSelected)
+                  Icon(Icons.check_circle, size: 16, color: Colors.amber.shade800),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              description,
+              style: TextStyle(
+                fontSize: 10,
+                color: isSelected ? Colors.amber.shade900 : Colors.amber.shade700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+  
   Future<void> _checkESPSupport() async {
     if (_deviceModel == null || _deviceModel!.isEmpty) return;
     
@@ -1230,9 +1511,9 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
         _espCheckResult = hasESP 
             ? 'The device supports ESP32. Built-in ESP support detected!'
             : 'Couldn\'t find ESP support online. You\'ll need an external ESP32 module.';
-        // Auto-select if detected
-        if (hasESP && _espSupportType == null) {
-          _espSupportType = 'builtin';
+        // Auto-select based on detection result
+        if (_espSupportType == null) {
+          _espSupportType = hasESP ? 'builtin' : 'external';
         }
       });
     }
@@ -1663,8 +1944,14 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                         style: TextStyle(color: Colors.orange.shade700, fontSize: 13, fontWeight: FontWeight.w600),
                       );
                     }
+                    // Get orgId for email display
+                    final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+                    final orgId = authProvider.activeOrgId ?? '';
+                    final displayEmail = orgId.isNotEmpty 
+                        ? '$deviceId@${_sanitizeOrgIdForEmail(orgId)}.com'
+                        : '$deviceId@lab.local'; // Fallback
                     return Text(
-                      'The device email will be: $deviceId@lab.local',
+                      'The device email will be: $displayEmail',
                       style: TextStyle(color: Colors.blue.shade900, fontSize: 13, fontWeight: FontWeight.w600),
                     );
                   },
@@ -2647,6 +2934,22 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                 _sensorPins[sensor] = rec.first;
               }
             }
+            
+            // Auto-select temperature sensor type based on range if temperature sensor is selected
+            if (sensor == 'temperature' && _temperatureSensorType == 'auto') {
+              final tempRange = _sensorRanges['temperature'];
+              final tempMin = tempRange?['min'] as double?;
+              final tempMax = tempRange?['max'] as double?;
+              
+              // Auto-select MAX31865 if min < -50°C or max > 125°C (DS18B20 limit)
+              if ((tempMin != null && tempMin < -50.0) || (tempMax != null && tempMax > 125.0)) {
+                // Will use MAX31865 based on _getTemperatureSensorType()
+                // Keep _temperatureSensorType as 'auto' so user can override
+              } else {
+                // Will use DS18B20 - standard range
+                // Keep _temperatureSensorType as 'auto' so user can override
+              }
+            }
           }
         }
       });
@@ -3501,7 +3804,13 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
         deviceId = await _getUniqueDeviceId(_deviceSerial!);
         _resolvedDeviceId = deviceId;
       }
-      final deviceEmail = '$deviceId@lab.local';
+      // Include orgId in device email domain to ensure global uniqueness
+      // Format: {deviceId}@{orgId}.com
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+      final orgId = authProvider.activeOrgId ?? '';
+      final deviceEmail = orgId.isNotEmpty 
+          ? '$deviceId@${_sanitizeOrgIdForEmail(orgId)}.com'
+          : '$deviceId@lab.local'; // Fallback for backward compatibility
       
       // Create credentials content
       final credentialsContent = '''Device Credentials
@@ -3649,6 +3958,136 @@ Generated: ${DateTime.now().toString().split('.')[0]}
   }
   
   /// Check if device with serial number exists and show warning
+  /// Sanitize organization ID for use in email domains
+  /// Removes/replaces invalid characters (underscores, leading/trailing hyphens)
+  String _sanitizeOrgIdForEmail(String orgId) {
+    // Convert to lowercase first (Firebase Auth stores emails in lowercase)
+    String sanitized = orgId.toLowerCase();
+    // Replace underscores with hyphens
+    sanitized = sanitized.replaceAll('_', '-');
+    // Remove leading and trailing hyphens
+    sanitized = sanitized.replaceAll(RegExp(r'^-+|-+$'), '');
+    // Replace consecutive hyphens with single hyphen
+    sanitized = sanitized.replaceAll(RegExp(r'-+'), '-');
+    // If empty after sanitization, use a default
+    if (sanitized.isEmpty) {
+      sanitized = 'lab';
+    }
+    return sanitized;
+  }
+
+  /// Helper method to create Firebase Auth user for a device
+  /// Returns the auth UID if successful, null otherwise
+  Future<String?> _createDeviceAuthUser(String deviceEmail, String orgId, String deviceId) async {
+    print('🔄 Creating Firebase Auth user for device: $deviceEmail');
+    
+    FirebaseApp? deviceApp;
+    try {
+      // Get the default Firebase app options
+      final defaultApp = Firebase.app();
+      
+      // Create a secondary Firebase app just for device account creation
+      // This way, the main app's auth session (admin/owner) is never touched
+      deviceApp = await Firebase.initializeApp(
+        name: 'deviceCreator_${DateTime.now().millisecondsSinceEpoch}',
+        options: defaultApp.options,
+      );
+      
+      // Get FirebaseAuth instance for the secondary app
+      final deviceAuth = FirebaseAuth.instanceFor(app: deviceApp);
+      
+      // Create device auth account (this won't affect main app's auth)
+      try {
+        final userCredential = await deviceAuth.createUserWithEmailAndPassword(
+          email: deviceEmail,
+          password: _devicePassword ?? 'Device123!@#',
+        );
+        final deviceUid = userCredential.user?.uid;
+        print('✅ Device auth user created: $deviceUid');
+        print('📧 Created with email: $deviceEmail');
+        
+        // Set display name
+        await userCredential.user?.updateDisplayName(_deviceModel);
+        
+        // Return the UID so it can be saved to device profile
+        return deviceUid;
+      } on FirebaseAuthException catch (e) {
+        // If user already exists, try to get the existing user's UID
+        if (e.code == 'email-already-in-use') {
+          print('⚠️ Device user already exists: $deviceEmail');
+          try {
+            // Try to sign in to get the existing user's UID
+            final signInResult = await deviceAuth.signInWithEmailAndPassword(
+              email: deviceEmail,
+              password: _devicePassword ?? 'Device123!@#',
+            );
+            final existingUid = signInResult.user?.uid;
+            if (existingUid != null) {
+              print('✅ Retrieved existing user UID: $existingUid');
+              return existingUid;
+            }
+          } catch (signInError) {
+            print('❌ Failed to sign in existing user: $signInError');
+          }
+        }
+        // If user already exists, we already handled it above
+        // For other errors, log and return null
+        if (e.code != 'email-already-in-use') {
+          print('❌ Error creating device auth user: ${e.code} - ${e.message}');
+          print('❌ Full error: $e');
+          print('❌ Attempted email: $deviceEmail');
+          print('❌ Password length: ${(_devicePassword ?? 'Device123!@#').length}');
+          
+          // Show error to user
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Warning: Failed to create device auth account: ${e.message ?? e.code}'),
+                backgroundColor: Colors.orange,
+                duration: const Duration(seconds: 5),
+              ),
+            );
+          }
+        }
+        return null; // Return null if user creation failed and couldn't retrieve existing UID
+      } finally {
+        // Clean up: sign out from secondary app and delete it
+        try {
+          await deviceAuth.signOut();
+          await deviceApp.delete();
+          print('🧹 Secondary Firebase app cleaned up');
+        } catch (cleanupError) {
+          print('⚠️ Error during cleanup: $cleanupError');
+        }
+      }
+    } catch (e, stackTrace) {
+      print('❌ Error with secondary Firebase app: $e');
+      print('❌ Stack trace: $stackTrace');
+      
+      // Show error to user
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Warning: Failed to create device auth account'),
+            backgroundColor: Colors.orange,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+      
+      // Clean up if app was created but something else failed
+      if (deviceApp != null) {
+        try {
+          await deviceApp.delete();
+        } catch (_) {
+          // Ignore cleanup errors
+        }
+      }
+      
+      return null; // Return null on unexpected errors
+    }
+  }
+
   Future<bool> _checkDuplicateSerial(String serialNumber, String? model) async {
     try {
       final devices = await _rtdbSource.getDevices();
@@ -3766,22 +4205,57 @@ Generated: ${DateTime.now().toString().split('.')[0]}
     setState(() => _isUploading = true);
     
     try {
+      // Get organization ID first (needed for device email)
+      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
+      final orgId = authProvider.activeOrgId ?? '';
+      
       // Always re-resolve device ID to ensure we get the latest state (check for duplicates)
       // Don't use cached _resolvedDeviceId as it might be stale
       final deviceId = await _getUniqueDeviceId(_deviceSerial!);
       
       // Double-check if device already exists in Firebase
       final existingDevice = await _rtdbSource.getDeviceById(deviceId);
+      
+      // CRITICAL: Generate deviceEmail using the same sanitization logic as ESP32 code generation
+      // This ensures the email in profile matches exactly what ESP32 will use
+      final sanitizedOrgId = _sanitizeOrgIdForEmail(orgId);
+      final deviceEmail = orgId.isNotEmpty 
+          ? '$deviceId@$sanitizedOrgId.com'
+          : '$deviceId@lab.local';
+      
+      print('📧 Generated deviceEmail: $deviceEmail');
+      print('   Device ID: $deviceId');
+      print('   Organization ID: $orgId');
+      print('   Sanitized Org ID: $sanitizedOrgId');
+      
       if (existingDevice != null) {
         print('⚠️ Device already exists in Firebase: $deviceId');
         _resolvedDeviceId = deviceId;
+        
+        // CRITICAL: Always update deviceEmail in profile to ensure it matches the new format
+        // This ensures the device can authenticate with the sanitized email format
+        // Note: We update it always to handle migration from old format (@lab.local) to new format
+        print('🔄 Updating deviceEmail in profile to: $deviceEmail');
+        await _rtdbSource.updateDeviceField(deviceId, 'deviceEmail', deviceEmail);
+        print('✅ Device email updated in profile');
+        
+        // Device profile exists, but we still need to check/create Firebase Auth user
+        // Try to create the Firebase Auth user if it doesn't exist
+        print('🔄 Checking Firebase Auth user for existing device...');
+        final deviceAuthUid = await _createDeviceAuthUser(deviceEmail, orgId, deviceId);
+        if (deviceAuthUid != null) {
+          // Save authUid to device profile for security rules
+          await _rtdbSource.updateDeviceField(deviceId, 'authUid', deviceAuthUid);
+          print('✅ Device auth UID saved to profile: $deviceAuthUid');
+        }
+        
         setState(() {
           _deviceUploaded = true;
         });
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Device already exists: $deviceId'),
+              content: Text('Device already exists: $deviceId (email updated to new format)'),
               backgroundColor: Colors.orange,
               duration: const Duration(seconds: 3),
             ),
@@ -3814,7 +4288,13 @@ Generated: ${DateTime.now().toString().split('.')[0]}
       
       // Create device profile
       final deviceType = _deviceType == 'other' ? _customDeviceType! : _deviceType!;
-      final deviceEmail = '$deviceId@lab.local';
+      // deviceEmail is already defined above (line 4059+)
+      // CRITICAL: Ensure deviceEmail is included in profileData - this is required by Firebase security rules
+      if (deviceEmail.isEmpty) {
+        throw Exception('Device email cannot be empty. Please ensure organization ID is set.');
+      }
+      
+      print('📋 Creating device profile with deviceEmail: $deviceEmail');
       
       final profileData = {
         'model': _deviceModel,
@@ -3822,7 +4302,7 @@ Generated: ${DateTime.now().toString().split('.')[0]}
         'type': deviceType,
         'serialNo': _deviceSerial, // Keep original serial number
         'deviceId': deviceId, // Store the actual device ID used
-        'deviceEmail': deviceEmail, // Required by Firebase rules validation
+        'deviceEmail': deviceEmail, // CRITICAL: Required by Firebase rules validation - must match ESP32 DEVICE_EMAIL
         'buildYear': int.tryParse(_buildYear ?? '2022') ?? 2022,
         'location': _location ?? '',
         'description': _description ?? '',
@@ -3840,10 +4320,6 @@ Generated: ${DateTime.now().toString().split('.')[0]}
         'alertThresholdMinutes': _alertThresholdMinutes,
         'ipProtection': 'IP20',
       };
-      
-      // Get organization ID for scoped paths
-      final authProvider = Provider.of<app_auth.AuthProvider>(context, listen: false);
-      final orgId = authProvider.activeOrgId ?? '';
       
       // Create device config using the unique device ID with organization-scoped paths
       final configData = {
@@ -3872,61 +4348,14 @@ Generated: ${DateTime.now().toString().split('.')[0]}
         // Step 1: Create device in RTDB (using current admin/owner authentication)
         await _rtdbSource.createDevice(deviceId, profileData, configData);
         print('✅ Device created in RTDB: $deviceId');
+        print('📧 Device email: $deviceEmail');
         
-        // Step 2: Create device auth account using a SECONDARY Firebase app
-        // This way, the main app's auth session (admin/owner) is never touched
-        FirebaseApp? deviceApp;
-        try {
-          // Get the default Firebase app options
-          final defaultApp = Firebase.app();
-          
-          // Create a secondary Firebase app just for device account creation
-          deviceApp = await Firebase.initializeApp(
-            name: 'deviceCreator_${DateTime.now().millisecondsSinceEpoch}',
-            options: defaultApp.options,
-          );
-          
-          // Get FirebaseAuth instance for the secondary app
-          final deviceAuth = FirebaseAuth.instanceFor(app: deviceApp);
-          
-          // Create device auth account (this won't affect main app's auth)
-          try {
-            final userCredential = await deviceAuth.createUserWithEmailAndPassword(
-              email: deviceEmail,
-              password: _devicePassword ?? 'Device123!@#',
-            );
-            print('✅ Device auth user created: ${userCredential.user?.uid}');
-            
-            // Set display name
-            await userCredential.user?.updateDisplayName(_deviceModel);
-          } on FirebaseAuthException catch (e) {
-            // If user already exists, that's okay (might be duplicate device)
-            if (e.code == 'email-already-in-use') {
-              print('⚠️ Device user already exists: $deviceEmail');
-              // Device account exists, but we're still signed in as original user
-              // This is fine - device is already created
-            } else {
-              print('❌ Error creating device auth user: $e');
-              // Device is already created in RTDB, so this is not critical
-              // The device auth account can be created later if needed
-            }
-          } finally {
-            // Clean up: sign out from secondary app and delete it
-            await deviceAuth.signOut();
-            await deviceApp.delete();
-            print('🧹 Secondary Firebase app cleaned up');
-          }
-        } catch (e) {
-          print('❌ Error with secondary Firebase app: $e');
-          // Clean up if app was created but something else failed
-          if (deviceApp != null) {
-            try {
-              await deviceApp.delete();
-            } catch (_) {
-              // Ignore cleanup errors
-            }
-          }
-          // Device is already created in RTDB, so this is not critical
+        // Step 2: Create device auth account and save authUid mapping
+        final deviceAuthUid = await _createDeviceAuthUser(deviceEmail, orgId, deviceId);
+        if (deviceAuthUid != null) {
+          // Save authUid to device profile for security rules
+          await _rtdbSource.updateDeviceField(deviceId, 'authUid', deviceAuthUid);
+          print('✅ Device auth UID saved to profile: $deviceAuthUid');
         }
       } else {
         print('⚠️ Device already uploaded - skipping device creation');
@@ -4183,6 +4612,15 @@ Generated: ${DateTime.now().toString().split('.')[0]}
       orgId = '';
     }
     
+    // Compute device ID and email (must be done in Dart, not in template string)
+    // Format: {deviceId}@{sanitizedOrgId}.com for global uniqueness
+    // CRITICAL: Use the same sanitization logic as in _uploadDeviceToFirebase to ensure consistency
+    final deviceId = _resolvedDeviceId ?? _deviceSerial ?? 'DEVICE_ID';
+    final sanitizedOrgId = _sanitizeOrgIdForEmail(orgId);
+    final deviceEmail = orgId.isNotEmpty 
+        ? '$deviceId@$sanitizedOrgId.com'
+        : '$deviceId@lab.local';
+    
     String code = '''/*
  * Biotech Lab Digital Twin - $_deviceModel ESP32 Code
  * 
@@ -4221,7 +4659,8 @@ const char* password = "${_wifiPassword ?? 'Your_WiFi_Password'}";
 #define FIREBASE_API_KEY "REMOVED_FIREBASE_API_KEY"
 
 // Device Authentication Credentials
-#define DEVICE_EMAIL "${(_resolvedDeviceId ?? _deviceSerial) ?? "DEVICE_ID"}@lab.local"
+// NOTE: Device email includes orgId prefix for global uniqueness in multi-org structure
+#define DEVICE_EMAIL "$deviceEmail"
 #define DEVICE_PASSWORD "${_devicePassword ?? 'Device123!@#'}"
 
 // Device Configuration
@@ -5358,7 +5797,91 @@ float readExternalTemperature() {
 
 ''';
           } else {
-            code += '''
+            // Check if calibration is enabled for DS18B20
+            final tempRange = _sensorRanges['temperature'];
+            final tempMin = tempRange?['min'] as double?;
+            final isUltraLowTemp = tempMin != null && tempMin < -50.0;
+            final deviceType = _deviceType ?? '';
+            final isFreezer = deviceType.toLowerCase() == 'freezer';
+            final shouldShowCalibration = isUltraLowTemp && isFreezer && _temperatureSensorType == 'ds18b20';
+            
+            if (shouldShowCalibration && _temperatureCalibrationEnabled) {
+              // DS18B20 with calibration enabled (for ultra-low temp freezers)
+              code += '''
+// Temperature Calibration Constants
+const float TEMP_CALIBRATION_OFFSET = -33.87f;  // Shift raw reading down by this amount
+const float TEMP_CLAMP_MIN = -90.0f;  // Minimum calibrated temperature to display
+const float TEMP_CLAMP_MAX = 30.0f;   // Maximum calibrated temperature to display
+
+// Temperature Smoothing Constant
+const float TEMP_SMOOTH_ALPHA = 0.10f;  // Smoothing factor (0.05-0.2, smaller = smoother)
+
+// Calibration function: applies offset and clamps to reasonable range
+float calibrateTemperature(float rawC) {
+  // Safety check: DS18B20 physical minimum is around -55°C
+  if (rawC < -55.0f) {
+    rawC = -55.0f;  // Clamp to DS18B20 physical minimum
+  }
+  
+  // Apply calibration offset
+  float calibrated = rawC + TEMP_CALIBRATION_OFFSET;
+  
+  // Clamp calibrated value to reasonable range
+  if (calibrated < TEMP_CLAMP_MIN) {
+    calibrated = TEMP_CLAMP_MIN;
+  }
+  if (calibrated > TEMP_CLAMP_MAX) {
+    calibrated = TEMP_CLAMP_MAX;
+  }
+  
+  return calibrated;
+}
+
+// Exponential Moving Average (EMA) smoothing function
+float smoothTemperature(float newValue) {
+  static bool initialized = false;
+  static float smoothedValue = 0.0f;
+  
+  if (!initialized) {
+    smoothedValue = newValue;
+    initialized = true;
+  }
+  
+  // Exponential moving average: y = y + alpha * (x - y)
+  smoothedValue = smoothedValue + TEMP_SMOOTH_ALPHA * (newValue - smoothedValue);
+  
+  return smoothedValue;
+}
+
+float readExternalTemperature() {
+  tempSensor.requestTemperatures();
+  float rawTemp = tempSensor.getTempCByIndex(0);
+  
+  if (rawTemp == DEVICE_DISCONNECTED_C) {
+    Serial.println("❌ DS18B20 disconnected!");
+    return NAN;
+  }
+  
+  // Validate raw reading is within DS18B20 physical range
+  if (rawTemp < -55.0 || rawTemp > 125.0) {
+    Serial.println("⚠️ Temperature out of range: " + String(rawTemp));
+    return NAN;
+  }
+  
+  // Calibrate the raw reading
+  float calibratedTemp = calibrateTemperature(rawTemp);
+  
+  // Apply smoothing for more realistic readings
+  float finalTemp = smoothTemperature(calibratedTemp);
+  
+  Serial.println("🌡️ DS18B20 Temperature: " + String(finalTemp) + "°C (raw: " + String(rawTemp) + "°C, calibrated: " + String(calibratedTemp) + "°C)");
+  return finalTemp;
+}
+
+''';
+            } else {
+              // DS18B20 without calibration (standard operation)
+              code += '''
 float readExternalTemperature() {
   tempSensor.requestTemperatures();
   float t = tempSensor.getTempCByIndex(0);
@@ -5375,6 +5898,7 @@ float readExternalTemperature() {
 }
 
 ''';
+            }
           }
           break;
         case 'humidity':
@@ -5403,7 +5927,7 @@ bool readDoorOpen() {
   // HIGH = door open (magnet away), LOW = door closed (magnet near)
   int doorState = digitalRead(DOOR_SENSOR_PIN);
   bool isOpen = (doorState == HIGH);
-  Serial.println(isOpen ? "🚪 Door: OPEN" : "🚪 Door: CLOSED");
+  // Note: Door status is logged only when change is detected (in loop())
   return isOpen;
 }
 
@@ -5550,22 +6074,32 @@ void updateDoorStatusImmediately(bool doorOpen) {
     return code;
   }
   
-  /// Determine temperature sensor type based on temperature range
-  /// Returns 'max31865' if min < -50°C (ultra-low freezer), 'ds18b20' otherwise
+  /// Determine temperature sensor type based on user selection or temperature range
+  /// Returns 'max31865' if user selected it or min < -50°C, 'ds18b20' otherwise
   String _getTemperatureSensorType() {
     if (!_selectedSensors['temperature']!) {
       return 'ds18b20'; // Default
     }
     
-    final tempRange = _sensorRanges['temperature'];
-    final tempMin = tempRange?['min'] as double?;
-    
-    // If min temperature is below -50°C, use MAX31865 with RTD (ultra-low freezer)
-    if (tempMin != null && tempMin < -50.0) {
+    // If user explicitly selected a sensor type, use it
+    if (_temperatureSensorType == 'ds18b20') {
+      return 'ds18b20';
+    }
+    if (_temperatureSensorType == 'max31865') {
       return 'max31865';
     }
     
-    // Otherwise use DS18B20 (standard range)
+    // Auto-detect based on temperature range (only if auto is selected)
+    final tempRange = _sensorRanges['temperature'];
+    final tempMin = tempRange?['min'] as double?;
+    final tempMax = tempRange?['max'] as double?;
+    
+    // If min temperature is below -50°C OR max is above 125°C (DS18B20 limit), use MAX31865 with RTD
+    if ((tempMin != null && tempMin < -50.0) || (tempMax != null && tempMax > 125.0)) {
+      return 'max31865';
+    }
+    
+    // Otherwise use DS18B20 (standard range: -55°C to 125°C)
     return 'ds18b20';
   }
   

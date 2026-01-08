@@ -26,13 +26,11 @@ class _LoginScreenState extends State<LoginScreen> {
   final _confirmPasswordController = TextEditingController();
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
-  final _organizationNameController = TextEditingController();
   
   bool _isSignUp = true; // Default to registration
   bool _rememberMe = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
-  bool _createOrganization = false; // Checkbox for creating organization
 
   @override
   void initState() {
@@ -47,169 +45,9 @@ class _LoginScreenState extends State<LoginScreen> {
     _confirmPasswordController.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
-    _organizationNameController.dispose();
     super.dispose();
   }
 
-  void _showCreateOrgDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: Row(
-          children: [
-            Icon(Icons.business, color: AppColors.primary, size: 24),
-            const SizedBox(width: 12),
-            Text(
-              'Create Your Organization',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: context.themeTextPrimary,
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'When to create an organization:',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: context.themeTextPrimary,
-              ),
-            ),
-            const SizedBox(height: 12),
-            _buildDialogBulletPoint(
-              context,
-              Icons.person_add,
-              'You\'re setting up your own lab or facility',
-              'Create an organization to manage your devices and team.',
-            ),
-            const SizedBox(height: 12),
-            _buildDialogBulletPoint(
-              context,
-              Icons.group_add,
-              'You\'re an independent researcher or lab manager',
-              'Start your own organization to have full control.',
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: AppColors.primary.withOpacity(0.3),
-                  width: 1,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.info_outline,
-                    color: AppColors.primary,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'If you\'re joining an existing organization, wait for an invitation instead.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: context.themeTextPrimary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(
-              'Cancel',
-              style: TextStyle(
-                color: context.themeTextSecondary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              setState(() {
-                _createOrganization = true;
-              });
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: const Text(
-              'Create Organization',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDialogBulletPoint(
-    BuildContext context,
-    IconData icon,
-    String title,
-    String description,
-  ) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          icon,
-          color: AppColors.primary,
-          size: 20,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: context.themeTextPrimary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                description,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: context.themeTextSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
 
   Future<void> _loadSavedCredentials() async {
     // Always clear auto-login flag first to prevent unwanted auto-login
@@ -238,13 +76,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (_isSignUp) {
       final fullName = '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'.trim();
-      // Only pass organization name if checkbox is checked and name is provided
-      final organizationName = _createOrganization ? _organizationNameController.text.trim() : null;
       success = await authProvider.signUp(
         _emailController.text.trim(),
         _passwordController.text,
         fullName,
-        organizationName: organizationName,
       );
     } else {
       // If "Remember Me" is unchecked, clear any existing auto-login flag first
@@ -260,6 +95,25 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     if (success && mounted) {
+      // Show email verification message if it's a signup
+      if (_isSignUp) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Account created successfully! Please check your email to verify your account.',
+              style: TextStyle(color: Colors.white),
+            ),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 5),
+            action: SnackBarAction(
+              label: 'OK',
+              textColor: Colors.white,
+              onPressed: () {},
+            ),
+          ),
+        );
+      }
+      
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const OrganizationsHomepage()),
       );
@@ -288,11 +142,23 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
       } else {
+        // Check if error is about email verification
+        final isVerificationError = errorMessage.toLowerCase().contains('verify') || 
+                                    errorMessage.toLowerCase().contains('verification');
+        
         // Show the user-friendly error message from AuthProvider
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(errorMessage),
             backgroundColor: AppColors.error,
+            duration: isVerificationError ? const Duration(seconds: 8) : const Duration(seconds: 4),
+            action: isVerificationError
+                ? SnackBarAction(
+                    label: 'Resend Email',
+                    textColor: Colors.white,
+                    onPressed: () => _resendVerificationEmail(_emailController.text.trim()),
+                  )
+                : null,
           ),
         );
       }
@@ -347,27 +213,6 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
         children: [
-          // Dark mode toggle button
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topRight,
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Consumer<ThemeService>(
-                  builder: (context, themeService, child) {
-                    return IconButton(
-                      icon: Icon(
-                        themeService.isDarkMode ? FeatherIcons.sun : FeatherIcons.moon,
-                        size: 24,
-                      ),
-                      onPressed: () => themeService.toggleTheme(),
-                      tooltip: themeService.isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode',
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
           // Login form content
           SafeArea(
         child: SingleChildScrollView(
@@ -674,69 +519,6 @@ class _LoginScreenState extends State<LoginScreen> {
                               },
                             ),
                             const SizedBox(height: 20),
-                            
-                            // Create Organization Checkbox (Sign Up only)
-                            Row(
-                              children: [
-                                Checkbox(
-                                  value: _createOrganization,
-                                  onChanged: (value) {
-                                    if (value == true) {
-                                      // Show dialog when checking
-                                      _showCreateOrgDialog(context);
-                                    } else {
-                                      setState(() {
-                                        _createOrganization = false;
-                                        _organizationNameController.clear();
-                                      });
-                                    }
-                                  },
-                                  activeColor: AppColors.primary,
-                                ),
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () {
-                                      if (!_createOrganization) {
-                                        // Show dialog when clicking to check
-                                        _showCreateOrgDialog(context);
-                                      } else {
-                                        // Uncheck directly
-                                        setState(() {
-                                          _createOrganization = false;
-                                          _organizationNameController.clear();
-                                        });
-                                      }
-                                    },
-                                    child: Text(
-                                      'Create an organization',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: context.themeTextPrimary,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            // Organization Name Field (only shown when checkbox is checked)
-                            if (_createOrganization) ...[
-                              const SizedBox(height: 12),
-                              _buildTextField(
-                                controller: _organizationNameController,
-                                label: 'Organization Name',
-                                prefixIcon: Icons.business_outlined,
-                                validator: (value) {
-                                  // Required if checkbox is checked
-                                  if (_createOrganization && (value == null || value.trim().isEmpty)) {
-                                    return 'Please enter an organization name';
-                                  }
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: 20),
-                            ] else
-                              const SizedBox(height: 20),
                           ],
                           
                           // Enhanced Submit Button
@@ -842,9 +624,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                   onTap: () {
                                     setState(() {
                                       _isSignUp = !_isSignUp;
-                                      // Reset organization checkbox when switching modes
-                                      _createOrganization = false;
-                                      _organizationNameController.clear();
                                     });
                                   },
                                   child: Text(
@@ -893,6 +672,60 @@ class _LoginScreenState extends State<LoginScreen> {
             onComplete: () {
               setState(() {});
             },
+          ),
+          // Dark mode toggle button (on top of everything - must be last in Stack)
+          Positioned(
+            top: 0,
+            right: 0,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Consumer<ThemeService>(
+                  builder: (context, themeService, child) {
+                    return IgnorePointer(
+                      ignoring: false,
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(24),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(24),
+                          onTap: () {
+                            print('🌙 Dark mode toggle clicked!');
+                            themeService.toggleTheme();
+                            print('🌙 Theme toggled to: ${themeService.isDarkMode ? 'dark' : 'light'}');
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).scaffoldBackgroundColor.withOpacity(0.95),
+                              borderRadius: BorderRadius.circular(24),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.2),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                              border: Border.all(
+                                color: Theme.of(context).dividerColor.withOpacity(0.1),
+                                width: 1,
+                              ),
+                            ),
+                            child: Icon(
+                              themeService.isDarkMode ? FeatherIcons.sun : FeatherIcons.moon,
+                              size: 24,
+                              color: Theme.of(context).textTheme.bodyLarge?.color,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -1093,20 +926,27 @@ class _LoginScreenState extends State<LoginScreen> {
                     });
 
                     try {
+                      final email = emailController.text.trim();
+                      print('📧 Attempting to send password reset email to: $email');
+                      
                       await FirebaseAuth.instance.sendPasswordResetEmail(
-                        email: emailController.text.trim(),
+                        email: email,
                       );
+                      
+                      print('✅ Password reset email request completed for: $email');
                       
                       if (context.mounted) {
                         Navigator.of(context).pop();
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text('Password reset email sent! Check your inbox.'),
+                            content: Text('If an account exists with this email, a password reset link has been sent. Please check your inbox and spam folder.'),
                             backgroundColor: Colors.green,
+                            duration: Duration(seconds: 6),
                           ),
                         );
                       }
                     } catch (e) {
+                      print('❌ Error sending password reset email: $e');
                       if (context.mounted) {
                         setState(() {
                           isLoading = false;
@@ -1164,6 +1004,71 @@ class _LoginScreenState extends State<LoginScreen> {
       barrierDismissible: false,
       builder: (context) => const _TutorialVideoDialog(),
     );
+  }
+
+  Future<void> _resendVerificationEmail(String email) async {
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter your email address first'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    try {
+      // First try to sign in to get the user (but we'll sign out after)
+      final userCredential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email,
+        password: _passwordController.text,
+      );
+
+      if (userCredential.user != null) {
+        // Send verification email
+        await userCredential.user!.sendEmailVerification();
+        
+        // Sign out immediately since we just signed in for the purpose of sending verification
+        await FirebaseAuth.instance.signOut();
+        
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Verification email sent! Please check your inbox.'),
+              backgroundColor: Colors.green,
+              duration: Duration(seconds: 4),
+            ),
+          );
+        }
+      }
+    } on FirebaseAuthException catch (e) {
+      String errorMessage = 'Failed to resend verification email';
+      if (e.code == 'user-not-found') {
+        errorMessage = 'No account found with this email address';
+      } else if (e.code == 'wrong-password') {
+        errorMessage = 'Incorrect password. Please enter your password to resend verification email.';
+      } else if (e.code == 'too-many-requests') {
+        errorMessage = 'Too many requests. Please try again later.';
+      }
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMessage),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: ${e.toString()}'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
   }
 }
 

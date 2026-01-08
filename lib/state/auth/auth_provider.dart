@@ -22,6 +22,7 @@ class AuthProvider with ChangeNotifier {
   String? _error;
   bool _isInitialized = false;
   bool _isManualLogin = false; // Track if current login was manual (not auto-login)
+  DateTime? _loginTimestamp; // Track when user logged in (for alert filtering)
 
   UserModel? get user => _user;
   String? get activeOrgId => _activeOrgId;
@@ -32,6 +33,13 @@ class AuthProvider with ChangeNotifier {
   bool get isAuthenticated => _user != null;
   bool get isInitialized => _isInitialized;
   bool get hasActiveOrganization => _activeOrgId != null && _userOrganizations.containsKey(_activeOrgId);
+  DateTime? get loginTimestamp => _loginTimestamp; // Get login timestamp for alert filtering
+  
+  /// Check if the current user's email is verified
+  bool get isEmailVerified {
+    final firebaseUser = _authSource?.currentUser;
+    return firebaseUser?.emailVerified ?? false;
+  }
   
   // Role helpers (for backward compatibility and convenience)
   String? get activeRole => activeMembership?.role;
@@ -225,6 +233,7 @@ class AuthProvider with ChangeNotifier {
             }
             
             _user = userModel;
+            _loginTimestamp = DateTime.now(); // Set login timestamp for alert filtering
             
             // Load user's organizations
             await _loadUserOrganizations(uid);
@@ -235,6 +244,7 @@ class AuthProvider with ChangeNotifier {
             _user = null;
             _activeOrgId = null;
             _userOrganizations = {};
+            _loginTimestamp = null; // Reset login timestamp on sign out
           }
           
           _isLoading = false;
@@ -311,6 +321,15 @@ class AuthProvider with ChangeNotifier {
         final firebaseUser = userCredential.user!;
         print('✅ Firebase authentication successful for: ${firebaseUser.email}');
         
+        // Check if email is verified
+        await firebaseUser.reload(); // Reload to get latest verification status
+        final currentUser = FirebaseAuth.instance.currentUser;
+        
+        if (currentUser != null && !currentUser.emailVerified) {
+          print('⚠️ Email not verified for: ${currentUser.email} - user will see verification screen');
+          // Don't sign out - user stays signed in but will see verification waiting screen
+        }
+        
         // Create or update user profile in database (without role - roles are per-org now)
         final userModel = UserModel(
           uid: firebaseUser.uid,
@@ -335,6 +354,7 @@ class AuthProvider with ChangeNotifier {
         }
         
         _user = userModel;
+        _loginTimestamp = DateTime.now(); // Set login timestamp for alert filtering
         
         // Load user's organizations
         await _loadUserOrganizations(firebaseUser.uid);
@@ -489,6 +509,15 @@ class AuthProvider with ChangeNotifier {
         // Update Firebase user display name
         await firebaseUser.updateDisplayName(displayName.isNotEmpty ? displayName : email.split('@')[0]);
         
+        // Send email verification
+        try {
+          await firebaseUser.sendEmailVerification();
+          print('✅ Email verification sent to: $email');
+        } catch (verificationError) {
+          print('⚠️ Failed to send email verification: $verificationError');
+          // Don't fail the signup if email verification fails - user can request it later
+        }
+        
         notifyListeners();
         return true;
       }
@@ -601,6 +630,7 @@ class AuthProvider with ChangeNotifier {
       _user = null;
       _activeOrgId = null;
       _userOrganizations = {};
+      _loginTimestamp = null; // Reset login timestamp on sign out
       _error = null;
       
       // Clear saved credentials
@@ -666,6 +696,23 @@ class AuthProvider with ChangeNotifier {
   Future<void> refreshUserOrganizations() async {
     if (_user != null) {
       await _loadUserOrganizations(_user!.uid);
+    }
+  }
+
+  /// Check and refresh email verification status
+  /// This should be called when the user verifies their email
+  Future<void> checkAndRefreshVerificationStatus() async {
+    final firebaseUser = _authSource?.currentUser;
+    if (firebaseUser != null) {
+      await firebaseUser.reload();
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser != null && currentUser.emailVerified) {
+        // Email is now verified, reload user data if needed
+        if (_user != null) {
+          await _loadUserData(_user!.uid);
+        }
+        notifyListeners();
+      }
     }
   }
 

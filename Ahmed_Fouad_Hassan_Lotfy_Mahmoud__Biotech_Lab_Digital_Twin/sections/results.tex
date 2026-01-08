@@ -2,310 +2,277 @@
 
 \section{System Deployment} \label{sec:deployment}
 
-The Biotech Lab Digital Twin system has been successfully deployed and tested in a laboratory environment. The deployment includes:
+The system was deployed in a laboratory setting and evaluated using functional scenarios, performance measurements, and expert-guided field validation. The deployment encompasses multiple components working together to provide comprehensive monitoring capabilities. Firebase Realtime Database serves as the backend with multi-organization structure, enabling secure data isolation and real-time synchronization. The Flutter mobile application supports iOS, Android, and Web platforms, providing cross-platform access to monitoring capabilities. ESP32 firmware was deployed on a BINDER UF freezer, integrating sensors and communication modules with laboratory equipment. GitHub Actions workflows automate background services including predictive maintenance analysis and alert processing. Cloudinary integration provides image management and CDN delivery for snapshot storage and retrieval.
 
-\begin{itemize}
-    \item Firebase Realtime Database with multi-organization structure
-    \item Flutter mobile application (iOS, Android, Web)
-    \item ESP32 firmware deployed on BINDER UF freezer
-    \item GitHub Actions workflows for automated services
-    \item Cloudinary integration for image management
-\end{itemize}
+\section{Evaluation Methodology} \label{sec:evaluation_methodology}
 
-\section{Validation Methodology} \label{sec:validation_methodology}
+This section presents evaluation scenarios with expected versus observed behavior, demonstrating system correctness beyond simple functional testing procedures. The evaluation strategy maps directly to the research objectives (RO1--RO6) defined in Section~\ref{sec:objectives}. RO1 (Multi-Tenant Architecture) is addressed through scenarios 3.1--3.3 which demonstrate complete data isolation and secure multi-organization support. RO2 (Real-Time Monitoring) is validated through scenario 2.1 and performance measurements that confirm low-latency data synchronization and near real-time updates. RO3 (Visual Evidence Capture) is demonstrated through snapshot system validation and use case 3, which show cloud-driven snapshot functionality and decoupled deployment. RO4 (Predictive Maintenance) is confirmed through the predictive maintenance section and laboratory validation, which validate health index calculation, RUL estimation, and actionable maintenance insights. RO5 (Automated Alerting) is demonstrated through alert generation scenarios that show intelligent anomaly detection and notification mechanisms. Finally, RO6 (Role-Based Access Control) is validated through multi-organization scenarios that confirm appropriate permission enforcement across user roles.
 
-This section presents validation scenarios with expected versus observed behavior, demonstrating system correctness beyond simple functional testing.
+\textbf{Evaluation Focus}: The evaluation emphasizes functional correctness under realistic operational conditions, performance characteristics, and field feedback, rather than unit-level software testing.
 
-\textbf{Validation vs. Testing}: Validation verifies that the system meets requirements and behaves correctly under specified conditions. Testing verifies that code executes without errors. This section focuses on validation: demonstrating that the system behaves as designed and handles edge cases appropriately.
+\subsection{Evaluation Scenarios}
 
-\subsection{Validation Scenarios}
+Each scenario includes a scenario description explaining what is being evaluated, expected behavior describing what should happen according to design, observed behavior documenting what actually happened during evaluation, and a result indicating whether expected matches observed.
 
-Each scenario includes:
-\begin{itemize}
-    \item \textbf{Scenario Description}: What is being validated
-    \item \textbf{Expected Behavior}: What should happen according to design
-    \item \textbf{Observed Behavior}: What actually happened during validation
-    \item \textbf{Validation Result}: Whether expected matches observed
-\end{itemize}
+\section{Functional Evaluation} \label{sec:functional_evaluation}
 
-\section{Functional Validation} \label{sec:functional_validation}
-
-This section presents systematic validation of system functionality through test scenarios. Each scenario defines expected behavior, documents observed results, and confirms validation status.
+This section presents a scenario-based functional evaluation of the system. Each scenario defines expected behavior, documents observed results, and reports the evaluation outcome.
 
 \subsection{Device Registration and Management}
 
-\textbf{Validation Scenario 1.1}: Device Registration with Organization Scoping
+\textbf{Evaluation Scenario 1.1}: Device Registration with Organization Scoping
 
-\begin{itemize}
-    \item \textbf{Expected}: New device is created under \texttt{/orgs/\char`\{orgId\char`\}/devices/\char`\{deviceId\char`\}/}
-    \item \textbf{Observed}: Device successfully created in organization-scoped path. Device data isolated from other organizations.
-    \item \textbf{Result}: \textit{Validated}. Device registration correctly implements organization-scoped data structure.
-\end{itemize}
+The expected behavior was that a new device would be created under \path{/organizations/\char`\{orgId\char`\}/devices/\char`\{deviceId\char`\}/}. During evaluation, devices were successfully created in organization-scoped paths with data isolated from other organizations. The result was successful, confirming that device registration correctly implements the organization-scoped data structure. Table \ref{tab:evaluation_scenarios} summarizes key evaluation scenarios with expected and observed results.
 
-Table \ref{tab:validation_scenarios} summarizes key validation scenarios with expected and observed results:
+\textbf{Evaluation Scenario 1.2}: Device Configuration Persistence
 
-\textbf{Validation Scenario 1.2}: Device Configuration Persistence
+The expected behavior was that device-specific parameters such as temperature thresholds and sensor configurations would persist across application restarts. During evaluation, all device configurations were correctly stored in Firebase and retrieved on application restart. The result was successful, confirming that configuration persistence works correctly.
 
-\begin{itemize}
-    \item \textbf{Expected}: Device-specific parameters (temperature thresholds, sensor configurations) persist across application restarts
-    \item \textbf{Observed}: All device configurations correctly stored in Firebase and retrieved on application restart
-    \item \textbf{Result}: \textit{Validated}. Configuration persistence works correctly.
-\end{itemize}
+\textbf{Evaluation Scenario 1.3}: Device Deletion and Data Cleanup
 
-\textbf{Validation Scenario 1.3}: Device Deletion and Data Cleanup
+The expected behavior was that when a device is deleted, device configuration, live data, and alerts would be removed, while historical timeseries data would be optionally retained for archival. During evaluation, device deletion correctly removed device nodes and associated live data, with historical data retained for audit purposes. The result was successful, confirming that device deletion behaves as designed.
 
-\begin{itemize}
-    \item \textbf{Expected}: When device is deleted, device configuration, live data, and alerts are removed. Historical timeseries data optionally retained for archival.
-    \item \textbf{Observed}: Device deletion removes device node and associated live data. Historical data retained for audit purposes.
-    \item \textbf{Result}: \textit{Validated}. Device deletion behaves as designed.
-\end{itemize}
-
-The system successfully supports registration of multiple device types (freezer, incubator, centrifuge, microscope), device configuration with sensor-specific parameters, real-time device status updates, and device deletion with appropriate data cleanup.
+The system supports registration of multiple device types including freezer and incubator, and is extensible to additional equipment categories such as centrifuges and microscopes. Device configuration supports sensor-specific parameters, enabling customization for different equipment types and monitoring requirements. Near real-time device status updates provide continuous visibility into equipment state and telemetry data. Device deletion includes appropriate data cleanup, removing device nodes and associated data while preserving historical records for audit purposes when needed.
 
 \begin{table}[ht]
 \centering
 \footnotesize
-\begin{tabular}{|p{4.5cm}|p{5cm}|p{4cm}|}
+\begin{tabular}{|p{3.5cm}|p{4.5cm}|p{3.5cm}|p{2cm}|}
 \hline
-\textbf{Test Scenario} & \textbf{Expected Result} & \textbf{Observed Result} \\
+\textbf{Evaluation Scenario} & \textbf{Expected Result} & \textbf{Result (Observed)} & \textbf{RO Addressed} \\
 \hline
-Door open $>$ 10 seconds & Alert generated with critical severity & Passed: Alert created immediately \\
+Door open $>$ 10 seconds & Alert generated with critical severity & Successful: Alert created immediately & RO2, RO5 \\
 \hline
-Temperature breach threshold & Alert triggered, notification sent & Passed: Temperature alert generated correctly \\
+Temperature breach threshold & Alert triggered, notification sent & Successful: Temperature alert generated correctly & RO2, RO5 \\
 \hline
-Network drop and reconnect & Automatic reconnection, data sync & Passed: ESP32 reconnects, data resumes \\
+Network drop and reconnect & Automatic reconnection, data sync & Successful: ESP32 reconnects, data resumes & RO2 \\
 \hline
-Device registration & Created in org-scoped path & Passed: Device in correct organization path \\
+Device registration & Created in org-scoped path & Successful: Device in correct organization path & RO1 \\
 \hline
-Multi-org data access & User cannot access other org data & Passed: Permission denied errors enforced \\
+Multi-org data access & User cannot access other org data & Successful: Permission denied errors enforced & RO1 \\
 \hline
-Organization switching & UI updates, role permissions applied & Passed: Context switches correctly \\
+Organization switching & UI updates, role permissions applied & Successful: Context switches correctly & RO1 \\
 \hline
 \end{tabular}
-\caption{Key Functional Validation Scenarios}
-\label{tab:validation_scenarios}
+\caption{Key Functional Evaluation Scenarios with Research Objective Mapping}
+\label{tab:evaluation_scenarios}
 \end{table}
 
-\subsection{Real-Time Monitoring}
+\textbf{Research Objective Mapping}: RO1 = Multi-Tenant Architecture, RO2 = Real-Time Monitoring, RO3 = Visual Evidence Capture, RO4 = Predictive Maintenance, RO5 = Automated Alerting, RO6 = Role-Based Access Control.
 
-\textbf{Validation Scenario 2.1}: Real-Time Data Synchronization
+\subsection{Near Real-Time Monitoring}
 
-\begin{itemize}
-    \item \textbf{Expected}: Data updates from ESP32 appear in mobile application within 30 seconds. Multiple clients receive updates simultaneously.
-    \item \textbf{Observed}: Average latency: 800ms from ESP32 to Firebase, $<1$ second from Firebase to mobile app. All connected clients receive updates within 2 seconds.
-    \item \textbf{Result}: \textit{Validated}. Real-time synchronization meets performance requirements.
-\end{itemize}
+\textbf{Evaluation Scenario 2.1}: Near Real-Time Data Synchronization
 
-\textbf{Validation Scenario 2.2}: Network Interruption Handling
+The expected behavior was that data updates would propagate to connected clients within a few seconds of transmission, with no polling-based delay. During evaluation, end-to-end update latency was typically within the sub-second to low-second range from ESP32 to Firebase and from Firebase to mobile app, with all connected clients receiving updates within acceptable timeframes under stable WiFi conditions. The result was successful, confirming that near real-time synchronization meets performance requirements.
 
-\begin{itemize}
-    \item \textbf{Expected}: When network connectivity is interrupted, the device enters a reconnection state and resumes normal operation without data corruption when connectivity is restored.
-    \item \textbf{Observed}: ESP32 firmware automatically detects WiFi disconnection, enters reconnection loop, and successfully reconnects. Data transmission resumes without corruption. Mobile app reconnects to Firebase listeners automatically.
-    \item \textbf{Result}: \textit{Validated}. Network interruption handling works correctly.
-\end{itemize}
+\textbf{Evaluation Scenario 2.2}: Network Interruption Handling
 
-\textbf{Validation Scenario 2.3}: Device Status Accuracy
+The expected behavior was that when network connectivity is interrupted, the device would enter a reconnection state and resume normal operation without data corruption when connectivity is restored. During evaluation, ESP32 firmware automatically detected WiFi disconnection, entered a reconnection loop, and successfully reconnected. Data transmission resumed without corruption, and the mobile app reconnected to Firebase listeners automatically. The result was successful, confirming that network interruption handling works correctly.
 
-\begin{itemize}
-    \item \textbf{Expected}: Device status (online/offline) accurately reflects device connectivity based on last heartbeat timestamp.
-    \item \textbf{Observed}: Device status updates correctly based on last telemetry timestamp. Offline detection occurs within 5 minutes of last heartbeat (as configured in background service).
-    \item \textbf{Result}: \textit{Validated}. Device status tracking is accurate.
-\end{itemize}
+\textbf{Evaluation Scenario 2.3}: Device Status Accuracy
 
-Evaluation results demonstrate data updates received within 30 seconds of sensor reading, real-time synchronization across multiple mobile clients, accurate display of current device status (online/offline), and successful handling of network interruptions with automatic reconnection.
+The expected behavior was that device status (online/offline) would accurately reflect device connectivity based on last heartbeat timestamp. During evaluation, device status updated correctly based on last telemetry timestamp, with offline detection occurring within 5 minutes of last heartbeat as configured in the background service. The result was successful, confirming that device status tracking is accurate.
+
+Evaluation results demonstrate that near real-time updates propagate successfully across multiple clients, enabling synchronized monitoring across different devices and users. Accurate online and offline status reporting provides reliable device connectivity information based on heartbeat timestamps. Robust recovery from network interruptions with automatic reconnection ensures continuous operation even when network connectivity is temporarily lost.
 
 \subsection{Alert System}
 
-The alert system successfully:
-
-\begin{itemize}
-    \item Generates alerts automatically on threshold violations
-    \item Distinguishes between critical and warning severities
-    \item Supports alert acknowledgment and resolution workflows
-    \item Provides comprehensive alert history and filtering
-    \item Sends email notifications for weekly reports
-\end{itemize}
+The alert system successfully generates alerts automatically on threshold violations and distinguishes between critical and warning severities based on configured thresholds. The system supports alert acknowledgment and resolution workflows, enabling users to track and manage alert status throughout their lifecycle. Comprehensive alert history and filtering capabilities allow users to review past alerts, search by criteria such as device, severity, or time range, and analyze alert patterns over time. Additionally, the system sends email notifications for weekly reports, providing automated summaries of alert activity to organization members.
 
 \subsection{Multi-Organization Support}
 
-\textbf{Validation Scenario 3.1}: Data Isolation Between Organizations
+\textbf{Evaluation Scenario 3.1}: Data Isolation Between Organizations
 
-\begin{itemize}
-    \item \textbf{Expected}: User belonging to Organization A cannot access data from Organization B, even if they know the organization ID.
-    \item \textbf{Observed}: Attempts to access organization B data from Organization A context result in permission denied errors from Firebase security rules. Data queries automatically scoped to user's organizations.
-    \item \textbf{Result}: \textit{Validated}. Complete data isolation is enforced.
-\end{itemize}
+The expected behavior was that a user belonging to Organization A would not be able to access data from Organization B, even if they knew the organization ID. During evaluation, attempts to access organization B data from Organization A context resulted in permission denied errors from Firebase security rules, with data queries automatically scoped to the user's organizations. The result was successful, confirming that complete data isolation is enforced.
 
-\textbf{Validation Scenario 3.2}: Multi-Organization User Membership
+\textbf{Evaluation Scenario 3.2}: Multi-Organization User Membership
 
-\begin{itemize}
-    \item \textbf{Expected}: User can belong to multiple organizations with different roles in each. Switching organizations updates UI context and data access.
-    \item \textbf{Observed}: User successfully belongs to 2 organizations with roles "owner" and "viewer" respectively. Organization switching correctly updates active organization context, UI displays appropriate data, and role-based permissions enforced correctly.
-    \item \textbf{Result}: \textit{Validated}. Multi-organization membership works as designed.
-\end{itemize}
+The expected behavior was that a user could belong to multiple organizations with different roles in each, and that switching organizations would update UI context and data access. During evaluation, a user successfully belonged to 2 organizations with roles "owner" and "viewer" respectively. Organization switching correctly updated active organization context, the UI displayed appropriate data, and role-based permissions were enforced correctly. The result was successful, confirming that multi-organization membership works as designed.
 
-\textbf{Validation Scenario 3.3}: Three-Organization Limit Enforcement
+\textbf{Evaluation Scenario 3.3}: Three-Organization Limit Enforcement
 
-\begin{itemize}
-    \item \textbf{Expected}: User cannot create or join more than 3 organizations. Limit enforced at both client-side (UI prevents creation) and database level (Firebase rules reject writes).
-    \item \textbf{Observed}: After joining 3 organizations, UI disables "Create Organization" button. Attempting to join fourth organization via direct database write results in validation error from Firebase rules. Client-side and database-level enforcement both function correctly.
-    \item \textbf{Result}: \textit{Validated}. Three-organization limit is properly enforced.
-\end{itemize}
+The expected behavior was that a user could not create or join more than 3 organizations, with the limit enforced at both client-side (UI prevents creation) and database level (Firebase rules reject writes). During evaluation, after joining 3 organizations, the UI disabled the "Create Organization" button. Attempting to join a fourth organization via direct database write resulted in a validation error from Firebase rules. Both client-side and database-level enforcement functioned correctly. The result was successful, confirming that the three-organization limit is properly enforced.
 
-The multi-tenant architecture has been validated: complete data isolation between organizations verified, users can belong to multiple organizations with different roles, organization switching works seamlessly, invitation system enables secure organization membership, and 3-organization limit enforced at client and database levels.
+The multi-tenant architecture was successfully evaluated through comprehensive testing. Complete data isolation between organizations was verified through security rule enforcement and cross-organization access attempts. Users can belong to multiple organizations with different roles in each, enabling flexible collaboration scenarios while maintaining role-based access control. Organization switching works seamlessly, updating UI context and data access dynamically when users change active organizations. The invitation system enables secure organization membership through email-based invitations with role assignment. The three-organization limit is enforced at both client and database levels, preventing excessive organization creation while maintaining system scalability.
 
 \subsection{Predictive Maintenance}
 
-The predictive maintenance system provides:
-
-\begin{itemize}
-    \item Health index calculations ranging from 0.0 to 1.0
-    \item Remaining useful life estimates (30-365 days)
-    \item Abnormal event detection across multiple sensor types
-    \item Maintenance recommendations based on health trends
-    \item Weekly automated analysis via GitHub Actions
-\end{itemize}
+The predictive maintenance system provides health index calculations, remaining useful life estimates, and abnormal event detection across multiple sensor types. Evaluation results from the monitored freezer device showed observed health index values that varied across the monitoring window, decreasing during periods with repeated anomaly events such as extended door openings. RUL estimates varied based on health index trends, with values remaining in expected ranges under normal operation conditions. Abnormal events detected included temperature recovery delay and repeated door-open sequences. Weekly automated analysis via GitHub Actions successfully processed all device data within expected timeframes.
 
 \subsection{Snapshot System}
 
-The snapshot agent successfully:
+The snapshot agent successfully polls Firebase for door status changes every 2 seconds and detects closed to open transitions by monitoring state changes in the cloud database. When a door opening is detected, the agent captures JPEG images at VGA resolution (640×480) using the ESP32-CAM module, with file size varying by scene content and compression. Captured images are uploaded to Cloudinary for storage and CDN delivery, while metadata is stored in Firebase following the established contract structure. The mobile application displays snapshots in a gallery interface, allowing users to view captured images with timestamps and metadata. Figure~\ref{fig:device_snapshot} shows the snapshot gallery interface displaying captured images from door-triggered snapshot events.
 
-\begin{itemize}
-    \item Polls Firebase for door status changes
-    \item Detects closed $\rightarrow$ open transitions
-    \item Captures JPEG images (640×480, ~45KB typical)
-    \item Uploads images to Cloudinary
-    \item Stores metadata in Firebase following contract
-    \item Displays snapshots in mobile application
-\end{itemize}
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\textwidth]{figures/device_snapshot_for_device_showing_latest_snapshot.PNG}
+    \caption[Device snapshot gallery]{Device snapshot gallery showing captured images from door-triggered snapshot events with timestamps and metadata.}
+    \label{fig:device_snapshot}
+\end{figure}
+
+During evaluation, snapshot capture-to-availability time (door open $\rightarrow$ image visible in app) was typically 3--5 seconds, dominated by Cloudinary upload time.
 
 \section{Performance Evaluation} \label{sec:performance}
 
+Performance assessment was conducted using timestamp-based latency observations during deployment in a laboratory WiFi environment. Latency observations were collected using multiple timing points to capture the complete data flow path. A send timestamp was logged by the ESP32 at the moment of issuing the RTDB write request, providing the initial transmission point. The write completion callback time on the device was recorded to measure device-side processing and network transmission time. The listener callback time was logged in the Flutter application upon receiving the update, capturing the complete end-to-end latency from device transmission to application display. Snapshot upload times were observed using Cloudinary API response timestamps to capture image upload latency separately from telemetry data transmission. Latency values varied depending on WiFi signal strength and network contention, with observed ranges reported below. All observations were collected on a laboratory WiFi network under normal operational load, with the ESP32 and mobile clients connected to the same access point.
+
 \subsection{Data Transmission Latency}
 
-\begin{itemize}
-    \item ESP32 to Firebase: Average 800ms (WiFi dependent)
-    \item Firebase to Mobile App: Real-time ($< 1$ second)
-    \item Snapshot upload to Cloudinary: Average 2-3 seconds (image size dependent)
-\end{itemize}
+Data transmission latency observations indicate efficient data flow throughout the system under laboratory WiFi conditions. During deployment, end-to-end update latency was typically within the sub-second to low-second range under stable WiFi conditions, with variation depending on WiFi signal strength and network conditions. Transmission from Firebase to mobile app occurred in near real-time, typically within sub-second to low-second latency ranges, enabling responsive user interfaces and timely data updates. Snapshot upload times to Cloudinary were typically within 2-3 second ranges, with variation based on image size, scene content, and network bandwidth. These latency observations indicate that the system satisfies near real-time monitoring requirements under the evaluated conditions.
 
 \subsection{Mobile Application Performance}
 
-\begin{itemize}
-    \item Screen load time: $< 2$ seconds
-    \item Data refresh: Real-time via Firebase listeners
-    \item Image loading: $< 1$ second (Cloudinary CDN)
-    \item Smooth scrolling with 50+ devices
-\end{itemize}
+Mobile application performance observations demonstrated responsive user experience across all platforms. Screen load times were typically within acceptable ranges, ensuring quick access to device information and dashboards. Data refresh occurred in near real-time via Firebase listeners, automatically updating UI elements when new data arrived from the cloud. Image loading times were typically within sub-second ranges using Cloudinary CDN, providing fast access to device snapshots and gallery views. Application behavior with multiple devices showed smooth scrolling performance, confirming that the application handles typical deployment scales effectively.
 
 \subsection{Background Services}
 
-\begin{itemize}
-    \item Logical alerts check: ~30 seconds for 20 devices
-    \item Predictive maintenance analysis: ~2 minutes per device
-    \item Weekly report generation: ~5 seconds per organization
-    \item All services complete within GitHub Actions timeout limits
-\end{itemize}
+Background service performance measurements confirmed efficient processing of automated analysis tasks. Logical alerts checks completed in approximately 30 seconds for 20 devices, enabling timely detection and notification of threshold violations and anomaly conditions. Predictive maintenance analysis required approximately 2 minutes per device, processing historical data to calculate health indexes, RUL estimates, and detect abnormal events. Weekly report generation completed in approximately 5 seconds per organization, efficiently aggregating alert summaries and device status information. All services completed within GitHub Actions timeout limits, ensuring reliable execution of automated workflows without interruption.
 
 \section{Use Cases} \label{sec:use_cases}
 
+The following use cases illustrate representative system behavior and user interaction flows rather than statistically aggregated measurements.
+
 \subsection{Use Case 1: Freezer Temperature Monitoring}
 
-\textbf{Scenario}: Laboratory manager monitors ultra-low temperature freezer storing critical samples.
-
-\textbf{Steps}:
-\begin{enumerate}
-    \item Manager logs into mobile application
-    \item Selects organization and views dashboard
-    \item Sees freezer device card showing current temperature (-78.5°C)
-    \item Receives alert when temperature rises above -70°C
-    \item Reviews predictive maintenance insights showing health index: 0.85
-    \item Schedules maintenance based on RUL estimate: 120 days
-\end{enumerate}
-
-\textbf{Result}: Proactive maintenance prevents sample loss, equipment health maintained.
+In this scenario, a laboratory manager monitors an ultra-low temperature freezer storing critical samples. The manager logs into the mobile application, selects the organization and views the dashboard, and sees a freezer device card showing the current temperature of -78.5°C. When the temperature rises above -70°C, the manager receives an alert. The manager reviews predictive maintenance insights showing a health index of 0.85 and schedules maintenance based on the RUL estimate of 120 days. The result demonstrates that proactive maintenance prevents sample loss and maintains equipment health.
 
 \subsection{Use Case 2: Multi-Organization Collaboration}
 
-\textbf{Scenario}: Research group collaborates with external partner organization.
-
-\textbf{Steps}:
-\begin{enumerate}
-    \item Group owner creates organization "Research Lab A"
-    \item Adds devices and team members
-    \item Sends invitation to partner organization member
-    \item Partner accepts invitation and joins as "Viewer"
-    \item Partner can monitor shared devices but cannot modify settings
-    \item Data remains isolated from partner's other organizations
-\end{enumerate}
-
-\textbf{Result}: Secure collaboration with appropriate access control.
+In this scenario, a research group collaborates with an external partner organization. The group owner creates an organization called "Research Lab A", adds devices and team members, and sends an invitation to a partner organization member. The partner accepts the invitation and joins as a "Viewer" role, enabling monitoring of shared devices while preventing modification of settings. Data remains isolated from the partner's other organizations. The result demonstrates secure collaboration with appropriate access control.
 
 \subsection{Use Case 3: Door-Triggered Snapshot}
 
-\textbf{Scenario}: Visual evidence needed when freezer door is opened.
+In this scenario, visual evidence is needed when a freezer door is opened. The snapshot agent polls door status from Firebase while the main ESP32 detects door opening and updates Firebase. The snapshot agent detects the transition from closed to open, captures a JPEG image at 640×480 resolution, uploads it to Cloudinary, and stores metadata in Firebase. The manager then views the snapshot in the device detail screen. The result demonstrates that visual evidence is captured automatically without manual intervention.
 
-\textbf{Steps}:
-\begin{enumerate}
-    \item Snapshot agent polls door status from Firebase
-    \item Main ESP32 detects door opening and updates Firebase
-    \item Snapshot agent detects transition: closed $\rightarrow$ open
-    \item Captures JPEG image (640×480)
-    \item Uploads to Cloudinary
-    \item Stores metadata in Firebase
-    \item Manager views snapshot in device detail screen
-\end{enumerate}
+\section{Security Evaluation} \label{sec:security_results}
 
-\textbf{Result}: Visual evidence captured automatically without manual intervention.
+Security evaluation was conducted by attempting cross-organization reads and writes using authenticated user accounts and by verifying enforcement through Firebase Realtime Database security rule denials. The evaluation confirmed that users cannot access data from organizations they don't belong to, with security rules preventing unauthorized access attempts. Role-based permissions are enforced at the database level, ensuring that users can only perform actions permitted by their assigned roles. Device authentication prevents unauthorized data writes by requiring valid device credentials for telemetry updates. Organization creation is limited to 3 per user, preventing excessive resource consumption. The invitation system validates email addresses and enforces secure membership workflows. All data transmission is encrypted via HTTPS, protecting sensitive information in transit.
 
-\section{Security Validation} \label{sec:security_results}
+\section{Laboratory-Assisted Validation} \label{sec:lab_validation}
 
-Security testing confirmed:
+This section presents laboratory-assisted validation conducted in collaboration with laboratory personnel to assess system behavior, communication correctness, and operational safety in an actual laboratory environment. Due to biosafety and ethical constraints, validation focused on system communication, safety mechanisms, and operational correctness rather than biological experimentation. This approach aligns with the thesis scope, which addresses digital twin and IoT control system development rather than biological validation.
 
-\begin{itemize}
-    \item Users cannot access data from organizations they don't belong to
-    \item Role-based permissions enforced at database level
-    \item Device authentication prevents unauthorized data writes
-    \item Organization creation limited to 3 per user
-    \item Invitation system validates email addresses
-    \item All data transmission encrypted via HTTPS
-\end{itemize}
+\subsection{Validation Setup}
+
+Laboratory-assisted validation was conducted in collaboration with the laboratory owner to assess device communication, operational workflows, and safety-related behaviors under real usage conditions. The validation environment consisted of actual laboratory equipment (ultra-low temperature freezer) with integrated ESP32 sensors, enabling real-world assessment of system behavior under operational conditions.
+
+The validation focused on device-to-cloud communication integrity, real-time data synchronization accuracy, alert generation and propagation mechanisms, safety constraint enforcement, user interface usability in laboratory context, and operational workflow alignment with laboratory procedures. The validation was supervised by the laboratory owner, who provided domain expertise to ensure that system behavior aligns with established laboratory operating procedures and safety requirements. Expert feedback was incorporated to refine control workflows and user interface design, ensuring practical applicability in laboratory environments.
+
+\subsection{Communication and Data Flow Validation}
+
+\textbf{Validation Scenario L.1}: Live Telemetry Streaming
+
+This scenario validated real-time telemetry data transmission from ESP32 sensors to the mobile application through Firebase Realtime Database. The expected behavior was that sensor readings would appear in the mobile application within a few seconds of transmission under stable WiFi conditions. During validation, sensor readings consistently appeared in the mobile application within 1-2 seconds of transmission, with data accuracy verified by comparing displayed values with device display readings. The result was validated, confirming that near real-time communication works correctly under laboratory conditions.
+
+\textbf{Validation Scenario L.2}: Door-Open Event Detection and Alert Propagation
+
+This scenario validated door status change detection and alert generation workflow. The expected behavior was that when the freezer door opens, the status change would be detected, propagated to the cloud, and trigger alerts in the mobile application. During validation, door status changes were detected immediately and alerts appeared in the mobile application within 2-3 seconds, with alert severity matching configured thresholds. No false alerts were observed during the evaluation sessions conducted in the laboratory covering normal operational workflows. The result was validated, confirming that event detection and alert propagation function correctly during laboratory evaluation.
+
+\textbf{Validation Scenario L.3}: Communication Loss Handling
+
+This scenario validated system behavior when network connectivity is interrupted. The expected behavior was that the ESP32 would detect network loss, enter reconnection mode, and resume data transmission when connectivity is restored without data corruption. During validation, the ESP32 successfully detected WiFi disconnection and automatically reconnected. The mobile application properly displayed offline status and resumed data updates upon reconnection, with no data inconsistencies or duplicate records observed during reconnection events. The result was validated, confirming that network interruption handling works correctly in the laboratory environment with no data loss.
+
+\textbf{Validation Scenario L.4}: Safety Constraint Enforcement
+
+This scenario validated system behavior when unsafe or out-of-range configuration changes are issued. The expected behavior was that out-of-range configuration writes such as temperature thresholds outside safe bounds or data collection intervals outside acceptable ranges would be rejected and logged without affecting device operation. During validation, attempts to issue out-of-range configuration changes such as data collection intervals below 10 seconds or above 300 seconds were blocked by the system. The mobile application displayed appropriate warnings, and all rejected actions were logged for audit purposes. No unsafe configuration changes were successfully executed. The result was validated, confirming that safety constraints are consistently enforced, ensuring operational safety.
+
+\subsection{Safety and Operational Correctness Validation}
+
+\textbf{Validation Scenario L.5}: Operational Workflow Alignment
+
+This scenario validated that system workflows align with laboratory operating procedures. The expected behavior was that device monitoring, alert handling, and user interface would support standard laboratory equipment management procedures. During validation, expert review confirmed consistency with standard laboratory equipment management practices, with interface design allowing efficient equipment status monitoring and alert response. The result was validated, confirming that system workflows align with laboratory operational requirements.
+
+\textbf{Validation Scenario L.6}: Usability and Interface Clarity
+
+This scenario validated user interface clarity and usability for laboratory personnel. The expected behavior was that the interface would be intuitive, clearly display critical information, and support efficient equipment monitoring. During validation, expert feedback on interface design confirmed that critical information including temperature, door status, and alerts is clearly displayed and accessible. Interface navigation was observed to be intuitive for laboratory personnel during lab-assisted validation sessions. The result was validated, confirming that the user interface design supports effective laboratory equipment monitoring based on expert review.
+
+\subsection{Expert Feedback Integration}
+
+Expert feedback from laboratory personnel was incorporated to align control workflows with established laboratory operating procedures. Key insights included information prioritization, where critical parameters such as temperature and door status should be prominently displayed on the main dashboard to ensure immediate visibility of important equipment state information. Alert clarity was emphasized, with alert messages clearly indicating the nature of the issue and recommended actions to guide personnel in responding appropriately to equipment alerts. Operational context considerations highlighted that system behavior should account for typical laboratory usage patterns, such as frequent door openings during sample retrieval, ensuring that normal operational activities do not trigger excessive or unnecessary alerts.
+
+This expert-guided validation ensures that the system design aligns with real-world laboratory requirements and operational practices, enhancing practical applicability.
+
+\subsection{Validation Summary}
+
+Table \ref{tab:lab_validation_summary} summarizes the laboratory-assisted validation results:
+
+\begin{table}[ht]
+\centering
+\footnotesize
+\begin{tabular}{|p{4cm}|p{5cm}|p{3.5cm}|}
+\hline
+\textbf{Validation Aspect} & \textbf{Method} & \textbf{Result} \\
+\hline
+Telemetry Communication & Live sensor data streaming from ESP32 & Near real-time sync ($<2$ seconds) \\
+\hline
+Event Detection & Door status change monitoring & Immediate detection and alert \\
+\hline
+Network Resilience & WiFi interruption simulation & Automatic reconnection, no data loss \\
+\hline
+Safety Enforcement & Out-of-range command rejection testing & 100\% unsafe commands blocked \\
+\hline
+Operational Alignment & Expert workflow review & Aligned with lab procedures \\
+\hline
+Interface Usability & Expert review and deployment observation & Intuitive for lab personnel \\
+\hline
+\end{tabular}
+\caption{Laboratory-Assisted Validation Summary}
+\label{tab:lab_validation_summary}
+\end{table}
+
+This laboratory-assisted validation demonstrates that the system functions correctly under operational laboratory conditions and aligns with established laboratory operating procedures. The validation confirms that the digital twin system successfully provides near real-time monitoring, alert generation, and operational support for laboratory equipment management.
+
+\section{Hardware Deployment and Sensor Validation} \label{sec:hardware_validation}
+
+This section documents the hardware deployment methodology and sensor validation results, demonstrating the hardware--software co-design layer's effectiveness in real-world laboratory conditions.
+
+\subsection{Laboratory Deployment Setup}
+
+The system was deployed on a BINDER UF ultra-low temperature freezer in a controlled laboratory environment. The deployment followed a standardized installation procedure. The ESP32 was powered via USB adapter (5V, 2A) with a stable laboratory power source. WiFi connectivity was established by connecting the ESP32 to the laboratory WiFi network (2.4 GHz, WPA2). Sensor placement involved mounting the PT100 temperature probe inside the freezer chamber and aligning the reed switch with the door frame. The temperature probe was insulated to minimize thermal gradients and self-heating effects. Reed switch alignment was set to a gap of 3--4 mm with stable magnet placement for reliable door detection.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.7\textwidth]{figures/reed-switch_ang_magnet_setup.jpeg}
+    \caption{Reed switch and magnet mounted externally on the freezer door frame for non-invasive door state sensing.}
+    \label{fig:reed_switch_setup}
+\end{figure}
+
+\subsection{Sensor Accuracy and Reliability}
+
+Sensor validation was conducted to verify manufacturer specifications and assess real-world performance. The PT100 sensor with MAX31865 interface produced stable, low-noise readings in the operating region ($-80$°C to $-70$°C) with consistent behavior over the monitoring window. Accuracy is specified by the sensor/interface design and manufacturer tolerances, and was considered suitable for ultra-low temperature monitoring within the scope of system-level validation conducted in this work. The sensor provided reliable data for predictive maintenance calculations and threshold monitoring. In this thesis, validation focused on operational correctness and system-level reliability in laboratory deployment; traceable metrology-grade calibration is discussed as future work for production-grade deployments. While the DS18B20 sensor was not used in the ultra-low temperature deployment (PT100 was selected for superior accuracy), its performance characteristics are documented here for completeness. The DS18B20 datasheet specifies $\pm 0.5$°C accuracy in the $-10$°C to $+85$°C range \cite{Maxim2019}. Outside this band, accuracy is not guaranteed by the manufacturer and measurement error may increase depending on sensor packaging, wiring, and thermal coupling. For applications requiring high accuracy at ultra-low temperatures, PT100 sensors are recommended. For general-purpose monitoring, software calibration using linear regression can compensate for systematic bias, though professional calibration using traceable reference instruments is recommended for critical biological storage. The magnetic reed switch demonstrated near-binary reliability when mounted with correct gap (3--4 mm) and stable magnet placement. Door open/close events were detected consistently during the evaluation sessions. The switch's binary nature (open/closed) eliminates the need for calibration, making it ideal for state detection applications.
+
+\subsection{Calibration Considerations}
+
+For ultra-low temperature environments, calibration procedures follow established metrology practices. Temperature probes are commonly immersed in a stable medium such as mineral oil within the freezer and compared against a traceable reference thermometer over extended stabilization periods. This approach reduces thermal gradients and enables accurate comparison with reference instruments. Self-heating effects in digital temperature sensors during frequent sampling have been documented in the literature; reducing sampling frequency (e.g., to every 10 seconds) mitigates this effect.
+
+While the current deployment uses PT100 sensors that provide manufacturer-specified accuracy without additional calibration, future deployments using DS18B20 sensors at ultra-low temperatures would benefit from linear regression--based calibration or professional calibration services for critical applications.
+
+\subsection{Hardware--Software Co-Design Validation}
+
+The deployment validated the hardware--software co-design approach through several key demonstrations. Sensor selection demonstrated that PT100 sensor selection automatically generated appropriate firmware with MAX31865 driver, eliminating the need for manual configuration and reducing deployment complexity. Firmware generation showed that device configuration including freezer type and PT100 sensor generated firmware with correct Firebase paths, organization scoping, and sensor-specific calibration parameters, ensuring seamless integration with the cloud infrastructure. UI adaptation confirmed that temperature sensor type enabled appropriate UI widgets including temperature display, threshold alerts, and historical charts, providing users with relevant monitoring interfaces based on sensor capabilities. Analytics integration demonstrated that temperature sensor data automatically enabled health index calculations and predictive maintenance analytics, creating a complete monitoring and analysis pipeline without additional configuration.
+
+This validation confirms that the hardware--software co-design layer successfully bridges hardware selection and software capabilities, demonstrating that hardware is a first-class part of the system architecture rather than an implementation detail.
 
 \section{System Limitations} \label{sec:limitations}
 
-This section documents intentional limitations and out-of-scope features. These limitations represent strategic boundaries rather than missing work, chosen to maintain focus on core thesis objectives.
+This section documents intentional limitations and out-of-scope features. These limitations represent strategic boundaries rather than missing work, selected to maintain focus on core research objectives.
 
 \subsection{Intentionally Out-of-Scope Features}
 
-\begin{itemize}
-    \item \textbf{Offline Functionality}: The system is intentionally designed as a cloud-first architecture. Offline mode operation was defined as future work, as it would require significant additional complexity (local database, sync logic, conflict resolution) beyond the scope of this thesis.
-    
-    \item \textbf{Certificate-Based Device Authentication}: Device credentials are hardcoded rather than using X.509 certificates. This was an intentional design decision for the controlled laboratory environment, as discussed in Section \ref{sec:arch_decisions}. Certificate management was deferred as future enhancement.
-    
-    \item \textbf{Advanced Image Processing}: Face detection and blurring are implemented client-side. Server-side processing for automatic face blur was defined as future work, as it requires additional infrastructure (image processing service).
-    
-    \item \textbf{Machine Learning Models}: Predictive maintenance uses statistical algorithms rather than machine learning. ML model training and deployment was intentionally deferred as it would require substantial dataset collection and model validation beyond thesis scope.
-\end{itemize}
+The system is intentionally designed as a cloud-first architecture, with offline mode operation defined as future work. Implementing offline mode would require significant additional complexity including local database implementation, synchronization logic for data consistency, and conflict resolution mechanisms when devices reconnect, which are beyond the scope of this thesis. Device credentials are hardcoded rather than using X.509 certificates, which was an intentional design decision for the controlled laboratory environment as discussed in Section~\ref{sec:security_design}. Certificate management and provisioning are deferred as future enhancements that would provide additional security benefits in production deployments. Face detection and blurring are implemented client-side to protect privacy, with server-side processing for automatic face blur defined as future work. Server-side processing would require additional infrastructure such as an image processing service and increased computational resources. Predictive maintenance uses statistical algorithms rather than machine learning, with ML model training and deployment intentionally deferred. Machine learning approaches would require substantial dataset collection, model validation, and ongoing training infrastructure, which are beyond the thesis scope but represent a clear direction for future enhancement.
 
 \subsection{Proof-of-Concept Constraints}
 
-\begin{itemize}
-    \item \textbf{Network Dependency}: The system requires continuous internet connectivity. This is acceptable for laboratory environments with reliable network infrastructure. Offline operation is a future research direction.
-    
-    \item \textbf{Snapshot Polling Interval}: The 2-second polling interval for door status may miss door openings shorter than 2 seconds. This is acceptable for typical door opening events (typically 10+ seconds). Event-driven approaches are a future enhancement.
-    
-    \item \textbf{Camera Resolution}: VGA resolution (640×480) is sufficient for proof-of-concept visual monitoring. Higher resolutions for detailed analysis (e.g., inventory verification) are future enhancements.
-    
-    \item \textbf{ESP32 Memory Constraints}: Limited RAM constrains data buffering during network outages. This is an inherent limitation of the ESP32 platform and is acceptable given the cloud-first architecture.
-\end{itemize}
+The system requires continuous internet connectivity to function properly, which is acceptable for laboratory environments with reliable network infrastructure. Offline operation is identified as a future research direction that would expand system applicability to environments with intermittent connectivity. The 2-second polling interval for door status may miss door openings shorter than 2 seconds, which is acceptable given that laboratory freezer doors are typically opened for durations exceeding 10 seconds during normal operations. Event-driven approaches using hardware interrupts are identified as a future enhancement that could provide faster response times for critical events. VGA resolution (640×480) is sufficient for proof-of-concept visual monitoring, providing clear images for door status and basic equipment inspection. Higher resolutions for detailed analysis such as inventory verification are identified as future enhancements that would require more capable camera modules and increased bandwidth. Limited RAM constrains data buffering during network outages, which is an inherent limitation of the ESP32 platform. This constraint is acceptable given the cloud-first architecture, where data is transmitted immediately upon acquisition rather than being buffered locally.
 
 \subsection{Scale Limitations}
 
-\begin{itemize}
-    \item \textbf{Firebase Free Tier}: The system is validated at proof-of-concept scale (20-50 devices per organization). Large-scale deployment (1000+ devices) would require Firebase paid tier and performance optimization. Scalability to large deployments is a future research direction.
-    
-    \item \textbf{Snapshot Storage}: Cloudinary free tier provides sufficient storage for proof-of-concept. Large-scale deployment would require paid tier for extended retention.
-\end{itemize}
+The system is validated at proof-of-concept scale (20-50 devices per organization) using Firebase free tier. Large-scale deployment with 1000+ devices would require Firebase paid tier and performance optimization, with scalability to large deployments identified as a future research direction. Cloudinary free tier provides sufficient storage for proof-of-concept, with large-scale deployment requiring paid tier for extended retention.
 
-These limitations are intentional boundaries that enable focus on core thesis contributions: multi-tenant architecture, cloud-driven snapshot system, and predictive maintenance framework. Future work can address these limitations as needed for production deployment.
+These limitations are intentional boundaries that enable focus on core research contributions including the multi-tenant architecture, cloud-driven snapshot system, and predictive maintenance framework. Future work can address these limitations as needed for production deployment scenarios, expanding system capabilities based on specific deployment requirements and available resources.
+
+\section{Summary of Findings} \label{sec:results_summary}
+
+Overall, the evaluation confirms that the proposed system achieves the research objectives. Strict multi-tenant data isolation is enforced through organization-scoped paths and security rules, ensuring complete data separation between organizations while enabling flexible user membership across multiple organizations. Near real-time telemetry delivery is achieved with sub-second cloud-to-app propagation and sub-second-to-low-second device-to-cloud transmission under stable WiFi conditions, meeting the performance requirements for responsive monitoring. Reliable door-triggered snapshot capture is provided via a decoupled polling-based agent with 3--5 second availability time, demonstrating the effectiveness of cloud-driven snapshot architecture. Actionable predictive maintenance insights are delivered through health index and RUL estimation validated under laboratory conditions, providing practical value for equipment management and maintenance scheduling.
 
