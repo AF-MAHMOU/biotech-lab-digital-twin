@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -17,20 +16,24 @@ class ImageService {
 
   /// Upload device image to Cloudinary (FREE)
   /// Returns the download URL that everyone can access
-  Future<String?> uploadDeviceImage(String deviceId, File imageFile) async {
+  /// Accepts XFile which works on all platforms (mobile, web, desktop)
+  Future<String?> uploadDeviceImage(String deviceId, XFile imageFile) async {
     try {
       print('🔄 ImageService: Uploading image to Cloudinary for device $deviceId');
       
       // Create a unique filename
       final fileName = 'device_${deviceId}_${DateTime.now().millisecondsSinceEpoch}';
       
+      // Read file as bytes (works on all platforms)
+      final bytes = await imageFile.readAsBytes();
+      
       // Prepare the multipart request
       final request = http.MultipartRequest('POST', Uri.parse(_cloudinaryUrl));
       
-      // Add the image file
-      request.files.add(await http.MultipartFile.fromPath(
+      // Add the image file using bytes (works on web and mobile)
+      request.files.add(http.MultipartFile.fromBytes(
         'file',
-        imageFile.path,
+        bytes,
         filename: fileName,
       ));
       
@@ -81,11 +84,12 @@ class ImageService {
   }
 
   /// Fallback method: Convert image to base64 for local storage
-  Future<String?> uploadImageAsBase64(String deviceId, File imageFile) async {
+  /// Accepts XFile which works on all platforms
+  Future<String?> uploadImageAsBase64(String deviceId, XFile imageFile) async {
     try {
       print('🔄 ImageService: Converting image to base64 for device $deviceId');
       
-      // Read file as bytes
+      // Read file as bytes (works on all platforms)
       final bytes = await imageFile.readAsBytes();
       
       // Convert to base64
@@ -104,7 +108,8 @@ class ImageService {
   }
 
   /// Pick image from camera
-  Future<File?> pickImageFromCamera() async {
+  /// Returns XFile which works on all platforms
+  Future<XFile?> pickImageFromCamera() async {
     try {
       final XFile? image = await _picker.pickImage(
         source: ImageSource.camera,
@@ -113,10 +118,7 @@ class ImageService {
         maxHeight: 1024,  // Max height 1024px
       );
       
-      if (image != null) {
-        return File(image.path);
-      }
-      return null;
+      return image;
     } catch (e) {
       print('❌ ImageService: Failed to pick image from camera: $e');
       return null;
@@ -124,7 +126,8 @@ class ImageService {
   }
 
   /// Pick image from gallery
-  Future<File?> pickImageFromGallery() async {
+  /// Returns XFile which works on all platforms
+  Future<XFile?> pickImageFromGallery() async {
     try {
       final XFile? image = await _picker.pickImage(
         source: ImageSource.gallery,
@@ -133,10 +136,7 @@ class ImageService {
         maxHeight: 1024,  // Max height 1024px
       );
       
-      if (image != null) {
-        return File(image.path);
-      }
-      return null;
+      return image;
     } catch (e) {
       print('❌ ImageService: Failed to pick image from gallery: $e');
       return null;

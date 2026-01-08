@@ -1,0 +1,1686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Biotech Lab Digital Twin System - Project Presentation</title>
+    <style>
+        /* Office-style presentation formatting */
+        body {
+            font-family: 'Calibri', 'Segoe UI', Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #f5f5f5;
+            color: #333;
+            line-height: 1.6;
+        }
+        .slide {
+            background: white;
+            margin: 20px auto;
+            padding: 40px;
+            max-width: 1200px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            page-break-after: always;
+            min-height: 700px;
+        }
+        h1 {
+            color: #0078d4;
+            font-size: 36px;
+            margin-bottom: 20px;
+            border-bottom: 3px solid #0078d4;
+            padding-bottom: 10px;
+        }
+        h2 {
+            color: #0078d4;
+            font-size: 28px;
+            margin-top: 30px;
+            margin-bottom: 15px;
+        }
+        h3 {
+            color: #004578;
+            font-size: 22px;
+            margin-top: 20px;
+            margin-bottom: 10px;
+        }
+        h4 {
+            color: #005a9e;
+            font-size: 18px;
+            margin-top: 15px;
+            margin-bottom: 8px;
+        }
+        p {
+            font-size: 16px;
+            margin: 10px 0;
+        }
+        ul, ol {
+            font-size: 16px;
+            margin: 10px 0;
+            padding-left: 30px;
+        }
+        li {
+            margin: 8px 0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 14px;
+        }
+        th {
+            background-color: #0078d4;
+            color: white;
+            padding: 12px;
+            text-align: left;
+            font-weight: bold;
+        }
+        td {
+            padding: 10px;
+            border: 1px solid #ddd;
+        }
+        tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+        .highlight {
+            background-color: #fff4cc;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        .code-block {
+            background-color: #f4f4f4;
+            border-left: 4px solid #0078d4;
+            padding: 15px;
+            margin: 15px 0;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            overflow-x: auto;
+        }
+        .video-placeholder {
+            background-color: #e8f4f8;
+            border: 2px dashed #0078d4;
+            padding: 30px;
+            margin: 20px 0;
+            text-align: center;
+            border-radius: 8px;
+        }
+        .video-placeholder h4 {
+            color: #0078d4;
+            margin-bottom: 10px;
+        }
+        .video-placeholder p {
+            color: #666;
+            font-style: italic;
+        }
+        .icon {
+            font-size: 20px;
+            margin-right: 8px;
+        }
+        .two-column {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin: 20px 0;
+        }
+        .feature-box {
+            background-color: #f0f8ff;
+            border-left: 4px solid #0078d4;
+            padding: 15px;
+            margin: 15px 0;
+        }
+        .badge {
+            display: inline-block;
+            background-color: #0078d4;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            margin: 2px;
+        }
+        @media print {
+            .slide {
+                page-break-after: always;
+                box-shadow: none;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<!-- Slide 1: Title Slide -->
+<div class="slide">
+    <h1>🧬 Biotech Lab Digital Twin System</h1>
+    <h2 style="color: #666; font-weight: normal;">Comprehensive Project Presentation</h2>
+    <p style="font-size: 20px; margin-top: 40px;">
+        <strong>Real-Time IoT Monitoring & Predictive Maintenance Platform</strong>
+    </p>
+    <p style="font-size: 18px; margin-top: 60px; color: #666;">
+        Complete Hardware & Software Solution for Laboratory Equipment Management
+    </p>
+    <p style="margin-top: 100px; color: #999; font-size: 14px;">
+        Built with Flutter | Firebase | ESP32 | GitHub Actions<br>
+        January 2025
+    </p>
+</div>
+
+<!-- Slide 2: Table of Contents -->
+<div class="slide">
+    <h1>📋 Presentation Overview</h1>
+    <ol style="font-size: 18px; line-height: 2;">
+        <li>Project Introduction & Objectives</li>
+        <li>System Architecture Overview</li>
+        <li>Hardware Design & Components</li>
+        <li>ESP32 Setup & Integration</li>
+        <li>Sensor Specifications & Selection Rationale</li>
+        <li>Application Features & Capabilities</li>
+        <li>Key Definitions (Heartbeat, Thresholds, Ranges)</li>
+        <li>Multi-Organization Architecture</li>
+        <li>Real-Time Monitoring & Alert System</li>
+        <li>Predictive Maintenance & Analytics</li>
+        <li>Visual Monitoring (Snapshot System)</li>
+        <li>Automated Operations (GitHub Actions)</li>
+        <li>Security & Compliance</li>
+        <li>Prototype Videos & Demonstrations</li>
+        <li>Future Enhancements</li>
+    </ol>
+</div>
+
+<!-- Slide 3: Project Introduction -->
+<div class="slide">
+    <h1>🎯 Project Introduction</h1>
+    <h2>What is the Biotech Lab Digital Twin?</h2>
+    <p style="font-size: 18px; margin: 20px 0;">
+        A comprehensive IoT platform designed for <strong>monitoring, managing, and maintaining</strong> 
+        critical laboratory equipment through real-time telemetry, predictive analytics, and automated alerting.
+    </p>
+    
+    <div class="feature-box">
+        <h3>Key Objectives</h3>
+        <ul>
+            <li><strong>Real-Time Monitoring:</strong> Continuous telemetry data collection from laboratory equipment</li>
+            <li><strong>Predictive Maintenance:</strong> AI-powered health analysis and failure prediction</li>
+            <li><strong>Multi-Tenant Support:</strong> Secure, isolated data per organization</li>
+            <li><strong>Automated Alerts:</strong> Instant notifications for critical conditions</li>
+            <li><strong>Visual Documentation:</strong> Snapshot system for compliance and audit trails</li>
+            <li><strong>Scalable Architecture:</strong> Support for unlimited organizations and devices</li>
+        </ul>
+    </div>
+    
+    <h3>Technology Stack</h3>
+    <p>
+        <span class="badge">Flutter</span> <span class="badge">Firebase</span> <span class="badge">ESP32</span> 
+        <span class="badge">GitHub Actions</span> <span class="badge">Cloudinary</span>
+    </p>
+</div>
+
+<!-- Slide 4: System Architecture -->
+<div class="slide">
+    <h1>🏗️ System Architecture</h1>
+    
+    <h2>Multi-Layer Architecture</h2>
+    
+    <div class="two-column">
+        <div>
+            <h3>Frontend Layer</h3>
+            <ul>
+                <li><strong>Flutter Application</strong>
+                    <ul>
+                        <li>Cross-platform (iOS, Android, Web)</li>
+                        <li>Real-time UI updates</li>
+                        <li>Role-based access control</li>
+                    </ul>
+                </li>
+            </ul>
+            
+            <h3>Backend Layer</h3>
+            <ul>
+                <li><strong>Firebase Realtime Database</strong>
+                    <ul>
+                        <li>Real-time data synchronization</li>
+                        <li>Organization-scoped data isolation</li>
+                        <li>Security rules enforcement</li>
+                    </ul>
+                </li>
+                <li><strong>Firebase Authentication</strong>
+                    <ul>
+                        <li>User authentication</li>
+                        <li>Device authentication</li>
+                    </ul>
+                </li>
+                <li><strong>Firebase Storage</strong>
+                    <ul>
+                        <li>Device images</li>
+                        <li>Snapshot storage (via Cloudinary)</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+        
+        <div>
+            <h3>IoT Layer</h3>
+            <ul>
+                <li><strong>ESP32 Microcontrollers</strong>
+                    <ul>
+                        <li>WiFi connectivity</li>
+                        <li>Sensor data collection</li>
+                        <li>Firebase authentication</li>
+                        <li>NTP time synchronization</li>
+                    </ul>
+                </li>
+            </ul>
+            
+            <h3>Automation Layer</h3>
+            <ul>
+                <li><strong>GitHub Actions</strong>
+                    <ul>
+                        <li>Logical alerts (twice daily)</li>
+                        <li>Predictive maintenance (weekly)</li>
+                        <li>Device online status (every 5 min)</li>
+                        <li>Weekly alert reports</li>
+                    </ul>
+                </li>
+            </ul>
+            
+            <h3>External Services</h3>
+            <ul>
+                <li><strong>Cloudinary</strong>
+                    <ul>
+                        <li>Image hosting</li>
+                        <li>Snapshot storage</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<!-- Slide 5: Hardware Design Overview -->
+<div class="slide">
+    <h1>⚙️ Hardware Design Overview</h1>
+    
+    <h2>ESP32 Development Board</h2>
+    <div class="feature-box">
+        <h3>Primary Controller: ESP32-WROVER</h3>
+        <ul>
+            <li><strong>WiFi Connectivity:</strong> Built-in 802.11 b/g/n WiFi</li>
+            <li><strong>GPIO Pins:</strong> Multiple configurable I/O pins for sensor connections</li>
+            <li><strong>Processing Power:</strong> Dual-core 240MHz processor</li>
+            <li><strong>Memory:</strong> 520KB SRAM, external PSRAM support</li>
+            <li><strong>Power:</strong> 3.3V operation, low power consumption</li>
+        </ul>
+    </div>
+    
+    <h2>Hardware Components</h2>
+    <table>
+        <tr>
+            <th>Component</th>
+            <th>Purpose</th>
+            <th>Connection Method</th>
+        </tr>
+        <tr>
+            <td><strong>ESP32 Development Board</strong></td>
+            <td>Main microcontroller and WiFi module</td>
+            <td>USB or external 5V power supply</td>
+        </tr>
+        <tr>
+            <td><strong>Temperature Sensor (DS18B20 or MAX31865+PT100)</strong></td>
+            <td>Temperature monitoring</td>
+            <td>One-Wire (DS18B20) or SPI (MAX31865)</td>
+        </tr>
+        <tr>
+            <td><strong>Door Sensor (Reed Switch)</strong></td>
+            <td>Door open/closed detection</td>
+            <td>Digital GPIO with pull-up resistor</td>
+        </tr>
+        <tr>
+            <td><strong>Status LEDs</strong></td>
+            <td>Visual status indicators</td>
+            <td>Digital GPIO pins</td>
+        </tr>
+        <tr>
+            <td><strong>ESP32-WROVER with OV2640 Camera</strong></td>
+            <td>Snapshot capture for visual monitoring</td>
+            <td>Built-in camera interface</td>
+        </tr>
+    </table>
+</div>
+
+<!-- Slide 6: Hardware Setup - Video Placeholder 1 -->
+<div class="slide">
+    <h1>🔧 Hardware Setup on Device</h1>
+    
+    <div class="video-placeholder">
+        <h4>📹 Video 1: Hardware Installation on Freezer</h4>
+        <p><strong>Duration:</strong> 20-30 seconds</p>
+        <p><strong>Content:</strong></p>
+        <ul style="text-align: left; display: inline-block;">
+            <li>Show ESP32 board mounted on/near the freezer</li>
+            <li>DS18B20 temperature sensor placement (inside freezer or on external probe)</li>
+            <li>Reed switch and magnet installation on door frame</li>
+            <li>Wiring connections (cable management)</li>
+            <li>Status LED visible on board</li>
+            <li>Power supply connection</li>
+        </ul>
+        <p style="margin-top: 20px; color: #0078d4;"><strong>Key Message:</strong> Physical hardware installation and wiring on actual BINDER UF V 500 freezer unit</p>
+    </div>
+    
+    <h3>Setup Steps</h3>
+    <ol>
+        <li><strong>Mount ESP32:</strong> Secure board in appropriate location near freezer</li>
+        <li><strong>Temperature Sensor:</strong> Place DS18B20 probe inside freezer or attach externally</li>
+        <li><strong>Door Sensor:</strong> Install reed switch on door frame and magnet on door</li>
+        <li><strong>Power Supply:</strong> Connect 5V power adapter or use USB power</li>
+        <li><strong>WiFi Configuration:</strong> ESP32 connects to lab WiFi network</li>
+        <li><strong>Initial Test:</strong> Verify all sensors are reading correctly</li>
+    </ol>
+</div>
+
+<!-- Slide 7: Hardware Configuration Details -->
+<div class="slide">
+    <h1>📌 Pin Configuration & Wiring</h1>
+    
+    <h2>Recommended GPIO Pin Assignments</h2>
+    <table>
+        <tr>
+            <th>Sensor Type</th>
+            <th>GPIO Pins</th>
+            <th>Connection Type</th>
+            <th>Additional Components</th>
+        </tr>
+        <tr>
+            <td><strong>Temperature (DS18B20)</strong></td>
+            <td>GPIO 4, 5, 18, 19</td>
+            <td>One-Wire (Digital)</td>
+            <td>4.7kΩ pull-up resistor</td>
+        </tr>
+        <tr>
+            <td><strong>Temperature (MAX31865 + PT100)</strong></td>
+            <td>SPI: MOSI=23, MISO=19, SCK=18<br>CS: GPIO 4, 5</td>
+            <td>SPI (Serial Peripheral Interface)</td>
+            <td>3-wire RTD probe</td>
+        </tr>
+        <tr>
+            <td><strong>Door Sensor (Reed Switch)</strong></td>
+            <td>GPIO 22, 23, 21</td>
+            <td>Digital Input (INPUT_PULLUP)</td>
+            <td>Built-in pull-up resistor</td>
+        </tr>
+        <tr>
+            <td><strong>Humidity (DHT22)</strong></td>
+            <td>GPIO 15, 16, 17</td>
+            <td>Digital (One-Wire)</td>
+            <td>10kΩ pull-up resistor</td>
+        </tr>
+        <tr>
+            <td><strong>Status LED</strong></td>
+            <td>GPIO 2</td>
+            <td>Digital Output</td>
+            <td>Current limiting resistor (220Ω)</td>
+        </tr>
+        <tr>
+            <td><strong>Alarm LED</strong></td>
+            <td>GPIO 21</td>
+            <td>Digital Output</td>
+            <td>Current limiting resistor (220Ω)</td>
+        </tr>
+    </table>
+    
+    <h3>Wiring Considerations</h3>
+    <ul>
+        <li><strong>Temperature Sensor:</strong> Use shielded cable for DS18B20 in high-noise environments</li>
+        <li><strong>Door Sensor:</strong> Reed switch works best with <5mm gap between switch and magnet</li>
+        <li><strong>Power Supply:</strong> Ensure stable 5V supply; use quality USB adapter or regulated PSU</li>
+        <li><strong>Grounding:</strong> Common ground for all sensors and ESP32</li>
+    </ul>
+</div>
+
+<!-- Slide 8: ESP32 Setup - Video Placeholder 2 -->
+<div class="slide">
+    <h1>🚀 ESP32 Setup & Data Transmission</h1>
+    
+    <div class="video-placeholder">
+        <h4>📹 Video 2: Hardware Successfully Sending Data</h4>
+        <p><strong>Duration:</strong> 25-30 seconds</p>
+        <p><strong>Content:</strong></p>
+        <ul style="text-align: left; display: inline-block;">
+            <li>ESP32 Serial Monitor showing:
+                <ul>
+                    <li>"✅ WiFi connected!" with IP address</li>
+                    <li>"✅ Device authentication successful!"</li>
+                    <li>"✅ Live data sent to Firebase"</li>
+                    <li>"📈 Timeseries data sent successfully"</li>
+                    <li>Real-time temperature readings</li>
+                    <li>Door status changes</li>
+                </ul>
+            </li>
+            <li>Switch to Flutter app screen showing:
+                <ul>
+                    <li>Device appearing online in dashboard</li>
+                    <li>Live temperature updating in real-time</li>
+                    <li>Door status changing when door opens/closes</li>
+                    <li>Timeseries graph populating with data</li>
+                </ul>
+            </li>
+        </ul>
+        <p style="margin-top: 20px; color: #0078d4;"><strong>Key Message:</strong> Complete end-to-end data flow from hardware sensors → ESP32 → Firebase → Flutter App</p>
+    </div>
+    
+    <h3>ESP32 Initialization Sequence</h3>
+    <ol>
+        <li><strong>Serial Communication:</strong> Initialize at 115200 baud</li>
+        <li><strong>Sensor Initialization:</strong> DS18B20, door sensor, LEDs</li>
+        <li><strong>WiFi Connection:</strong> Connect to configured network</li>
+        <li><strong>NTP Time Sync:</strong> Synchronize system time for accurate timestamps</li>
+        <li><strong>Firebase Authentication:</strong> Authenticate using device credentials</li>
+        <li><strong>Data Transmission:</strong> Start sending telemetry every 30 seconds</li>
+    </ol>
+</div>
+
+<!-- Slide 9: Supported Sensors & Rationale -->
+<div class="slide">
+    <h1>🌡️ Supported Sensors & Selection Rationale</h1>
+    
+    <h2>Temperature Sensors</h2>
+    
+    <h3>1. DS18B20 (Standard Range)</h3>
+    <div class="feature-box">
+        <ul>
+            <li><strong>Range:</strong> -55°C to +125°C</li>
+            <li><strong>Accuracy:</strong> ±0.5°C (typical)</li>
+            <li><strong>Interface:</strong> One-Wire digital</li>
+            <li><strong>Why Selected:</strong>
+                <ul>
+                    <li>Cost-effective and widely available</li>
+                    <li>Simple wiring (3 wires: VCC, GND, DATA)</li>
+                    <li>Excellent for standard freezers, incubators, and ambient monitoring</li>
+                    <li>High precision (12-bit resolution = 0.0625°C)</li>
+                    <li>Multiple sensors can share one data pin</li>
+                </ul>
+            </li>
+            <li><strong>Use Cases:</strong> Incubators (35-42°C), Standard Freezers (-20°C), Ambient monitoring</li>
+            <li><strong>Calibration Option:</strong> For ultra-low temp freezers (<-50°C), calibration offset can be applied</li>
+        </ul>
+    </div>
+    
+    <h3>2. MAX31865 + PT100 RTD (Ultra-Low Temperature)</h3>
+    <div class="feature-box">
+        <ul>
+            <li><strong>Range:</strong> -200°C to +850°C</li>
+            <li><strong>Accuracy:</strong> ±0.1°C (typical for PT100)</li>
+            <li><strong>Interface:</strong> SPI (Serial Peripheral Interface)</li>
+            <li><strong>Why Selected:</strong>
+                <ul>
+                    <li>Required for ultra-low temperature freezers (-86°C to -60°C)</li>
+                    <li>PT100 RTD sensors are industry standard for cryogenic applications</li>
+                    <li>Superior accuracy and stability at extreme temperatures</li>
+                    <li>3-wire configuration eliminates lead resistance errors</li>
+                    <li>MAX31865 provides digital interface to ESP32</li>
+                </ul>
+            </li>
+            <li><strong>Use Cases:</strong> Ultra-low temperature freezers (-86°C), Cryogenic storage</li>
+        </ul>
+    </div>
+</div>
+
+<!-- Slide 10: Additional Sensors -->
+<div class="slide">
+    <h1>🔌 Additional Supported Sensors</h1>
+    
+    <h3>3. Door Sensor (Magnetic Reed Switch)</h3>
+    <div class="feature-box">
+        <ul>
+            <li><strong>Type:</strong> Normally Open (NO) magnetic reed switch</li>
+            <li><strong>Principle:</strong> Switch closes when magnet is near, opens when separated</li>
+            <li><strong>Why Selected:</strong>
+                <ul>
+                    <li>Simple, reliable, and maintenance-free</li>
+                    <li>No power required for switch itself</li>
+                    <li>Long lifespan (millions of cycles)</li>
+                    <li>ESP32's INPUT_PULLUP eliminates need for external pull-up resistor</li>
+                    <li>Ideal for detecting door open/closed states</li>
+                </ul>
+            </li>
+            <li><strong>Logic:</strong> HIGH = door open (magnet away), LOW = door closed (magnet near)</li>
+            <li><strong>Alert Threshold:</strong> Door open > 10 seconds triggers warning alert</li>
+        </ul>
+    </div>
+    
+    <h3>4. Humidity Sensor (DHT22)</h3>
+    <div class="feature-box">
+        <ul>
+            <li><strong>Range:</strong> 0-100% RH, -40°C to +80°C</li>
+            <li><strong>Accuracy:</strong> ±2% RH, ±0.5°C</li>
+            <li><strong>Why Selected:</strong>
+                <ul>
+                    <li>Critical for incubator monitoring (optimal range: 80-95%)</li>
+                    <li>Combined temperature and humidity in single sensor</li>
+                    <li>Digital output, easy to interface</li>
+                </ul>
+            </li>
+            <li><strong>Use Cases:</strong> CO₂ incubators, tissue culture incubators</li>
+        </ul>
+    </div>
+    
+    <h3>5. CO₂ Sensor (MH-Z19 or SCD30)</h3>
+    <div class="feature-box">
+        <ul>
+            <li><strong>Range:</strong> 0-5000 ppm (typical) or 0-10000 ppm</li>
+            <li><strong>Why Selected:</strong>
+                <ul>
+                    <li>Essential for CO₂ incubators (optimal: 4.5-5.2%)</li>
+                    <li>Non-dispersive infrared (NDIR) technology</li>
+                    <li>Provides accurate CO₂ concentration monitoring</li>
+                </ul>
+            </li>
+        </ul>
+    </div>
+    
+    <h3>6. Vibration Sensor (ADXL345)</h3>
+    <div class="feature-box">
+        <ul>
+            <li><strong>Type:</strong> 3-axis accelerometer</li>
+            <li><strong>Why Selected:</strong>
+                <ul>
+                    <li>Critical for centrifuge monitoring</li>
+                    <li>Detects mechanical issues before failure</li>
+                    <li>RMS vibration values calculated for analysis</li>
+                </ul>
+            </li>
+        </ul>
+    </div>
+</div>
+
+<!-- Slide 11: Key Definitions -->
+<div class="slide">
+    <h1>📖 Key Definitions & Concepts</h1>
+    
+    <h2>Heartbeat</h2>
+    <div class="feature-box">
+        <p><strong>Definition:</strong> Periodic signal sent by ESP32 to indicate the device is alive and online.</p>
+        <ul>
+            <li><strong>Interval:</strong> 5 minutes (300,000 milliseconds)</li>
+            <li><strong>Purpose:</strong> Allows the system to detect if a device has gone offline</li>
+            <li><strong>Content:</strong> Includes timestamp, status ("online"), and current sensor readings</li>
+            <li><strong>Path:</strong> Written to <code>/organizations/{orgId}/devices/{deviceId}/liveData</code></li>
+            <li><strong>Detection:</strong> If no data received for > 3 minutes, device marked as offline</li>
+        </ul>
+    </div>
+    
+    <h2>Alert Thresholds</h2>
+    <div class="feature-box">
+        <p><strong>Definition:</strong> Configurable values that trigger alerts when exceeded.</p>
+        <table style="margin-top: 15px;">
+            <tr>
+                <th>Threshold Type</th>
+                <th>Default Value</th>
+                <th>Purpose</th>
+            </tr>
+            <tr>
+                <td><strong>Alert Threshold Minutes</strong></td>
+                <td>3 minutes</td>
+                <td>Time without data before marking device offline</td>
+            </tr>
+            <tr>
+                <td><strong>Door Open Alert</strong></td>
+                <td>10 seconds</td>
+                <td>Duration door can be open before warning alert</td>
+            </tr>
+            <tr>
+                <td><strong>Temperature High</strong></td>
+                <td>Device-specific</td>
+                <td>Upper temperature limit (e.g., -70°C for freezer)</td>
+            </tr>
+            <tr>
+                <td><strong>Temperature Low</strong></td>
+                <td>Device-specific</td>
+                <td>Lower temperature limit (e.g., -90°C for freezer)</td>
+            </tr>
+        </table>
+    </div>
+</div>
+
+<!-- Slide 12: Sensor Ranges -->
+<div class="slide">
+    <h1>📊 Sensor Ranges & Device Configuration</h1>
+    
+    <h2>Temperature Ranges by Device Type</h2>
+    <table>
+        <tr>
+            <th>Device Type</th>
+            <th>Min Temperature</th>
+            <th>Max Temperature</th>
+            <th>Normal Operating Range</th>
+            <th>Sensor Used</th>
+        </tr>
+        <tr>
+            <td><strong>Ultra-Low Temp Freezer</strong></td>
+            <td>-90°C</td>
+            <td>-50°C</td>
+            <td>-86°C to -60°C</td>
+            <td>DS18B20 (with calibration) or MAX31865+PT100</td>
+        </tr>
+        <tr>
+            <td><strong>Standard Freezer</strong></td>
+            <td>-25°C</td>
+            <td>-15°C</td>
+            <td>-20°C ± 5°C</td>
+            <td>DS18B20</td>
+        </tr>
+        <tr>
+            <td><strong>CO₂ Incubator</strong></td>
+            <td>35°C</td>
+            <td>42°C</td>
+            <td>36.5°C to 38.0°C</td>
+            <td>DS18B20</td>
+        </tr>
+        <tr>
+            <td><strong>Centrifuge</strong></td>
+            <td>0°C</td>
+            <td>40°C</td>
+            <td>4°C to 25°C</td>
+            <td>DS18B20</td>
+        </tr>
+        <tr>
+            <td><strong>Microscope</strong></td>
+            <td>15°C</td>
+            <td>35°C</td>
+            <td>18°C to 25°C</td>
+            <td>DS18B20</td>
+        </tr>
+    </table>
+    
+    <h2>Additional Sensor Ranges</h2>
+    <table>
+        <tr>
+            <th>Sensor</th>
+            <th>Min Value</th>
+            <th>Max Value</th>
+            <th>Optimal Range</th>
+        </tr>
+        <tr>
+            <td><strong>Humidity (Incubator)</strong></td>
+            <td>0%</td>
+            <td>100%</td>
+            <td>80% to 95%</td>
+        </tr>
+        <tr>
+            <td><strong>CO₂ Level (Incubator)</strong></td>
+            <td>0%</td>
+            <td>20%</td>
+            <td>4.5% to 5.2%</td>
+        </tr>
+        <tr>
+            <td><strong>O₂ Level (Incubator)</strong></td>
+            <td>0%</td>
+            <td>25%</td>
+            <td>19% to 21%</td>
+        </tr>
+        <tr>
+            <td><strong>Vibration (Centrifuge)</strong></td>
+            <td>0 g</td>
+            <td>50 g</td>
+            <td>< 0.03 g (warning), < 0.05 g (critical)</td>
+        </tr>
+        <tr>
+            <td><strong>Voltage (Microscope)</strong></td>
+            <td>100V</td>
+            <td>240V</td>
+            <td>110V to 230V (operational)</td>
+        </tr>
+    </table>
+</div>
+
+<!-- Slide 13: Data Intervals -->
+<div class="slide">
+    <h1>⏱️ Data Collection Intervals</h1>
+    
+    <h2>Configurable Intervals</h2>
+    
+    <div class="two-column">
+        <div>
+            <h3>Data Interval</h3>
+            <div class="feature-box">
+                <p><strong>Default:</strong> 30 seconds</p>
+                <p><strong>Purpose:</strong> How often the ESP32 collects and sends sensor data</p>
+                <p><strong>Trade-offs:</strong></p>
+                <ul>
+                    <li>Shorter intervals = more data, better resolution</li>
+                    <li>Longer intervals = less network traffic, lower power</li>
+                    <li>30 seconds balances real-time monitoring with efficiency</li>
+                </ul>
+                <p><strong>Configuration:</strong> Set during device setup wizard</p>
+            </div>
+        </div>
+        
+        <div>
+            <h3>Heartbeat Interval</h3>
+            <div class="feature-box">
+                <p><strong>Default:</strong> 5 minutes (300 seconds)</p>
+                <p><strong>Purpose:</strong> Periodic "I'm alive" signal even when no sensor changes</p>
+                <p><strong>Includes:</strong></p>
+                <ul>
+                    <li>Timestamp</li>
+                    <li>Status ("online")</li>
+                    <li>Current sensor readings</li>
+                    <li>Door status</li>
+                </ul>
+                <p><strong>Critical for:</strong> Offline detection when sensors show no change</p>
+            </div>
+        </div>
+    </div>
+    
+    <h3>Alert Threshold Minutes</h3>
+    <div class="feature-box">
+        <p><strong>Default:</strong> 3 minutes</p>
+        <p><strong>Purpose:</strong> Maximum time without data before device is marked offline</p>
+        <p><strong>Calculation:</strong> If (current_time - last_data_timestamp) > 3 minutes → Status = "offline"</p>
+        <p><strong>Automatic Updates:</strong> GitHub Actions checks every 5 minutes and updates status</p>
+    </div>
+</div>
+
+<!-- Slide 14: Application Features - Overview -->
+<div class="slide">
+    <h1>📱 Application Features Overview</h1>
+    
+    <h2>Core Capabilities</h2>
+    
+    <div class="two-column">
+        <div>
+            <h3>Real-Time Monitoring</h3>
+            <ul>
+                <li>Live dashboard with all devices</li>
+                <li>Real-time sensor readings</li>
+                <li>Online/offline status indicators</li>
+                <li>Interactive performance charts</li>
+                <li>Device-specific metrics</li>
+            </ul>
+            
+            <h3>Device Management</h3>
+            <ul>
+                <li>Add/remove devices</li>
+                <li>Device configuration wizard</li>
+                <li>ESP32 code generation</li>
+                <li>Equipment list generation</li>
+                <li>Device search and filtering</li>
+            </ul>
+        </div>
+        
+        <div>
+            <h3>Alert System</h3>
+            <ul>
+                <li>Critical and warning alerts</li>
+                <li>Real-time alert notifications</li>
+                <li>Alert acknowledgment</li>
+                <li>Alert history and filtering</li>
+                <li>Weekly email reports</li>
+            </ul>
+            
+            <h3>Analytics & Maintenance</h3>
+            <ul>
+                <li>Health index calculation</li>
+                <li>Predictive maintenance</li>
+                <li>Remaining useful life (RUL)</li>
+                <li>Abnormal behavior detection</li>
+                <li>Maintenance scheduling</li>
+            </ul>
+        </div>
+    </div>
+    
+    <h2>Cross-Platform Support</h2>
+    <p>
+        <span class="badge">iOS</span> <span class="badge">Android</span> <span class="badge">Web</span>
+    </p>
+    <p>Single codebase using Flutter framework ensures consistent experience across all platforms.</p>
+</div>
+
+<!-- Slide 15: Multi-Organization Architecture -->
+<div class="slide">
+    <h1>🏢 Multi-Organization Architecture</h1>
+    
+    <h2>Data Isolation & Security</h2>
+    <p style="font-size: 18px;">
+        The system implements a <strong>true multi-tenant architecture</strong> where each organization 
+        operates in complete data isolation.
+    </p>
+    
+    <h3>Organization Structure</h3>
+    <div class="code-block">
+/organizations/{orgId}/
+  ├── profile/          # Organization details
+  ├── members/          # Members and roles
+  ├── devices/          # Device configurations
+  ├── alerts/           # Alert records
+  ├── timeseries/       # Historical data
+  ├── analytics/        # Predictive maintenance
+  └── snapshots/        # Device snapshots
+    </div>
+    
+    <h3>Key Features</h3>
+    <ul>
+        <li><strong>Organization Limit:</strong> Each user can belong to up to 3 organizations</li>
+        <li><strong>Organization Switching:</strong> Seamless switching between organizations</li>
+        <li><strong>Unique Organization IDs:</strong> Firebase-generated unique identifiers</li>
+        <li><strong>Organization Chat:</strong> Real-time group chat per organization</li>
+        <li><strong>Member Management:</strong> Add, remove, and assign roles to members</li>
+        <li><strong>Invitation System:</strong> Email-based invitations to join organizations</li>
+    </ul>
+    
+    <h3>Role-Based Access Control</h3>
+    <table>
+        <tr>
+            <th>Role</th>
+            <th>Permissions</th>
+        </tr>
+        <tr>
+            <td><strong>Owner</strong></td>
+            <td>Full system access, organization management, member management</td>
+        </tr>
+        <tr>
+            <td><strong>Admin</strong></td>
+            <td>Device management, alert management, member invitations</td>
+        </tr>
+        <tr>
+            <td><strong>Tech</strong></td>
+            <td>Device configuration, alert response, maintenance execution</td>
+        </tr>
+        <tr>
+            <td><strong>Viewer</strong></td>
+            <td>Read-only access to devices, alerts, and data</td>
+        </tr>
+    </table>
+</div>
+
+<!-- Slide 16: Real-Time Monitoring -->
+<div class="slide">
+    <h1>📊 Real-Time Monitoring Dashboard</h1>
+    
+    <h2>Dashboard Features</h2>
+    
+    <h3>Device Cards</h3>
+    <ul>
+        <li><strong>Status Indicators:</strong> Online (green), Offline (red), Sensor Error (yellow)</li>
+        <li><strong>Current Temperature:</strong> Large, easy-to-read display</li>
+        <li><strong>Door Status:</strong> Visual icon (open/closed)</li>
+        <li><strong>Last Update:</strong> Timestamp of most recent data</li>
+        <li><strong>Quick Actions:</strong> View details, configure, view snapshots</li>
+    </ul>
+    
+    <h3>Device Detail Screen</h3>
+    <div class="two-column">
+        <div>
+            <h4>Live Data Section</h4>
+            <ul>
+                <li>Current sensor readings</li>
+                <li>Real-time updates</li>
+                <li>Status indicators</li>
+                <li>Timestamp display</li>
+            </ul>
+            
+            <h4>Performance Metrics</h4>
+            <ul>
+                <li>Interactive time-series charts</li>
+                <li>24-hour, 7-day, 30-day views</li>
+                <li>Temperature trends</li>
+                <li>Door activity timeline</li>
+            </ul>
+        </div>
+        
+        <div>
+            <h4>Health Metrics</h4>
+            <ul>
+                <li>Health Index (0.0-1.0)</li>
+                <li>Remaining Useful Life (RUL)</li>
+                <li>Abnormal behaviors</li>
+                <li>Probable failures</li>
+            </ul>
+            
+            <h4>Snapshots Section</h4>
+            <ul>
+                <li>Latest snapshot display</li>
+                <li>Snapshot gallery</li>
+                <li>Timestamped images</li>
+                <li>Full-screen viewer</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<!-- Slide 17: Alert System -->
+<div class="slide">
+    <h1>🚨 Intelligent Alert System</h1>
+    
+    <h2>Alert Types</h2>
+    
+    <h3>1. Critical Alerts</h3>
+    <div class="feature-box">
+        <ul>
+            <li><strong>Temperature Out of Range:</strong> Exceeds configured thresholds</li>
+            <li><strong>Device Offline:</strong> No data received for > 3 minutes</li>
+            <li><strong>Sensor Failure:</strong> Sensor reading invalid or disconnected</li>
+            <li><strong>Immediate Notification:</strong> Push notification + email</li>
+        </ul>
+    </div>
+    
+    <h3>2. Warning Alerts</h3>
+    <div class="feature-box">
+        <ul>
+            <li><strong>Door Open Too Long:</strong> > 10 seconds (freezer), > 5 minutes (incubator)</li>
+            <li><strong>Approaching Threshold:</strong> Values near critical limits</li>
+            <li><strong>Data Transmission Delays:</strong> Slower than expected updates</li>
+            <li><strong>Maintenance Reminders:</strong> Scheduled maintenance due</li>
+        </ul>
+    </div>
+    
+    <h2>Alert Sources</h2>
+    <table>
+        <tr>
+            <th>Source</th>
+            <th>Frequency</th>
+            <th>Purpose</th>
+        </tr>
+        <tr>
+            <td><strong>Telemetry-Based</strong></td>
+            <td>Real-time (on ESP32)</td>
+            <td>Immediate alerts from device sensors</td>
+        </tr>
+        <tr>
+            <td><strong>Logical Alerts</strong></td>
+            <td>Twice daily (8 AM & 8 PM UTC)</td>
+            <td>Complex condition checking via GitHub Actions</td>
+        </tr>
+        <tr>
+            <td><strong>Predictive Alerts</strong></td>
+            <td>Weekly (Monday 2 AM UTC)</td>
+            <td>Generated from health analysis</td>
+        </tr>
+        <tr>
+            <td><strong>Online Status Check</strong></td>
+            <td>Every 5 minutes</td>
+            <td>Detect offline devices automatically</td>
+        </tr>
+    </table>
+</div>
+
+<!-- Slide 18: Predictive Maintenance -->
+<div class="slide">
+    <h1>🔮 Predictive Maintenance & Analytics</h1>
+    
+    <h2>Health Index (HI)</h2>
+    <div class="feature-box">
+        <p><strong>Scale:</strong> 0.0 to 1.0</p>
+        <table style="margin-top: 15px;">
+            <tr>
+                <th>Health Index</th>
+                <th>Status</th>
+                <th>Action Required</th>
+            </tr>
+            <tr>
+                <td><strong>1.0</strong></td>
+                <td>Excellent</td>
+                <td>Continue monitoring</td>
+            </tr>
+            <tr>
+                <td><strong>0.8 - 0.9</strong></td>
+                <td>Good</td>
+                <td>Minor attention</td>
+            </tr>
+            <tr>
+                <td><strong>0.6 - 0.7</strong></td>
+                <td>Fair</td>
+                <td>Maintenance recommended</td>
+            </tr>
+            <tr>
+                <td><strong>0.4 - 0.5</strong></td>
+                <td>Poor</td>
+                <td>Maintenance required soon</td>
+            </tr>
+            <tr>
+                <td><strong>< 0.4</strong></td>
+                <td>Critical</td>
+                <td>Immediate maintenance needed</td>
+            </tr>
+        </table>
+    </div>
+    
+    <h2>Remaining Useful Life (RUL)</h2>
+    <div class="feature-box">
+        <p><strong>Definition:</strong> Estimated days until device requires maintenance</p>
+        <ul>
+            <li>Calculated from health index and degradation trends</li>
+            <li>Considers historical performance patterns</li>
+            <li>Updates weekly with new data</li>
+            <li>Provides proactive maintenance scheduling</li>
+        </ul>
+    </div>
+    
+    <h2>Abnormal Behavior Detection</h2>
+    <ul>
+        <li><strong>Temperature Anomalies:</strong> Rapid changes, instability, out-of-range</li>
+        <li><strong>Door Anomalies:</strong> Excessive openings, stuck sensors</li>
+        <li><strong>Sensor Stuck:</strong> Constant readings (no variation)</li>
+        <li><strong>Recovery Time Issues:</strong> Slow temperature recovery after door opening</li>
+    </ul>
+</div>
+
+<!-- Slide 19: Snapshot System -->
+<div class="slide">
+    <h1>📸 Visual Monitoring - Snapshot System</h1>
+    
+    <h2>Overview</h2>
+    <p style="font-size: 18px;">
+        ESP32-WROVER with OV2640 camera module captures images when door opens, 
+        providing visual evidence for compliance and audit trails.
+    </p>
+    
+    <h2>System Architecture</h2>
+    <div class="feature-box">
+        <ol>
+            <li><strong>Trigger:</strong> Door sensor detects "open" state</li>
+            <li><strong>Capture:</strong> ESP32-CAM captures JPEG image</li>
+            <li><strong>Upload:</strong> Image uploaded to Cloudinary via HTTPS</li>
+            <li><strong>Metadata:</strong> URL, public ID, and timestamp saved to Firebase</li>
+            <li><strong>Display:</strong> App shows snapshots in device detail screen</li>
+        </ol>
+    </div>
+    
+    <h3>Snapshot Agent Setup</h3>
+    <ul>
+        <li><strong>Independent Device:</strong> Separate ESP32-WROVER from main device</li>
+        <li><strong>Authentication:</strong> Uses <code>{deviceId}_snapshot@orgId.com</code> email</li>
+        <li><strong>Monitoring:</strong> Polls Firebase for door status changes</li>
+        <li><strong>Automatic Capture:</strong> Triggers on door open transition</li>
+        <li><strong>Storage:</strong> Organized by organization and device ID in Cloudinary</li>
+    </ul>
+    
+    <h3>Use Cases</h3>
+    <ul>
+        <li><strong>Security:</strong> Verify authorized access</li>
+        <li><strong>Compliance:</strong> Visual audit trail</li>
+        <li><strong>Inventory:</strong> Visual confirmation of contents</li>
+        <li><strong>Maintenance:</strong> Before/after documentation</li>
+    </ul>
+</div>
+
+<!-- Slide 20: Snapshot System - Video Placeholder 3 -->
+<div class="slide">
+    <h1>📹 Snapshot System Demonstration</h1>
+    
+    <div class="video-placeholder">
+        <h4>📹 Video 3: Snapshot System in Action</h4>
+        <p><strong>Duration:</strong> 25-30 seconds</p>
+        <p><strong>Content:</strong></p>
+        <ul style="text-align: left; display: inline-block;">
+            <li>ESP32-WROVER board with camera visible</li>
+            <li>Physical door opening on freezer</li>
+            <li>Serial Monitor showing:
+                <ul>
+                    <li>"🚪 Door opened!"</li>
+                    <li>"📸 Capturing snapshot..."</li>
+                    <li>"✅ Image uploaded successfully"</li>
+                    <li>Cloudinary URL displayed</li>
+                    <li>"✅ Snapshot metadata saved"</li>
+                </ul>
+            </li>
+            <li>Switch to Flutter app:
+                <ul>
+                    <li>Device detail screen</li>
+                    <li>New snapshot appearing in gallery</li>
+                    <li>Latest snapshot updating</li>
+                    <li>Clicking to view full-size image</li>
+                    <li>Timestamp shown on snapshot</li>
+                </ul>
+            </li>
+        </ul>
+        <p style="margin-top: 20px; color: #0078d4;"><strong>Key Message:</strong> Complete snapshot workflow from door trigger → image capture → cloud upload → app display</p>
+    </div>
+    
+    <h3>Technical Details</h3>
+    <ul>
+        <li><strong>Image Format:</strong> JPEG, optimized for size (80-85% quality)</li>
+        <li><strong>Resolution:</strong> Configurable (typically 800x600 for balance)</li>
+        <li><strong>Upload Method:</strong> Multipart/form-data to Cloudinary</li>
+        <li><strong>Metadata:</strong> Timestamp (epoch milliseconds), device ID, organization ID</li>
+        <li><strong>Storage Path:</strong> <code>device_snapshots/{orgId}/{deviceId}/{timestamp}.jpg</code></li>
+    </ul>
+</div>
+
+<!-- Slide 21: Additional Video Ideas -->
+<div class="slide">
+    <h1>🎥 Additional Prototype Video Ideas</h1>
+    
+    <h2>Suggested Short Videos (20-30 seconds each)</h2>
+    
+    <div class="video-placeholder" style="margin-bottom: 20px;">
+        <h4>📹 Video 4: Real-Time Data Flow</h4>
+        <p><strong>Duration:</strong> 20-25 seconds</p>
+        <p><strong>Content:</strong></p>
+        <ul style="text-align: left; display: inline-block;">
+            <li>Split screen: ESP32 Serial Monitor (left) + Flutter App Dashboard (right)</li>
+            <li>Temperature reading changes in real-time</li>
+            <li>Door status updates immediately when door opens/closes</li>
+            <li>Timeseries graph updating live</li>
+            <li>Highlight the < 1 second latency</li>
+        </ul>
+        <p style="margin-top: 15px; color: #0078d4;"><strong>Purpose:</strong> Demonstrate real-time synchronization capabilities</p>
+    </div>
+    
+    <div class="video-placeholder" style="margin-bottom: 20px;">
+        <h4>📹 Video 5: Alert Generation & Notification</h4>
+        <p><strong>Duration:</strong> 25-30 seconds</p>
+        <p><strong>Content:</strong></p>
+        <ul style="text-align: left; display: inline-block;">
+            <li>Keep freezer door open for > 10 seconds</li>
+            <li>Alert appearing in app immediately</li>
+            <li>Push notification on mobile device (if available)</li>
+            <li>Alert sound playing</li>
+            <li>Alert details screen showing severity and message</li>
+            <li>Alert acknowledgment process</li>
+        </ul>
+        <p style="margin-top: 15px; color: #0078d4;"><strong>Purpose:</strong> Show automated alert system responsiveness</p>
+    </div>
+    
+    <div class="video-placeholder" style="margin-bottom: 20px;">
+        <h4>📹 Video 6: Device Setup Wizard</h4>
+        <p><strong>Duration:</strong> 30 seconds</p>
+        <p><strong>Content:</strong></p>
+        <ul style="text-align: left; display: inline-block;">
+            <li>Quick walkthrough of device wizard</li>
+            <li>Selecting device type (freezer)</li>
+            <li>Auto-selection of sensors based on type</li>
+            <li>Temperature calibration option appearing</li>
+            <li>ESP32 code generation</li>
+            <li>Code download/copy to clipboard</li>
+        </ul>
+        <p style="margin-top: 15px; color: #0078d4;"><strong>Purpose:</strong> Demonstrate user-friendly device setup process</p>
+    </div>
+</div>
+
+<!-- Slide 22: More Video Ideas -->
+<div class="slide">
+    <h1>🎬 More Video Concepts</h1>
+    
+    <div class="video-placeholder" style="margin-bottom: 20px;">
+        <h4>📹 Video 7: Predictive Maintenance Dashboard</h4>
+        <p><strong>Duration:</strong> 25 seconds</p>
+        <p><strong>Content:</strong></p>
+        <ul style="text-align: left; display: inline-block;">
+            <li>Device detail screen</li>
+            <li>Health metrics section showing Health Index (0.85)</li>
+            <li>Remaining Useful Life display (e.g., "45 days")</li>
+            <li>Abnormal behaviors list</li>
+            <li>Probable failures section</li>
+            <li>Graph showing health trend over time</li>
+        </ul>
+        <p style="margin-top: 15px; color: #0078d4;"><strong>Purpose:</strong> Showcase AI-powered predictive analytics</p>
+    </div>
+    
+    <div class="video-placeholder" style="margin-bottom: 20px;">
+        <h4>📹 Video 8: Multi-Organization Switching</h4>
+        <p><strong>Duration:</strong> 20 seconds</p>
+        <p><strong>Content:</strong></p>
+        <ul style="text-align: left; display: inline-block;">
+            <li>Organization homepage</li>
+            <li>Multiple organizations listed</li>
+            <li>Tapping to switch organization</li>
+            <li>Dashboard updating to show different devices</li>
+            <li>Data isolation demonstrated</li>
+        </ul>
+        <p style="margin-top: 15px; color: #0078d4;"><strong>Purpose:</strong> Demonstrate multi-tenant architecture</p>
+    </div>
+    
+    <div class="video-placeholder" style="margin-bottom: 20px;">
+        <h4>📹 Video 9: Temperature Calibration Feature</h4>
+        <p><strong>Duration:</strong> 25 seconds</p>
+        <p><strong>Content:</strong></p>
+        <ul style="text-align: left; display: inline-block;">
+            <li>Device wizard, sensor configuration step</li>
+            <li>DS18B20 selected for ultra-low temp freezer</li>
+            <li>Calibration option appearing (amber box)</li>
+            <li>Selecting "With Calibration"</li>
+            <li>Generated code showing calibration constants</li>
+            <li>Serial Monitor showing raw vs. calibrated values</li>
+        </ul>
+        <p style="margin-top: 15px; color: #0078d4;"><strong>Purpose:</strong> Highlight advanced sensor calibration for accuracy</p>
+    </div>
+    
+    <div class="video-placeholder">
+        <h4>📹 Video 10: Timeseries Analytics & Charts</h4>
+        <p><strong>Duration:</strong> 25-30 seconds</p>
+        <p><strong>Content:</strong></p>
+        <ul style="text-align: left; display: inline-block;">
+            <li>Device detail screen</li>
+            <li>Performance metrics section</li>
+            <li>Switching between 24h, 7 days, 30 days views</li>
+            <li>Interactive chart (zooming, panning)</li>
+            <li>Temperature trend visualization</li>
+            <li>Door activity timeline</li>
+            <li>Highlighting anomalies on chart</li>
+        </ul>
+        <p style="margin-top: 15px; color: #0078d4;"><strong>Purpose:</strong> Show data visualization and historical analysis capabilities</p>
+    </div>
+</div>
+
+<!-- Slide 23: Automated Operations -->
+<div class="slide">
+    <h1>⚙️ Automated Operations (GitHub Actions)</h1>
+    
+    <h2>Background Monitoring Services</h2>
+    
+    <h3>1. Logical Alerts Service</h3>
+    <div class="feature-box">
+        <p><strong>Schedule:</strong> Runs twice daily (8:00 AM and 8:00 PM UTC)</p>
+        <p><strong>Functionality:</strong></p>
+        <ul>
+            <li>Checks all devices across all organizations</li>
+            <li>Validates logical conditions:
+                <ul>
+                    <li>Door open duration (too long?)</li>
+                    <li>Temperature range violations</li>
+                    <li>Missing data detection</li>
+                    <li>Clock drift (device time vs. server time)</li>
+                    <li>Stuck sensors (constant readings)</li>
+                    <li>Telemetry rate anomalies</li>
+                </ul>
+            </li>
+            <li>Creates alerts when conditions violated</li>
+        </ul>
+    </div>
+    
+    <h3>2. Predictive Maintenance Analysis</h3>
+    <div class="feature-box">
+        <p><strong>Schedule:</strong> Runs weekly (Monday 2:00 AM UTC)</p>
+        <p><strong>Functionality:</strong></p>
+        <ul>
+            <li>Analyzes last 7 days of timeseries data</li>
+            <li>Calculates health indexes for all devices</li>
+            <li>Estimates remaining useful life (RUL)</li>
+            <li>Detects abnormal behavior patterns</li>
+            <li>Generates maintenance predictions</li>
+            <li>Updates analytics in Firebase</li>
+        </ul>
+    </div>
+</div>
+
+<!-- Slide 24: More Automated Services -->
+<div class="slide">
+    <h1>🔄 Additional Automated Services</h1>
+    
+    <h3>3. Device Online Status Check</h3>
+    <div class="feature-box">
+        <p><strong>Schedule:</strong> Runs every 5 minutes</p>
+        <p><strong>Functionality:</strong></p>
+        <ul>
+            <li>Checks if devices are actively sending data</li>
+            <li>Compares last data timestamp with threshold (3 minutes)</li>
+            <li>Updates online/offline status automatically</li>
+            <li>Creates offline alerts if device hasn't reported</li>
+            <li>Organization-scoped status updates</li>
+        </ul>
+    </div>
+    
+    <h3>4. Weekly Alert Report</h3>
+    <div class="feature-box">
+        <p><strong>Schedule:</strong> Runs every Monday at 8:00 AM UTC</p>
+        <p><strong>Functionality:</strong></p>
+        <ul>
+            <li>Gathers all alerts from the past 7 days</li>
+            <li>Generates comprehensive email reports</li>
+            <li>Sends reports to all organization members</li>
+            <li>Includes:
+                <ul>
+                    <li>Total alerts count</li>
+                    <li>Critical vs. warning breakdown</li>
+                    <li>Active vs. resolved status</li>
+                    <li>Detailed alert list with timestamps</li>
+                    <li>Device-specific summaries</li>
+                    <li>Alert trends and statistics</li>
+                </ul>
+            </li>
+        </ul>
+    </div>
+    
+    <h2>Benefits of GitHub Actions</h2>
+    <ul>
+        <li><strong>No Server Costs:</strong> Runs on GitHub's infrastructure (free for public repos)</li>
+        <li><strong>Reliable Execution:</strong> Automatic retries and error handling</li>
+        <li><strong>Scalable:</strong> Handles unlimited organizations and devices</li>
+        <li><strong>Audit Trail:</strong> All actions logged in GitHub Actions history</li>
+        <li><strong>Manual Triggers:</strong> Can be manually triggered for testing</li>
+        <li><strong>Version Controlled:</strong> All automation scripts in repository</li>
+    </ul>
+</div>
+
+<!-- Slide 25: Temperature Calibration Details -->
+<div class="slide">
+    <h1>🔧 Temperature Calibration System</h1>
+    
+    <h2>Why Calibration is Needed</h2>
+    <p style="font-size: 18px;">
+        For <strong>ultra-low temperature freezers</strong> operating below -50°C, DS18B20 sensors 
+        may require calibration offset to match actual temperatures due to sensor characteristics 
+        at extreme temperatures.
+    </p>
+    
+    <h2>Calibration Constants</h2>
+    <div class="code-block">
+// Calibration Constants
+const float TEMP_CALIBRATION_OFFSET = -33.87f;  // Shift raw reading
+const float TEMP_CLAMP_MIN = -90.0f;            // Minimum display value
+const float TEMP_CLAMP_MAX = 30.0f;             // Maximum display value
+const float TEMP_SMOOTH_ALPHA = 0.10f;          // Smoothing factor (EMA)
+    </div>
+    
+    <h2>Calibration Process</h2>
+    <ol>
+        <li><strong>Raw Reading:</strong> DS18B20 reads -44.63°C</li>
+        <li><strong>Physical Check:</strong> Ensure reading is above DS18B20 minimum (-55°C)</li>
+        <li><strong>Apply Offset:</strong> -44.63 + (-33.87) = -78.5°C</li>
+        <li><strong>Clamp Range:</strong> Ensure result is between -90°C and 30°C</li>
+        <li><strong>Smoothing:</strong> Apply exponential moving average for stability</li>
+    </ol>
+    
+    <h2>Smoothing Algorithm</h2>
+    <div class="feature-box">
+        <p><strong>Exponential Moving Average (EMA):</strong></p>
+        <p><code>smoothed_value = old_smoothed + alpha × (new_reading - old_smoothed)</code></p>
+        <ul>
+            <li><strong>Alpha = 0.10:</strong> New readings have 10% weight, history has 90%</li>
+            <li><strong>Purpose:</strong> Reduces noise, especially important for freezers where temperature should be stable</li>
+            <li><strong>Balance:</strong> Responds to real changes while filtering sensor noise</li>
+        </ul>
+    </div>
+    
+    <h3>When to Use Calibration</h3>
+    <ul>
+        <li><strong>Device Type:</strong> Ultra-low temperature freezer</li>
+        <li><strong>Sensor:</strong> DS18B20 (not MAX31865)</li>
+        <li><strong>Temperature Range:</strong> Minimum < -50°C</li>
+        <li><strong>Verification:</strong> Compare with reference thermometer</li>
+    </ul>
+</div>
+
+<!-- Slide 26: Security & Compliance -->
+<div class="slide">
+    <h1>🔒 Security & Compliance</h1>
+    
+    <h2>Multi-Tenant Data Isolation</h2>
+    <div class="feature-box">
+        <ul>
+            <li><strong>Organization Scoping:</strong> All data paths include organization ID</li>
+            <li><strong>Firebase Security Rules:</strong> Database-level access control</li>
+            <li><strong>User Validation:</strong> Verify user belongs to organization</li>
+            <li><strong>Device Authentication:</strong> Devices authenticate with unique credentials</li>
+            <li><strong>Role-Based Permissions:</strong> Enforced at database and application levels</li>
+        </ul>
+    </div>
+    
+    <h2>Authentication Security</h2>
+    <ul>
+        <li><strong>Firebase Authentication:</strong> Industry-standard secure authentication</li>
+        <li><strong>Device Credentials:</strong> Unique email/password per device</li>
+        <li><strong>Email Format:</strong> <code>{deviceId}@orgId.com</code> for global uniqueness</li>
+        <li><strong>Token Management:</strong> ID tokens and refresh tokens for secure API access</li>
+        <li><strong>Session Management:</strong> Secure session handling with auto-refresh</li>
+    </ul>
+    
+    <h2>Compliance Features</h2>
+    <table>
+        <tr>
+            <th>Feature</th>
+            <th>Purpose</th>
+        </tr>
+        <tr>
+            <td><strong>Audit Logs</strong></td>
+            <td>Complete trail of all user and system actions</td>
+        </tr>
+        <tr>
+            <td><strong>Data Retention</strong></td>
+            <td>Configurable retention policies for historical data</td>
+        </tr>
+        <tr>
+            <td><strong>Access Logs</strong></td>
+            <td>Track all data access and modifications</td>
+        </tr>
+        <tr>
+            <td><strong>Snapshot System</strong></td>
+            <td>Visual audit trail with timestamped images</td>
+        </tr>
+        <tr>
+            <td><strong>Backup & Recovery</strong></td>
+            <td>On-demand and scheduled data backups</td>
+        </tr>
+        <tr>
+            <td><strong>Privacy Controls</strong></td>
+            <td>Face blur transformation for privacy protection</td>
+        </tr>
+    </table>
+</div>
+
+<!-- Slide 27: Future Enhancements -->
+<div class="slide">
+    <h1>🚀 Future Enhancements</h1>
+    
+    <h2>Planned Features</h2>
+    
+    <div class="two-column">
+        <div>
+            <h3>Mobile App Enhancements</h3>
+            <ul>
+                <li>Push notifications for critical alerts</li>
+                <li>Offline mode with sync</li>
+                <li>Biometric authentication</li>
+                <li>Enhanced dark mode</li>
+            </ul>
+            
+            <h3>Advanced Analytics</h3>
+            <ul>
+                <li>Machine learning predictions</li>
+                <li>Enhanced anomaly detection</li>
+                <li>Trend forecasting</li>
+                <li>Comparative analytics (device-to-device)</li>
+            </ul>
+        </div>
+        
+        <div>
+            <h3>Integration Capabilities</h3>
+            <ul>
+                <li>REST API for third-party integrations</li>
+                <li>Webhook support for external systems</li>
+                <li>MQTT broker integration</li>
+                <li>Export to Excel/CSV/PDF</li>
+            </ul>
+            
+            <h3>Visual Monitoring</h3>
+            <ul>
+                <li>Motion detection triggers</li>
+                <li>Scheduled captures</li>
+                <li>Image analysis (ML-based)</li>
+                <li>Live video streaming</li>
+            </ul>
+        </div>
+    </div>
+    
+    <h2>Research & Development</h2>
+    <ul>
+        <li><strong>Machine Learning:</strong> Predictive failure models based on historical data</li>
+        <li><strong>Edge Computing:</strong> Local processing on ESP32 for faster response</li>
+        <li><strong>Energy Monitoring:</strong> Power consumption tracking for efficiency</li>
+        <li><strong>Voice Alerts:</strong> Audio announcements for critical conditions</li>
+    </ul>
+</div>
+
+<!-- Slide 28: Technical Specifications Summary -->
+<div class="slide">
+    <h1>📋 Technical Specifications Summary</h1>
+    
+    <h2>System Requirements</h2>
+    <table>
+        <tr>
+            <th>Component</th>
+            <th>Specification</th>
+        </tr>
+        <tr>
+            <td><strong>ESP32 Board</strong></td>
+            <td>ESP32-WROVER (recommended) or ESP32-DevKit</td>
+        </tr>
+        <tr>
+            <td><strong>WiFi</strong></td>
+            <td>802.11 b/g/n, 2.4 GHz</td>
+        </tr>
+        <tr>
+            <td><strong>Power Supply</strong></td>
+            <td>5V USB or external regulated supply</td>
+        </tr>
+        <tr>
+            <td><strong>Temperature Sensor</strong></td>
+            <td>DS18B20 (-55°C to +125°C) or MAX31865+PT100 (-200°C to +850°C)</td>
+        </tr>
+        <tr>
+            <td><strong>Camera Module</strong></td>
+            <td>OV2640 (for snapshot system)</td>
+        </tr>
+        <tr>
+            <td><strong>Flutter SDK</strong></td>
+            <td>3.0+ (Dart 3.0+)</td>
+        </tr>
+        <tr>
+            <td><strong>Firebase</strong></td>
+            <td>Realtime Database, Authentication, Storage</td>
+        </tr>
+    </table>
+    
+    <h2>Data Transmission Specifications</h2>
+    <table>
+        <tr>
+            <th>Parameter</th>
+            <th>Value</th>
+        </tr>
+        <tr>
+            <td><strong>Data Interval</strong></td>
+            <td>30 seconds (configurable)</td>
+        </tr>
+        <tr>
+            <td><strong>Heartbeat Interval</strong></td>
+            <td>5 minutes (configurable)</td>
+        </tr>
+        <tr>
+            <td><strong>Offline Threshold</strong></td>
+            <td>3 minutes without data</td>
+        </tr>
+        <tr>
+            <td><strong>Timestamp Format</strong></td>
+            <td>Epoch milliseconds (64-bit)</td>
+        </tr>
+        <tr>
+            <td><strong>Data Format</strong></td>
+            <td>JSON over HTTPS</td>
+        </tr>
+    </table>
+</div>
+
+<!-- Slide 29: Project Achievements -->
+<div class="slide">
+    <h1>✅ Project Achievements</h1>
+    
+    <h2>Successfully Implemented</h2>
+    
+    <div class="two-column">
+        <div>
+            <h3>Hardware Integration</h3>
+            <ul>
+                <li>✅ ESP32 WiFi connectivity</li>
+                <li>✅ Temperature sensor integration (DS18B20)</li>
+                <li>✅ Door sensor implementation</li>
+                <li>✅ NTP time synchronization</li>
+                <li>✅ Firebase authentication</li>
+                <li>✅ Real-time data transmission</li>
+                <li>✅ ESP32-CAM snapshot system</li>
+            </ul>
+            
+            <h3>Application Features</h3>
+            <ul>
+                <li>✅ Multi-platform support (iOS, Android, Web)</li>
+                <li>✅ Real-time dashboard</li>
+                <li>✅ Interactive charts</li>
+                <li>✅ Alert management</li>
+                <li>✅ Device management wizard</li>
+                <li>✅ Multi-organization support</li>
+                <li>✅ Role-based access control</li>
+            </ul>
+        </div>
+        
+        <div>
+            <h3>Automation & Analytics</h3>
+            <ul>
+                <li>✅ Automated alert generation</li>
+                <li>✅ Predictive maintenance analysis</li>
+                <li>✅ Health index calculation</li>
+                <li>✅ Remaining useful life estimation</li>
+                <li>✅ Abnormal behavior detection</li>
+                <li>✅ Weekly alert reports</li>
+                <li>✅ Device online status monitoring</li>
+            </ul>
+            
+            <h3>Advanced Features</h3>
+            <ul>
+                <li>✅ Temperature calibration system</li>
+                <li>✅ Snapshot capture and storage</li>
+                <li>✅ Visual monitoring gallery</li>
+                <li>✅ Maintenance scheduling</li>
+                <li>✅ Activity logs</li>
+                <li>✅ Data backup & recovery</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<!-- Slide 30: Conclusion -->
+<div class="slide">
+    <h1>🎯 Conclusion</h1>
+    
+    <h2>Project Impact</h2>
+    <p style="font-size: 18px;">
+        The <strong>Biotech Lab Digital Twin System</strong> successfully provides a comprehensive 
+        solution for laboratory equipment monitoring, combining hardware integration, real-time 
+        software monitoring, and predictive analytics.
+    </p>
+    
+    <h2>Key Differentiators</h2>
+    <ol style="font-size: 17px;">
+        <li><strong>True Multi-Tenant Architecture:</strong> Complete data isolation per organization</li>
+        <li><strong>Predictive Intelligence:</strong> AI-powered health analysis and failure prediction</li>
+        <li><strong>Automated Operations:</strong> GitHub Actions for continuous background monitoring</li>
+        <li><strong>Visual Documentation:</strong> Snapshot system for compliance and audit trails</li>
+        <li><strong>Scalable Design:</strong> Supports unlimited organizations and devices</li>
+        <li><strong>Hardware Flexibility:</strong> Supports multiple sensor types and configurations</li>
+        <li><strong>Cross-Platform:</strong> Single codebase for iOS, Android, and Web</li>
+    </ol>
+    
+    <h2>Real-World Application</h2>
+    <p>
+        Successfully deployed and tested on <strong>BINDER UF V 500</strong> ultra-low temperature freezer, 
+        demonstrating end-to-end functionality from hardware sensors through cloud storage to mobile/web applications.
+    </p>
+    
+    <h2>Future Potential</h2>
+    <p>
+        The system architecture is designed for extensibility, allowing easy addition of new sensor types, 
+        device configurations, and analytical capabilities as requirements evolve.
+    </p>
+</div>
+
+<!-- Slide 31: Thank You -->
+<div class="slide" style="text-align: center; padding-top: 150px;">
+    <h1 style="border: none; margin-bottom: 40px;">Thank You</h1>
+    <h2 style="color: #666; font-weight: normal; margin-bottom: 60px;">
+        Biotech Lab Digital Twin System
+    </h2>
+    <p style="font-size: 20px; color: #999; margin-top: 100px;">
+        Questions & Discussion
+    </p>
+    <p style="font-size: 16px; color: #ccc; margin-top: 150px;">
+        January 2025<br>
+        Built with Flutter | Firebase | ESP32
+    </p>
+</div>
+
+</body>
+</html>

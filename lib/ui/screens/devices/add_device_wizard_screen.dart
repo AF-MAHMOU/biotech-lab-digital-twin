@@ -13,9 +13,15 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
-import 'dart:io' show File;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:typed_data';
 import 'dart:convert';
+
+// Conditional import for File operations
+// Conditional imports for platform-specific file operations
+import 'dart:io' if (dart.library.html) '../../../services/file_stub.dart' as io;
+// Import dart:html on web, stub on mobile
+import '../../../services/html_stub.dart' if (dart.library.html) 'dart:html' as html;
 import 'device_code_success_screen.dart';
 
 class AddDeviceWizardScreen extends StatefulWidget {
@@ -492,7 +498,21 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
                         ? ClipRRect(
                             borderRadius: BorderRadius.circular(14),
                             child: _selectedImage != null
-                                ? Image.file(File(_selectedImage!.path), fit: BoxFit.cover)
+                                ? FutureBuilder<Uint8List?>(
+                                    future: _selectedImage!.readAsBytes(),
+                                    builder: (context, snapshot) {
+                                      if (snapshot.connectionState == ConnectionState.waiting) {
+                                        return const Center(child: CircularProgressIndicator());
+                                      }
+                                      if (snapshot.hasData && snapshot.data != null) {
+                                        return Image.memory(
+                                          snapshot.data!,
+                                          fit: BoxFit.cover,
+                                        );
+                                      }
+                                      return const SizedBox.shrink();
+                                    },
+                                  )
                                 : Image.network(_imageUrl!, fit: BoxFit.cover),
                           )
                         : Column(
@@ -3835,30 +3855,32 @@ Generated: ${DateTime.now().toString().split('.')[0]}
       
       // For Android/iOS, use share_plus directly since file_picker saveFile may not work
       // Save to temp directory first, then share
-      final tempDir = await getTemporaryDirectory();
-      final fileName = '${_deviceSerial}_credentials.txt';
-      final file = File('${tempDir.path}/$fileName');
-      await file.writeAsString(credentialsContent);
-      
-      // Try file_picker first for desktop/web
-      String? outputFile;
-      try {
-        outputFile = await FilePicker.platform.saveFile(
-          dialogTitle: 'Save Device Credentials',
-          fileName: '${_deviceSerial}_credentials.txt',
-          type: FileType.custom,
-          allowedExtensions: ['txt'],
-        );
-      } catch (e) {
-        // File_picker may not be supported on all platforms, that's okay
-        print('File picker not available: $e');
-      }
-      
-      if (outputFile != null) {
-        // File was saved by file_picker (desktop/web) - copy temp file to selected location
+      if (!kIsWeb) {
+        // Mobile/Desktop file operations
+        final tempDir = await getTemporaryDirectory();
+        final fileName = '${_deviceSerial}_credentials.txt';
+        final file = io.File('${tempDir.path}/$fileName');
+        await file.writeAsString(credentialsContent);
+        
+        // Try file_picker first for desktop
+        String? outputFile;
         try {
-          final savedFile = File(outputFile);
-          await file.copy(savedFile.path);
+          outputFile = await FilePicker.platform.saveFile(
+            dialogTitle: 'Save Device Credentials',
+            fileName: '${_deviceSerial}_credentials.txt',
+            type: FileType.custom,
+            allowedExtensions: ['txt'],
+          );
+        } catch (e) {
+          // File_picker may not be supported on all platforms, that's okay
+          print('File picker not available: $e');
+        }
+        
+        if (outputFile != null) {
+          // File was saved by file_picker (desktop) - copy temp file to selected location
+          try {
+            final savedFile = io.File(outputFile);
+            await file.copy(savedFile.path);
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -3887,21 +3909,39 @@ Generated: ${DateTime.now().toString().split('.')[0]}
               ),
             );
           }
+          }
+        } else {
+          // Fallback to share for Android/iOS
+          await Share.shareXFiles(
+            [XFile(file.path)],
+            text: 'Device Credentials for $_deviceSerial',
+            subject: 'Device Credentials',
+          );
+          
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Credentials shared successfully! Check your downloads folder.'),
+                backgroundColor: Colors.green,
+                duration: const Duration(seconds: 3),
+              ),
+            );
+          }
         }
       } else {
-        // Fallback to share for Android/iOS
-        await Share.shareXFiles(
-          [XFile(file.path)],
-          text: 'Device Credentials for $_deviceSerial',
-          subject: 'Device Credentials',
-        );
+        // Web: Use download approach
+        final blob = html.Blob([credentialsContent], 'text/plain');
+        final url = html.Url.createObjectUrlFromBlob(blob);
+        final anchor = html.AnchorElement(href: url)
+          ..setAttribute('download', '${_deviceSerial}_credentials.txt')
+          ..click();
+        html.Url.revokeObjectUrl(url);
         
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Credentials shared successfully! Check your downloads folder.'),
+            const SnackBar(
+              content: Text('Credentials downloaded'),
               backgroundColor: Colors.green,
-              duration: const Duration(seconds: 3),
             ),
           );
         }
@@ -4282,7 +4322,7 @@ Generated: ${DateTime.now().toString().split('.')[0]}
       if (_selectedImage != null) {
         _imageUrl = await _imageService.uploadDeviceImage(
           deviceId,
-          File(_selectedImage!.path),
+          _selectedImage!,
         );
       }
       
@@ -4490,99 +4530,131 @@ Generated: ${DateTime.now().toString().split('.')[0]}
       final uint8List = Uint8List.fromList(utf8.encode(code));
       
       // Save to temp directory first for fallback
-      final deviceType = _deviceType == 'other' ? _customDeviceType! : _deviceType!;
-      final tempDir = await getTemporaryDirectory();
-      final tempFileName = '${_deviceSerial}_${deviceType}_code.ino';
-      final tempFile = File('${tempDir.path}/$tempFileName');
-      await tempFile.writeAsString(code);
-      
-      // Try file_picker first for desktop/web
-      String? outputFile;
-      try {
-        outputFile = await FilePicker.platform.saveFile(
-          dialogTitle: 'Save ESP32 Code',
-          fileName: tempFileName,
-          type: FileType.custom,
-          allowedExtensions: ['ino'],
-        );
-      } catch (e) {
-        // File_picker may not be supported on all platforms, that's okay
-        print('File picker not available: $e');
-      }
-      
-      setState(() => _isUploading = false);
-      
-      // Hide loading snackbar
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      }
-      
-      File savedFile;
-      if (outputFile != null) {
-        // File was saved by file_picker (desktop/web) - copy temp file to selected location
+      if (!kIsWeb) {
+        final deviceType = _deviceType == 'other' ? _customDeviceType! : _deviceType!;
+        final tempDir = await getTemporaryDirectory();
+        final tempFileName = '${_deviceSerial}_${deviceType}_code.ino';
+        final tempFile = io.File('${tempDir.path}/$tempFileName');
+        await tempFile.writeAsString(code);
+        
+        // Try file_picker first for desktop
+        String? outputFile;
         try {
-          savedFile = File(outputFile);
-          await tempFile.copy(savedFile.path);
-          print('✅ File saved to: ${savedFile.path}');
-          
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('ESP32 code saved to: ${savedFile.path}'),
-                backgroundColor: Colors.green,
-                duration: const Duration(seconds: 3),
-              ),
-            );
-          }
+          outputFile = await FilePicker.platform.saveFile(
+            dialogTitle: 'Save ESP32 Code',
+            fileName: tempFileName,
+            type: FileType.custom,
+            allowedExtensions: ['ino'],
+          );
         } catch (e) {
-          print('Error copying file: $e');
-          savedFile = tempFile; // Fallback to temp file
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Error saving file: $e'),
-                backgroundColor: Colors.red,
-                duration: const Duration(seconds: 3),
-              ),
-            );
-          }
+          // File_picker may not be supported on all platforms, that's okay
+          print('File picker not available: $e');
         }
-      } else {
-        // Fallback to share for Android/iOS
-        await Share.shareXFiles(
-          [XFile(tempFile.path)],
-          text: 'ESP32 Code for ${_deviceModel ?? _deviceSerial}',
-          subject: 'ESP32 Arduino Code',
-        );
         
-        savedFile = tempFile; // Use temp file for navigation
+        setState(() => _isUploading = false);
         
+        // Hide loading snackbar
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('ESP32 code shared successfully! Check your downloads folder.'),
-              backgroundColor: Colors.green,
-              duration: const Duration(seconds: 3),
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        }
+        
+        io.File savedFile;
+        if (outputFile != null) {
+          // File was saved by file_picker (desktop) - copy temp file to selected location
+          try {
+            savedFile = io.File(outputFile);
+            await tempFile.copy(savedFile.path);
+            print('✅ File saved to: ${savedFile.path}');
+            
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('ESP32 code saved to: ${savedFile.path}'),
+                  backgroundColor: Colors.green,
+                  duration: const Duration(seconds: 3),
+                ),
+              );
+            }
+          } catch (e) {
+            print('Error copying file: $e');
+            savedFile = tempFile; // Fallback to temp file
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Error saving file: $e'),
+                  backgroundColor: Colors.red,
+                  duration: const Duration(seconds: 3),
+                ),
+              );
+            }
+          }
+        } else {
+          // Fallback to share for Android/iOS
+          await Share.shareXFiles(
+            [XFile(tempFile.path)],
+            text: 'ESP32 Code for ${_deviceModel ?? _deviceSerial}',
+            subject: 'ESP32 Arduino Code',
+          );
+          
+          savedFile = tempFile; // Use temp file for navigation
+        }
+        
+        // Navigate to success screen (mobile/desktop)
+        if (mounted) {
+          final selectedSensors = _selectedSensors.entries.where((e) => e.value).map((e) => e.key).toList();
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => DeviceCodeSuccessScreen(
+                filePath: savedFile.path,
+                deviceSerial: _deviceSerial!,
+                deviceModel: _deviceModel!,
+                selectedSensors: selectedSensors,
+              ),
             ),
           );
         }
-      }
-      
-      // Navigate to success screen with next steps
-      if (mounted) {
-        final selectedSensors = _selectedSensors.entries.where((e) => e.value).map((e) => e.key).toList();
+      } else {
+        // Web: Use download approach
+        final deviceType = _deviceType == 'other' ? _customDeviceType! : _deviceType!;
+        final tempFileName = '${_deviceSerial}_${deviceType}_code.ino';
         
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => DeviceCodeSuccessScreen(
-              filePath: savedFile.path,
-              deviceSerial: _deviceSerial!,
-              deviceModel: _deviceModel!,
-              selectedSensors: selectedSensors,
+        setState(() => _isUploading = false);
+        
+        if (mounted) {
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          
+          // Create download link for Web
+          final blob = html.Blob([code], 'text/plain');
+          final url = html.Url.createObjectUrlFromBlob(blob);
+          final anchor = html.AnchorElement(href: url)
+            ..setAttribute('download', tempFileName)
+            ..click();
+          html.Url.revokeObjectUrl(url);
+          
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('ESP32 code downloaded'),
+              backgroundColor: Colors.green,
             ),
-          ),
-        );
+          );
+        }
+        
+        // Navigate to success screen (Web)
+        if (mounted) {
+          final selectedSensors = _selectedSensors.entries.where((e) => e.value).map((e) => e.key).toList();
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => DeviceCodeSuccessScreen(
+                filePath: '', // No file path on Web since file is downloaded directly
+                deviceSerial: _deviceSerial!,
+                deviceModel: _deviceModel!,
+                selectedSensors: selectedSensors,
+              ),
+            ),
+          );
+        }
       }
     } catch (e) {
       setState(() => _isUploading = false);

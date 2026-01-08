@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'dart:io';
+import 'package:image_picker/image_picker.dart';
+import 'dart:typed_data';
 import '../../../core/constants/app_colors.dart';
 import '../../../data/models/device_model.dart';
 import '../../../state/devices/device_provider.dart';
@@ -38,7 +39,7 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
   
   // Device image
   String? _imageUrl;
-  File? _selectedImage;
+  XFile? _selectedImage;
   bool _isUploadingImage = false;
   
   // Loading states
@@ -324,14 +325,29 @@ class _DeviceConfigurationScreenState extends State<DeviceConfigurationScreen> {
               ),
               if (_selectedImage != null) ...[
                 const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: Image.file(
-                    _selectedImage!,
-                    width: 120,
-                    height: 120,
-                    fit: BoxFit.cover,
-                  ),
+                FutureBuilder<Uint8List?>(
+                  future: _selectedImage!.readAsBytes(),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const SizedBox(
+                        width: 120,
+                        height: 120,
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    if (snapshot.hasData && snapshot.data != null) {
+                      return ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: Image.memory(
+                          snapshot.data!,
+                          width: 120,
+                          height: 120,
+                          fit: BoxFit.cover,
+                        ),
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
                 ),
               ],
               const SizedBox(height: 16),
