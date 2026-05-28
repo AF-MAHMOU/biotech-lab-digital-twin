@@ -20,8 +20,11 @@ try {
   const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT.trim();
   const serviceAccount = JSON.parse(serviceAccountJson);
   
-  // Get database URL from environment or use default
-  let databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+  // Get database URL from environment
+  let databaseURL = process.env.FIREBASE_DATABASE_URL;
+  if (!databaseURL || databaseURL.trim() === '') {
+    throw new Error('FIREBASE_DATABASE_URL environment variable is not set');
+  }
   
   // Clean up the URL - remove quotes, whitespace, trailing slashes, and newlines
   databaseURL = databaseURL

@@ -9,8 +9,11 @@ try {
 
   const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
   
-  // Get database URL from environment or use default
-  let databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+  // Get database URL from environment
+  let databaseURL = process.env.FIREBASE_DATABASE_URL;
+  if (!databaseURL || databaseURL.trim() === '') {
+    throw new Error('FIREBASE_DATABASE_URL environment variable is not set');
+  }
   
   // Clean up the URL - remove quotes, whitespace, trailing slashes, and newlines
   databaseURL = databaseURL
@@ -36,7 +39,7 @@ try {
       credential: admin.credential.cert(serviceAccount),
       databaseURL: databaseURL,
     });
-    console.log('✅ Firebase Admin initialized with service account: predictive-maintenance-bot');
+    console.log('✅ Firebase Admin initialized with service account credentials');
   }
 } catch (error) {
   console.error('❌ Failed to initialize Firebase Admin:', error.message);

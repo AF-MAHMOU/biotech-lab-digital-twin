@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../state/auth/auth_provider.dart';
 import '../../../data/models/device_model.dart';
 
@@ -306,9 +307,9 @@ const char* ssid = "$wifiSSID";
 const char* password = "$wifiPassword";
 
 // Firebase Configuration
-#define FIREBASE_HOST "biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app"
-#define FIREBASE_PROJECT_ID "biotech-lab-digital-twin"
-#define FIREBASE_API_KEY "REMOVED_FIREBASE_API_KEY"
+#define FIREBASE_HOST "${AppConstants.firebaseDatabaseUrl.replaceFirst('https://', '').replaceAll(RegExp(r'/+$'), '')}"
+#define FIREBASE_PROJECT_ID "${AppConstants.firebaseProjectId}"
+#define FIREBASE_API_KEY "${AppConstants.firebaseApiKey}"
 
 // Device Authentication Credentials
 // NOTE: Device email includes orgId prefix for global uniqueness in multi-org structure

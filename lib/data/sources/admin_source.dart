@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/user_model.dart';
+import '../../core/constants/app_constants.dart';
 
 class AdminSource {
-  static const String _baseUrl = 'https://us-central1-biotech-lab-digital-twin.cloudfunctions.net';
+  static String get _baseUrl => AppConstants.cloudFunctionsBaseUrl;
   
   // Firebase Admin SDK service account key - MOVED TO ENVIRONMENT VARIABLES
   // This file should NEVER contain actual private keys in production!
@@ -42,8 +43,11 @@ class AdminSource {
     };
 
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    if (AppConstants.adminServiceAccountEmail.trim().isEmpty) {
+      throw Exception('ADMIN_SERVICE_ACCOUNT_EMAIL is not configured');
+    }
     final payload = {
-      'iss': 'REMOVED_SERVICE_ACCOUNT_EMAIL',
+      'iss': AppConstants.adminServiceAccountEmail,
       'scope': 'https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/identitytoolkit',
       'aud': 'https://oauth2.googleapis.com/token',
       'exp': now + 3600,
@@ -58,6 +62,9 @@ class AdminSource {
   /// Change user role using Firebase Admin SDK
   Future<bool> changeUserRole(String userId, String newRole) async {
     try {
+      if (_baseUrl.trim().isEmpty) {
+        throw Exception('CLOUD_FUNCTIONS_BASE_URL is not configured');
+      }
       // For now, we'll use a Cloud Function approach
       // You'll need to deploy a Cloud Function that handles role changes
       
@@ -82,6 +89,9 @@ class AdminSource {
   /// Get all users (for owner management)
   Future<List<UserModel>> getAllUsers() async {
     try {
+      if (_baseUrl.trim().isEmpty) {
+        throw Exception('CLOUD_FUNCTIONS_BASE_URL is not configured');
+      }
       final response = await http.get(
         Uri.parse('$_baseUrl/getAllUsers'),
         headers: {

@@ -24,12 +24,16 @@ if (!admin.apps.length) {
 
 const db = admin.database();
 
-// Gmail configuration (store in environment variables or Firebase config)
-const GMAIL_USER = 'REMOVED_GMAIL_USER';
-const GMAIL_APP_PASSWORD = 'REMOVED_GMAIL_APP_PASSWORD'; // App password without spaces
-// If you want to use custom recipients instead of all users, set this array
-// Otherwise, the function will fetch all users from Firebase
-const CUSTOM_RECIPIENTS = null; // Set to null to send to all users, or provide array like ['email1@example.com', 'email2@example.com']
+// Gmail configuration from environment variables
+const GMAIL_USER = process.env.GMAIL_USER;
+const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD;
+const CUSTOM_RECIPIENTS = process.env.REPORT_RECIPIENTS
+  ? process.env.REPORT_RECIPIENTS.split(',').map((email) => email.trim()).filter(Boolean)
+  : null;
+
+if (!GMAIL_USER || !GMAIL_APP_PASSWORD) {
+  throw new Error('Missing GMAIL_USER or GMAIL_APP_PASSWORD environment variable');
+}
 
 /**
  * Scheduled function that runs every Monday at 8 AM UTC

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../data/sources/rtdb_source.dart';
 import '../../../data/models/device_model.dart';
 import '../../../state/auth/auth_provider.dart' as app_auth;
@@ -538,7 +539,7 @@ class _AddDeviceWizardScreenState extends State<AddDeviceWizardScreen> with Tick
           // Serial Number (Required) - First field
           _buildTextFieldWithHelp(
             label: 'Serial Number',
-            hint: 'e.g., 20220000007549',
+            hint: 'e.g., DEVICE_SERIAL_001',
             value: _deviceSerial,
             onChanged: (value) {
               setState(() {
@@ -4726,9 +4727,9 @@ const char* ssid = "${_wifiSSID ?? 'Your_WiFi_SSID'}";
 const char* password = "${_wifiPassword ?? 'Your_WiFi_Password'}";
 
 // Firebase Configuration
-#define FIREBASE_HOST "biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app"
-#define FIREBASE_PROJECT_ID "biotech-lab-digital-twin"
-#define FIREBASE_API_KEY "REMOVED_FIREBASE_API_KEY"
+#define FIREBASE_HOST "${AppConstants.firebaseDatabaseUrl.replaceFirst('https://', '').replaceAll(RegExp(r'/+$'), '')}"
+#define FIREBASE_PROJECT_ID "${AppConstants.firebaseProjectId}"
+#define FIREBASE_API_KEY "${AppConstants.firebaseApiKey}"
 
 // Device Authentication Credentials
 // NOTE: Device email includes orgId prefix for global uniqueness in multi-org structure

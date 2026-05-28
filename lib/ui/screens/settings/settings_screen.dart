@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'package:video_player/video_player.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/theme_utils.dart';
@@ -1903,9 +1903,9 @@ class _TutorialVideoDialog extends StatefulWidget {
 }
 
 class _TutorialVideoDialogState extends State<_TutorialVideoDialog> {
-  YoutubePlayerController? _controller;
+  VideoPlayerController? _controller;
   bool _isLoading = true;
-  static const String _youtubeVideoUrl = 'https://www.youtube.com/watch?v=rWnG_lsKEm0';
+  static const String _tutorialVideoAsset = 'assets/videos/tutorial.mp4';
 
   @override
   void initState() {
@@ -1915,26 +1915,10 @@ class _TutorialVideoDialogState extends State<_TutorialVideoDialog> {
 
   Future<void> _initializeVideo() async {
     try {
-      // Extract video ID from YouTube URL
-      final videoId = YoutubePlayer.convertUrlToId(_youtubeVideoUrl);
-      
-      if (videoId == null) {
-        throw Exception('Invalid YouTube URL: $_youtubeVideoUrl');
-      }
-      
-      print('🎬 Initializing YouTube video: $videoId');
-      
-      _controller = YoutubePlayerController(
-        initialVideoId: videoId,
-        flags: const YoutubePlayerFlags(
-          autoPlay: true,
-          mute: false,
-          enableCaption: false,
-          loop: false,
-        ),
-      );
-      
-      print('✅ YouTube player initialized');
+      _controller = VideoPlayerController.asset(_tutorialVideoAsset);
+      await _controller!.initialize();
+      await _controller!.setLooping(false);
+      await _controller!.play();
       
       if (mounted) {
         setState(() {
@@ -1945,7 +1929,7 @@ class _TutorialVideoDialogState extends State<_TutorialVideoDialog> {
         _controller!.addListener(_videoListener);
       }
     } catch (e) {
-      print('❌ Error initializing YouTube video: $e');
+      print('❌ Error initializing tutorial video: $e');
       if (mounted) {
         setState(() {
           _isLoading = false;
@@ -1962,9 +1946,11 @@ class _TutorialVideoDialogState extends State<_TutorialVideoDialog> {
 
   void _videoListener() {
     if (_controller != null) {
-      final playerState = _controller!.value.playerState;
-      // Video completed
-      if (playerState == PlayerState.ended) {
+      final value = _controller!.value;
+      if (value.isInitialized &&
+          !value.isPlaying &&
+          value.position >= value.duration &&
+          value.duration > Duration.zero) {
         _closeDialog();
       }
     }
@@ -1996,7 +1982,7 @@ class _TutorialVideoDialogState extends State<_TutorialVideoDialog> {
       insetPadding: EdgeInsets.zero,
       child: Stack(
         children: [
-          // YouTube video player
+          // Tutorial video player
           if (_isLoading)
             Container(
               color: Colors.black,
@@ -2018,8 +2004,9 @@ class _TutorialVideoDialogState extends State<_TutorialVideoDialog> {
                     final screenWidth = constraints.maxWidth;
                     final screenHeight = constraints.maxHeight;
                     
-                    // Calculate aspect ratio - prefer 16:9 for landscape, but fill width
-                    double aspectRatio = 16 / 9; // Default YouTube aspect ratio
+                    double aspectRatio = _controller!.value.isInitialized
+                        ? _controller!.value.aspectRatio
+                        : 16 / 9;
                     
                     // If screen is portrait, use portrait-friendly aspect ratio
                     if (screenHeight > screenWidth) {
@@ -2031,17 +2018,7 @@ class _TutorialVideoDialogState extends State<_TutorialVideoDialog> {
                       width: screenWidth,
                       child: AspectRatio(
                         aspectRatio: aspectRatio,
-                        child: YoutubePlayer(
-                          controller: _controller!,
-                          showVideoProgressIndicator: true,
-                          progressIndicatorColor: AppColors.primary,
-                          progressColors: ProgressBarColors(
-                            playedColor: AppColors.primary,
-                            handleColor: AppColors.primary,
-                            bufferedColor: AppColors.primary.withOpacity(0.3),
-                            backgroundColor: Colors.grey.withOpacity(0.3),
-                          ),
-                        ),
+                        child: VideoPlayer(_controller!),
                       ),
                     );
                   },
@@ -2087,7 +2064,7 @@ class _TutorialVideoDialogState extends State<_TutorialVideoDialog> {
             ),
           ),
           
-          // YouTube player has built-in controls, no need for custom controls
+          // Keep controls minimal for tutorial playback
         ],
       ),
     );

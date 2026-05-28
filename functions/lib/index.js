@@ -3,38 +3,15 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.checkLogicalAlerts = void 0;
 const functions = require("firebase-functions");
 const admin = require("firebase-admin");
-const fs = require("fs");
-const path = require("path");
 // Initialize Firebase Admin SDK
-// When deployed to Firebase Functions, uses default credentials automatically
-// For local testing, can use service account file if available
+// Uses default credentials in Firebase Functions and FIREBASE_DATABASE_URL from env.
 if (!admin.apps.length) {
-    try {
-        // Try to use service account file (for local development/testing)
-        const serviceAccountPath = path.join(__dirname, '../biotech-lab-digital-twin-d9ea04e91554.json');
-        if (fs.existsSync(serviceAccountPath)) {
-            const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8'));
-            admin.initializeApp({
-                credential: admin.credential.cert(serviceAccount),
-                databaseURL: 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app',
-            });
-            console.log('✅ Firebase Admin initialized with service account: logical-alerts-bot');
-        }
-        else {
-            // Use default credentials (works in deployed Functions environment)
-            admin.initializeApp({
-                databaseURL: 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app',
-            });
-            console.log('✅ Firebase Admin initialized with default credentials');
-        }
+    const databaseURL = process.env.FIREBASE_DATABASE_URL;
+    if (!databaseURL) {
+        throw new Error('Missing FIREBASE_DATABASE_URL environment variable');
     }
-    catch (error) {
-        // Fallback to default initialization
-        admin.initializeApp({
-            databaseURL: 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app',
-        });
-        console.log('✅ Firebase Admin initialized with default credentials (fallback)');
-    }
+    admin.initializeApp({ databaseURL });
+    console.log('✅ Firebase Admin initialized');
 }
 /**
  * Scheduled function that runs every 5 minutes to check for logical alert conditions

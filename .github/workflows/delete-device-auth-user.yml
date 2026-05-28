@@ -7,7 +7,7 @@ on:
   workflow_dispatch: # Also allow manual triggering
     inputs:
       device_email:
-        description: 'Device email to delete (e.g., 20220000007549@lab.local) - Leave empty to process pending queue'
+        description: 'Device email to delete (e.g., your-device-id@lab.local) - Leave empty to process pending queue'
         required: false
         type: string
 

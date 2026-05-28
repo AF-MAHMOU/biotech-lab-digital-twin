@@ -1,20 +1,33 @@
 class AppConstants {
-  // Firebase Configuration
-  static const String firebaseApiKey = "REMOVED_FIREBASE_API_KEY";
-  static const String firebaseAuthDomain = "biotech-lab-digital-twin.firebaseapp.com";
-  static const String firebaseDatabaseUrl = "https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app";
-  static const String firebaseProjectId = "biotech-lab-digital-twin";
-  static const String firebaseStorageBucket = "biotech-lab-digital-twin.firebasestorage.app";
-  static const String firebaseMessagingSenderId = "487853760647";
-  static const String firebaseAppId = "1:487853760647:web:7bcb72ad0bc360ac535822";
-  static const String firebaseMeasurementId = "G-6K4EM038GJ";
+  // Firebase configuration (set via --dart-define)
+  static const String firebaseApiKey =
+      String.fromEnvironment('FIREBASE_API_KEY', defaultValue: '');
+  static const String firebaseAuthDomain =
+      String.fromEnvironment('FIREBASE_AUTH_DOMAIN', defaultValue: '');
+  static const String firebaseDatabaseUrl =
+      String.fromEnvironment('FIREBASE_DATABASE_URL', defaultValue: '');
+  static const String firebaseProjectId =
+      String.fromEnvironment('FIREBASE_PROJECT_ID', defaultValue: '');
+  static const String firebaseStorageBucket =
+      String.fromEnvironment('FIREBASE_STORAGE_BUCKET', defaultValue: '');
+  static const String firebaseMessagingSenderId =
+      String.fromEnvironment('FIREBASE_MESSAGING_SENDER_ID', defaultValue: '');
+  static const String firebaseAppId =
+      String.fromEnvironment('FIREBASE_APP_ID', defaultValue: '');
+  static const String firebaseMeasurementId =
+      String.fromEnvironment('FIREBASE_MEASUREMENT_ID', defaultValue: '');
 
-  // Device IDs
-  static const String freezerDeviceId = "9xlWS3FcbndS8B9SPrrka3dweD12";
-  static const String incubatorDeviceId = "SXL90OgtnvVaySjf0uZAmxDN7503";
-  
-  // Owner UUID
-  static const String ownerUuid = "MI9BTPUws8W6opDLnbo2SA0PcO73";
+  // Optional app-specific identifiers (also configurable via --dart-define)
+  static const String freezerDeviceId =
+      String.fromEnvironment('DEFAULT_FREEZER_DEVICE_ID', defaultValue: '');
+  static const String incubatorDeviceId =
+      String.fromEnvironment('DEFAULT_INCUBATOR_DEVICE_ID', defaultValue: '');
+  static const String ownerUuid =
+      String.fromEnvironment('DEFAULT_OWNER_UUID', defaultValue: '');
+  static const String cloudFunctionsBaseUrl =
+      String.fromEnvironment('CLOUD_FUNCTIONS_BASE_URL', defaultValue: '');
+  static const String adminServiceAccountEmail =
+      String.fromEnvironment('ADMIN_SERVICE_ACCOUNT_EMAIL', defaultValue: '');
 
   // User Roles
   static const String roleOwner = 'owner';

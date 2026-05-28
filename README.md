@@ -61,6 +61,8 @@ lib/
 
 ## 🚀 Getting Started
 
+Before publishing publicly, follow `docs/PUBLIC_RELEASE_CHECKLIST.md`.
+
 ### Prerequisites
 - Flutter SDK (3.0+)
 - Dart SDK (3.0+)
@@ -80,15 +82,24 @@ lib/
    flutter pub get
    ```
 
-3. **Firebase Configuration**
-   - Create a Firebase project
-   - Enable Authentication, Realtime Database, and Cloud Messaging
-   - Download `google-services.json` and place it in `android/app/`
-   - Update Firebase configuration in `lib/core/constants/app_constants.dart`
+3. **Environment Configuration**
+   - Copy `.env.example` and fill your project-specific values.
+   - Set Firebase values through `--dart-define` when running/building the app.
+   - Keep Firebase service account JSON and mobile Firebase config files local only.
 
 4. **Run the application**
    ```bash
-   flutter run
+   flutter run \
+     --dart-define=FIREBASE_API_KEY=... \
+     --dart-define=FIREBASE_AUTH_DOMAIN=... \
+     --dart-define=FIREBASE_DATABASE_URL=... \
+     --dart-define=FIREBASE_PROJECT_ID=... \
+     --dart-define=FIREBASE_STORAGE_BUCKET=... \
+     --dart-define=FIREBASE_MESSAGING_SENDER_ID=... \
+     --dart-define=FIREBASE_APP_ID=... \
+     --dart-define=FIREBASE_MEASUREMENT_ID=... \
+     --dart-define=CLOUD_FUNCTIONS_BASE_URL=... \
+     --dart-define=ADMIN_SERVICE_ACCOUNT_EMAIL=...
    ```
 
 ### Building for Production
@@ -106,13 +117,11 @@ flutter build appbundle --release
 ## 🔧 Configuration
 
 ### Firebase Setup
-1. Create a new Firebase project
-2. Enable the following services:
-   - Authentication (Email/Password)
-   - Realtime Database
-   - Cloud Messaging
-3. Configure security rules for your database
-4. Update API keys in the configuration files
+1. Create a new Firebase project.
+2. Enable Authentication (Email/Password), Realtime Database, and Cloud Messaging.
+3. Configure your security rules.
+4. Pass all Firebase values through `--dart-define` (no hardcoded credentials in source).
+5. For CI jobs/functions, use repository secrets and environment variables only.
 
 ### IoT Device Integration
 The app connects to IoT devices through Firebase Realtime Database, supporting real-time data streaming from laboratory equipment. Devices send telemetry data including temperature, humidity, pressure, gas levels, and battery status.
@@ -170,7 +179,8 @@ The app connects to IoT devices through Firebase Realtime Database, supporting r
 ## 🔒 Security
 
 ### Data Protection
-- All sensitive files are excluded from version control
+- Secrets and environment-specific values are injected at runtime/build-time
+- Sensitive files are excluded from version control
 - Firebase security rules implemented
 - Role-based access control
 - Secure credential storage
@@ -234,7 +244,7 @@ Devices should send JSON data to Firebase Realtime Database in the following str
 
 ### Firebase Database Structure
 ```
-biotech-lab-digital-twin/
+your-project-id/
 ├── devices/
 │   ├── {deviceId}/
 │   │   ├── name: "Incubator"

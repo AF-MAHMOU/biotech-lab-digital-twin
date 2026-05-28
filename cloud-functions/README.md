@@ -64,7 +64,7 @@ This Cloud Function automatically deletes the device's Firebase Auth user when t
 - **Type:** Callable HTTPS function
 - **Authentication:** Required (user must be authenticated)
 - **Authorization:** Only admin/owner roles can call this function
-- **Input:** `{ email: string }` - Device email (e.g., `20220000007549@lab.local`)
+- **Input:** `{ email: string }` - Device email (e.g., `your-device-id@lab.local`)
 - **Output:** `{ success: boolean, email: string, uid?: string }`
 
 ## Security
@@ -151,9 +151,10 @@ firebase deploy --only functions:weeklyAlertReport
 - `nodemailer` package installed
 
 **Configuration:**
-- Gmail credentials are hardcoded in the function (should be moved to environment variables in production)
-- Email: `REMOVED_GMAIL_USER`
-- Recipients can be configured in the `REPORT_RECIPIENTS` array
+- Configure credentials via environment variables:
+  - `GMAIL_USER`
+  - `GMAIL_APP_PASSWORD`
+  - `REPORT_RECIPIENTS` (comma-separated, optional)
 
 **Email Report Includes:**
 - Statistics: Total alerts, Critical/Warning counts, Active/Acknowledged/Closed counts

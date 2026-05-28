@@ -1,21 +1,22 @@
 import 'package:firebase_core/firebase_core.dart';
+import '../core/constants/app_constants.dart';
 
 class FirebaseConfig {
-  static const String apiKey = "REMOVED_FIREBASE_API_KEY";
-  static const String authDomain = "biotech-lab-digital-twin.firebaseapp.com";
-  static const String databaseURL = "https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app";
-  static const String projectId = "biotech-lab-digital-twin";
-  static const String storageBucket = "biotech-lab-digital-twin.firebasestorage.app";
-  static const String messagingSenderId = "487853760647";
-  static const String appId = "1:487853760647:web:7bcb72ad0bc360ac535822";
-  static const String measurementId = "G-6K4EM038GJ";
+  static const String apiKey = AppConstants.firebaseApiKey;
+  static const String authDomain = AppConstants.firebaseAuthDomain;
+  static const String databaseURL = AppConstants.firebaseDatabaseUrl;
+  static const String projectId = AppConstants.firebaseProjectId;
+  static const String storageBucket = AppConstants.firebaseStorageBucket;
+  static const String messagingSenderId = AppConstants.firebaseMessagingSenderId;
+  static const String appId = AppConstants.firebaseAppId;
+  static const String measurementId = AppConstants.firebaseMeasurementId;
 
   // Device IDs
-  static const String freezerDeviceId = "9xlWS3FcbndS8B9SPrrka3dweD12";
-  static const String incubatorDeviceId = "SXL90OgtnvVaySjf0uZAmxDN7503";
-  
+  static const String freezerDeviceId = AppConstants.freezerDeviceId;
+  static const String incubatorDeviceId = AppConstants.incubatorDeviceId;
+
   // Owner UUID
-  static const String ownerUuid = "MI9BTPUws8W6opDLnbo2SA0PcO73";
+  static const String ownerUuid = AppConstants.ownerUuid;
 
   static FirebaseOptions get firebaseOptions => const FirebaseOptions(
     apiKey: apiKey,

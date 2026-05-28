@@ -53,8 +53,8 @@ cd github-actions/logical-alerts
 npm install
 
 # Set environment variables
-export FIREBASE_SERVICE_ACCOUNT='{"type":"service_account",...}'
-export FIREBASE_DATABASE_URL='https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app'
+export FIREBASE_SERVICE_ACCOUNT=<SERVICE_ACCOUNT_JSON>
+export FIREBASE_DATABASE_URL=<RTDB_URL>
 
 # Run the script
 node index.js
@@ -67,10 +67,10 @@ The `LOGICAL_ALERTS_BOT` secret should be the **entire JSON content**:
 ```json
 {
   "type": "removed_service_account",
-  "project_id": "biotech-lab-digital-twin",
+  "project_id": "your-project-id",
   "private_key_id": "...",
-  "private_key_removed": "REMOVED_PRIVATE_KEY_BEGIN\n...\nREMOVED_PRIVATE_KEY_END\n",
-  "client_email_removed": "logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com",
+  "private_key_removed": "<redacted-private-key>",
+  "client_email_removed": "your-service-account@your-project-id.iam.gserviceaccount.com",
   ...
 }
 ```
@@ -82,7 +82,7 @@ The `LOGICAL_ALERTS_BOT` secret should be the **entire JSON content**:
 When the script runs successfully, you'll see:
 
 ```
-✅ Firebase Admin initialized with service account: logical-alerts-bot
+✅ Firebase Admin initialized with service account credentials
 🔍 Logical alerts cron started
 📊 Found X devices
 ✅ Logical alerts cron finished

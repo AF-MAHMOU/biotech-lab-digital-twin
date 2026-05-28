@@ -9,7 +9,7 @@ This GitHub Action runs every 5 minutes to check for logical alert conditions ac
 Make sure you have these secrets configured in your GitHub repository:
 
 - **`LOGICAL_ALERTS_BOT`**: The full JSON content of your service account key
-- **`FIREBASE_DATABASE_URL`**: Your Firebase Realtime Database URL (e.g., `https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app`)
+- **`FIREBASE_DATABASE_URL`**: Your Firebase Realtime Database URL (e.g., `https://your-project-default-rtdb.<region>.firebasedatabase.app`)
 
 ### 2. Installation
 
@@ -23,8 +23,8 @@ npm install
 ### 3. Local Testing
 
 ```bash
-export FIREBASE_SERVICE_ACCOUNT='{"type":"service_account",...}'
-export FIREBASE_DATABASE_URL='https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app'
+export FIREBASE_SERVICE_ACCOUNT=<SERVICE_ACCOUNT_JSON>
+export FIREBASE_DATABASE_URL=<RTDB_URL>
 node index.js
 ```
 

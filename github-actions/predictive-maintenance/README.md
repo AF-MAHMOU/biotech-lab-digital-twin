@@ -72,7 +72,7 @@ To update thresholds, modify `device-config.js` and both services will use the n
 
 3. Test locally (optional):
    ```bash
-   FIREBASE_SERVICE_ACCOUNT='...' FIREBASE_DATABASE_URL='...' node index.js
+   FIREBASE_SERVICE_ACCOUNT=<SERVICE_ACCOUNT_JSON> FIREBASE_DATABASE_URL=<RTDB_URL> node index.js
    ```
 
 ## Analysis Period

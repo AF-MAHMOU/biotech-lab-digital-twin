@@ -8,8 +8,11 @@ try {
 
   const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
   
-  // Get database URL from environment or use default
-  let databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+  // Get database URL from environment
+  let databaseURL = process.env.FIREBASE_DATABASE_URL;
+  if (!databaseURL || databaseURL.trim() === '') {
+    throw new Error('FIREBASE_DATABASE_URL environment variable is not set');
+  }
   
   // Clean up the URL - remove quotes, whitespace, trailing slashes, and newlines
   databaseURL = databaseURL
@@ -35,7 +38,7 @@ try {
       credential: admin.credential.cert(serviceAccount),
       databaseURL: databaseURL,
     });
-    console.log('✅ Firebase Admin initialized with service account: logs-generation-bot');
+    console.log('✅ Firebase Admin initialized with service account credentials');
   }
 } catch (error) {
   console.error('❌ Failed to initialize Firebase Admin:', error.message);
@@ -267,7 +270,7 @@ async function getTimeseriesData(deviceId, startTime, endTime, organizationId) {
     const entries = [];
     
     // Flatten the nested structure: timeseries/{deviceId}/{YYYYMMDD}/{HHmm}/...
-    // Example: timeseries/20220000007549/20251116/0751/...
+    // Example: timeseries/{deviceId}/{YYYYMMDD}/{HHmm}/...
     for (const dateKey in data) {
       // dateKey is in format "YYYYMMDD" (e.g., "20251116")
       const dateData = data[dateKey];

@@ -32,22 +32,25 @@ ehthumbs.db
 Thumbs.db
 
 # Firebase Keys (for security)
-biotech-lab-digital-twin-firebase-adminsdk-*.json
 firebase-adminsdk-*.json
-biotech-lab-digital-twin-d9ea04e91554.json
-functions/biotech-lab-digital-twin-d9ea04e91554.json
+*-firebase-adminsdk-*.json
+*service-account*.json
+functions/*service-account*.json
 
 # Build artifacts
 build/
 dist/
 
 # Exported database files
-biotech-lab-digital-twin-default-rtdb-export*.json
+*-default-rtdb-export*.json
 
 # Environment variables
 .env
 .env.local
 .env.production
+.env.*
+!.env.example
+!.env.template
 
 # Logs
 *.log
@@ -65,3 +68,7 @@ __pycache__/
 # Google Drive API credentials (sensitive)
 credentials.json
 token.json
+
+# Firebase client config (keep local only)
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist

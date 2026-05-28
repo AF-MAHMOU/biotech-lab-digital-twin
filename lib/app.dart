@@ -9,10 +9,62 @@ import 'services/theme_service.dart';
 import 'ui/screens/splash_screen.dart';
 
 class BiotechLabApp extends StatelessWidget {
-  const BiotechLabApp({super.key});
+  final bool firebaseReady;
+  final String? bootstrapError;
+
+  const BiotechLabApp({
+    super.key,
+    this.firebaseReady = true,
+    this.bootstrapError,
+  });
 
   @override
   Widget build(BuildContext context) {
+    if (!firebaseReady) {
+      return MaterialApp(
+        title: AppText.appName,
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: AppColors.background,
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.warning_amber_rounded, size: 64, color: AppColors.error),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Missing Firebase Configuration',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Run the app with required --dart-define Firebase values.',
+                    style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+                    textAlign: TextAlign.center,
+                  ),
+                  if (bootstrapError != null && bootstrapError!.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      bootstrapError!,
+                      style: const TextStyle(fontSize: 12, color: AppColors.error),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) {
@@ -88,7 +140,7 @@ class BiotechLabApp extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
-          cardTheme: CardTheme(
+          cardTheme: CardThemeData(
             elevation: 2,
             color: AppColors.cardBackground,
             shape: RoundedRectangleBorder(
@@ -183,7 +235,7 @@ class BiotechLabApp extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
-          cardTheme: CardTheme(
+          cardTheme: CardThemeData(
             elevation: 2,
             color: AppColors.darkCardBackground,
             shape: RoundedRectangleBorder(

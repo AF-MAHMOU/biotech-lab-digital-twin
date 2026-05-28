@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
 import '../../core/constants/app_colors.dart';
 
 class TutorialVideoOverlay extends StatefulWidget {
@@ -22,9 +22,10 @@ class TutorialVideoOverlay extends StatefulWidget {
 }
 
 class _TutorialVideoOverlayState extends State<TutorialVideoOverlay> {
-  YoutubePlayerController? _controller;
+  VideoPlayerController? _controller;
   bool _hasSeenTutorial = false;
   bool _isLoading = true;
+  bool _isCompleting = false;
 
   @override
   void initState() {
@@ -54,37 +55,34 @@ class _TutorialVideoOverlayState extends State<TutorialVideoOverlay> {
 
   Future<void> _initializeVideo() async {
     try {
-      // Extract video ID from YouTube URL
-      final videoId = YoutubePlayer.convertUrlToId(widget.videoUrl);
-      
-      if (videoId == null) {
-        throw Exception('Invalid YouTube URL: ${widget.videoUrl}');
+      final source = widget.videoUrl.trim();
+      if (source.isEmpty) {
+        throw Exception('Video source is empty');
       }
-      
-      print('🎬 Initializing YouTube video: $videoId');
-      
-      _controller = YoutubePlayerController(
-        initialVideoId: videoId,
-        flags: const YoutubePlayerFlags(
-          autoPlay: true,
-          mute: false,
-          enableCaption: false,
-          loop: false,
-        ),
-      );
-      
-      print('✅ YouTube player initialized');
+
+      if (source.startsWith('http://') || source.startsWith('https://')) {
+        if (!source.toLowerCase().endsWith('.mp4')) {
+          throw Exception('Only direct .mp4 URLs are supported');
+        }
+        _controller = VideoPlayerController.networkUrl(Uri.parse(source));
+      } else if (source.toLowerCase().endsWith('.mp4')) {
+        _controller = VideoPlayerController.asset(source);
+      } else {
+        throw Exception('Unsupported video source: $source');
+      }
+
+      await _controller!.initialize();
+      await _controller!.setLooping(false);
+      _controller!.addListener(_videoListener);
+      await _controller!.play();
       
       if (mounted) {
         setState(() {
           _isLoading = false;
         });
-        
-        // Listen for video completion
-        _controller!.addListener(_videoListener);
       }
     } catch (e) {
-      print('❌ Error initializing YouTube video: $e');
+      print('❌ Error initializing tutorial video: $e');
       if (mounted) {
         setState(() {
           _isLoading = false;
@@ -99,21 +97,22 @@ class _TutorialVideoOverlayState extends State<TutorialVideoOverlay> {
   }
 
   void _videoListener() {
-    if (_controller != null) {
-      final playerState = _controller!.value.playerState;
-      // Video completed
-      if (playerState == PlayerState.ended) {
-        _onVideoComplete();
-      }
+    final controller = _controller;
+    if (controller == null || _isCompleting) return;
+
+    final value = controller.value;
+    if (!value.isInitialized || value.duration <= Duration.zero) return;
+    if (!value.isPlaying && value.position >= value.duration) {
+      _onVideoComplete();
     }
   }
 
   Future<void> _onVideoComplete() async {
-    if (_controller != null) {
-      _controller!.removeListener(_videoListener);
-      _controller!.dispose();
-      _controller = null;
-    }
+    if (_isCompleting) return;
+    _isCompleting = true;
+    _controller?.removeListener(_videoListener);
+    await _controller?.dispose();
+    _controller = null;
     if (!widget.forceShow) {
       await _markTutorialAsSeen();
     }
@@ -127,9 +126,9 @@ class _TutorialVideoOverlayState extends State<TutorialVideoOverlay> {
 
   Future<void> _onSkipPressed() async {
     if (_controller != null) {
-      _controller!.pause();
+      await _controller!.pause();
       _controller!.removeListener(_videoListener);
-      _controller!.dispose();
+      await _controller!.dispose();
       _controller = null;
     }
     if (!widget.forceShow) {
@@ -175,7 +174,7 @@ class _TutorialVideoOverlayState extends State<TutorialVideoOverlay> {
     }
 
     // Show video overlay
-    if (_controller == null) {
+    if (_controller == null || !_controller!.value.isInitialized) {
       return const SizedBox.shrink();
     }
 
@@ -211,8 +210,7 @@ class _TutorialVideoOverlayState extends State<TutorialVideoOverlay> {
               final screenWidth = constraints.maxWidth;
               final screenHeight = constraints.maxHeight;
               
-              // Calculate aspect ratio - prefer 16:9 for landscape, but fill width
-              double aspectRatio = 16 / 9; // Default YouTube aspect ratio
+              double aspectRatio = _controller!.value.aspectRatio;
               
               // If screen is portrait, use portrait-friendly aspect ratio
               if (screenHeight > screenWidth) {
@@ -224,17 +222,7 @@ class _TutorialVideoOverlayState extends State<TutorialVideoOverlay> {
                 width: screenWidth,
                 child: AspectRatio(
                   aspectRatio: aspectRatio,
-                  child: YoutubePlayer(
-                    controller: _controller!,
-                    showVideoProgressIndicator: true,
-                    progressIndicatorColor: AppColors.primary,
-                    progressColors: ProgressBarColors(
-                      playedColor: AppColors.primary,
-                      handleColor: AppColors.primary,
-                      bufferedColor: AppColors.primary.withOpacity(0.3),
-                      backgroundColor: Colors.grey.withOpacity(0.3),
-                    ),
-                  ),
+                  child: VideoPlayer(_controller!),
                 ),
               );
             },
@@ -279,7 +267,7 @@ class _TutorialVideoOverlayState extends State<TutorialVideoOverlay> {
           ),
         ),
         
-        // YouTube player has built-in controls, so we don't need custom controls
+        // Keep controls minimal for tutorial playback
       ],
     );
   }

@@ -1225,14 +1225,10 @@ class _LogsScreenState extends State<LogsScreen> {
 
   String _getDeviceName(String deviceId) {
     switch (deviceId) {
-      case '20220000001994':
+      case AppConstants.incubatorDeviceId:
         return 'Incubator (BINDER CB 170)';
-      case '20220000007549':
+      case AppConstants.freezerDeviceId:
         return 'Freezer (BINDER UF V 500)';
-      case 'SXL90OgtnvVaySjf0uZAmxDN7503':
-        return 'Incubator';
-      case '9xlWS3FcbndS8B9SPrrka3dweD12':
-        return 'Freezer';
       default:
         return 'Unknown Device';
     }

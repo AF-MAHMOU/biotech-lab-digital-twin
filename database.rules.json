@@ -159,7 +159,7 @@
           
           "$deviceId": {
             // Members or service accounts can read device data
-            ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
+            ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@your-project-id.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@your-project-id.iam.gserviceaccount.com')))",
             
             // Device deletion - only admin/owner can delete devices (write null to delete)
             ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')",
@@ -244,7 +244,7 @@
           
           "$deviceId": {
             // Members or service accounts can read timeseries data
-            ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
+            ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@your-project-id.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@your-project-id.iam.gserviceaccount.com')))",
             
             // Admin/owner can delete timeseries data
             ".write": "auth != null && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin')",
@@ -268,7 +268,7 @@
         // ========================================
         "alerts": {
           // Members or service accounts can read alerts, OR creator during org creation
-          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com')))",
+          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || (auth.token.email !== null && (auth.token.email === 'logical-alerts-bot@your-project-id.iam.gserviceaccount.com' || auth.token.email === 'predictive-maintenance-bot@your-project-id.iam.gserviceaccount.com')))",
           
           // Allow writing empty object during organization creation, otherwise write permissions are granted at record granularity
           ".write": "auth != null && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)",
@@ -279,7 +279,7 @@
             // Admin/owner/tech or devices/service accounts can create/modify alerts
             // Device write: check that auth email matches deviceEmail in profile (devices can create alerts)
             // For device writes: get deviceId from newData (create) or data (update), then check deviceEmail matches
-            ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech')) || (auth.token.email !== null && ((newData.child('deviceId').exists() && root.child('organizations').child($orgId).child('devices').child(newData.child('deviceId').val()).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child(newData.child('deviceId').val()).child('profile').child('deviceEmail').val() === auth.token.email) || (data.child('deviceId').exists() && root.child('organizations').child($orgId).child('devices').child(data.child('deviceId').val()).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child(data.child('deviceId').val()).child('profile').child('deviceEmail').val() === auth.token.email)) || auth.token.email === 'logical-alerts-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
+            ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && (root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'admin' || root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'tech')) || (auth.token.email !== null && ((newData.child('deviceId').exists() && root.child('organizations').child($orgId).child('devices').child(newData.child('deviceId').val()).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child(newData.child('deviceId').val()).child('profile').child('deviceEmail').val() === auth.token.email) || (data.child('deviceId').exists() && root.child('organizations').child($orgId).child('devices').child(data.child('deviceId').val()).child('profile').child('deviceEmail').exists() && root.child('organizations').child($orgId).child('devices').child(data.child('deviceId').val()).child('profile').child('deviceEmail').val() === auth.token.email)) || auth.token.email === 'logical-alerts-bot@your-project-id.iam.gserviceaccount.com'))",
             
             // Alert acknowledgment - any authenticated member can acknowledge
             "ackBy": {
@@ -380,7 +380,7 @@
         // ========================================
         "analytics": {
           // Members or predictive-maintenance-bot can read analytics, OR creator during org creation
-          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))",
+          ".read": "auth != null && (root.child('userOrgs').child(auth.uid).child($orgId).exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@your-project-id.iam.gserviceaccount.com'))",
           
           // Allow writing empty object during organization creation, otherwise write permissions are granted at record granularity
           ".write": "auth != null && (!root.child('organizations').child($orgId).child('profile').exists() || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === auth.uid || root.child('organizations').child($orgId).child('profile').child('createdBy').val() === null)",
@@ -388,12 +388,12 @@
           "$deviceId": {
             // Abnormal events - owner or predictive-maintenance-bot can write
             "abnormal": {
-              ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner') || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))"
+              ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner') || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@your-project-id.iam.gserviceaccount.com'))"
             },
             
             // Probable failures - owner or predictive-maintenance-bot can write
             "probable": {
-              ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner') || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@biotech-lab-digital-twin.iam.gserviceaccount.com'))"
+              ".write": "auth != null && ((root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').exists() && root.child('organizations').child($orgId).child('members').child(auth.uid).child('role').val() === 'owner') || (auth.token.email !== null && auth.token.email === 'predictive-maintenance-bot@your-project-id.iam.gserviceaccount.com'))"
             }
           }
         },

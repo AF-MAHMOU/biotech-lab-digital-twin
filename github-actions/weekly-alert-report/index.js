@@ -18,8 +18,11 @@ try {
 
   const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT.trim());
   
-  // Get database URL from environment or use default
-  let databaseURL = process.env.FIREBASE_DATABASE_URL || 'https://biotech-lab-digital-twin-default-rtdb.europe-west1.firebasedatabase.app';
+  // Get database URL from environment
+  let databaseURL = process.env.FIREBASE_DATABASE_URL;
+  if (!databaseURL || databaseURL.trim() === '') {
+    throw new Error('FIREBASE_DATABASE_URL environment variable is not set');
+  }
   
   // Clean up the URL
   databaseURL = databaseURL
@@ -60,8 +63,12 @@ try {
 const db = admin.database();
 
 // Gmail configuration from environment variables
-const GMAIL_USER = process.env.GMAIL_USER || 'REMOVED_GMAIL_USER';
-const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD || 'REMOVED_GMAIL_APP_PASSWORD';
+const GMAIL_USER = process.env.GMAIL_USER;
+const GMAIL_APP_PASSWORD = process.env.GMAIL_APP_PASSWORD;
+if (!GMAIL_USER || !GMAIL_APP_PASSWORD) {
+  console.error('❌ Missing GMAIL_USER or GMAIL_APP_PASSWORD environment variable');
+  process.exit(1);
+}
 // If REPORT_RECIPIENTS is set, use it; otherwise fetch all users from Firebase
 const USE_CUSTOM_RECIPIENTS = process.env.REPORT_RECIPIENTS && process.env.REPORT_RECIPIENTS.trim() !== '';
 

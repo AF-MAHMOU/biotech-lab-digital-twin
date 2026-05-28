@@ -1,7 +1,18 @@
 import 'package:firebase_database/firebase_database.dart';
+import '../core/constants/app_constants.dart';
 
 class PredictiveAnalyticsService {
   static final DatabaseReference _database = FirebaseDatabase.instance.ref();
+
+  static bool _isFreezerDevice(String deviceId) {
+    return AppConstants.freezerDeviceId.isNotEmpty &&
+        deviceId == AppConstants.freezerDeviceId;
+  }
+
+  static bool _isIncubatorDevice(String deviceId) {
+    return AppConstants.incubatorDeviceId.isNotEmpty &&
+        deviceId == AppConstants.incubatorDeviceId;
+  }
   
   /// Analyze device health using timeseries data and trained model patterns
   static Map<String, dynamic> analyzeDeviceHealth(
@@ -105,7 +116,7 @@ class PredictiveAnalyticsService {
     for (final column in featureColumns) {
       switch (column) {
         case 'temperatureC':
-          if (deviceId == '20220000007549') { // Freezer
+          if (_isFreezerDevice(deviceId)) {
             final temp = sample['temperatureC'];
             if (temp is Map && temp['air'] != null) {
               features['temperatureC'] = (temp['air'] as num).toDouble();
@@ -230,7 +241,7 @@ class PredictiveAnalyticsService {
     // Temperature statistical analysis
     if (features.containsKey('temperatureC')) {
       final temp = features['temperatureC']!;
-      if (deviceId == '20220000007549') { // Freezer
+      if (_isFreezerDevice(deviceId)) {
         if (temp > -70) {
           anomalies.add('CRITICAL: Statistical outlier - temperature too high (-${temp.toStringAsFixed(1)}°C)');
         } else if (temp > -75) {
@@ -296,7 +307,7 @@ class PredictiveAnalyticsService {
       final temp = features['temperatureC']!;
       final door = features['door_events']!;
       
-      if (deviceId == '20220000007549') { // Freezer
+      if (_isFreezerDevice(deviceId)) {
         if (door > 0.5 && temp > -78) {
           anomalies.add('CRITICAL: Cross-feature anomaly - door open with high temperature');
         }
@@ -312,7 +323,7 @@ class PredictiveAnalyticsService {
       final temp = features['temperatureC']!;
       final vibration = features['vibration']!;
       
-      if (deviceId == '20220000007549') { // Freezer
+      if (_isFreezerDevice(deviceId)) {
         if (vibration > 0.03 && temp > -77) {
           anomalies.add('WARNING: Cross-feature anomaly - high vibration with temperature drift');
         }
@@ -320,7 +331,7 @@ class PredictiveAnalyticsService {
     }
     
     // Humidity-CO2 correlation anomalies (incubator only)
-    if (deviceId == '20220000001994' && features.containsKey('humidity') && features.containsKey('co2Percent')) {
+    if (_isIncubatorDevice(deviceId) && features.containsKey('humidity') && features.containsKey('co2Percent')) {
       final humidity = features['humidity']!;
       final co2 = features['co2Percent']!;
       
@@ -387,7 +398,7 @@ class PredictiveAnalyticsService {
     int tempCount = 0;
     
     for (final sample in recentData) {
-      if (deviceId == '20220000007549') { // Freezer
+      if (_isFreezerDevice(deviceId)) {
         final temp = sample['temperatureC'];
         if (temp is Map && temp['air'] != null) {
           final airTemp = (temp['air'] as num).toDouble();
@@ -422,7 +433,7 @@ class PredictiveAnalyticsService {
       final tempAnomalyRate = tempAnomalies / tempCount;
       
       if (tempAnomalyRate > 0.5) { // More than 50% of samples are anomalous
-        if (deviceId == '20220000007549') {
+        if (_isFreezerDevice(deviceId)) {
           if (avgTemp > -70) {
             predictions.add('CRITICAL: Compressor failure - temperature too high (-${avgTemp.toStringAsFixed(1)}°C)');
             riskLevel = 'critical';
@@ -487,7 +498,7 @@ class PredictiveAnalyticsService {
     }
     
     // Check for data consistency and temperature variance
-    if (deviceId == '20220000007549') {
+    if (_isFreezerDevice(deviceId)) {
       final temps = recentData.where((s) => s['temperatureC'] is Map).map((s) => (s['temperatureC'] as Map)['air'] as num).toList();
       if (temps.length > 1) {
         final tempRange = temps.reduce((a, b) => a > b ? a : b) - temps.reduce((a, b) => a < b ? a : b);
@@ -496,7 +507,7 @@ class PredictiveAnalyticsService {
           healthIndex -= 0.1;
         }
       }
-    } else if (deviceId == '20220000001994') {
+    } else if (_isIncubatorDevice(deviceId)) {
       final temps = recentData.where((s) => s['temperatureC'] is num).map((s) => s['temperatureC'] as num).toList();
       if (temps.length > 1) {
         final tempRange = temps.reduce((a, b) => a > b ? a : b) - temps.reduce((a, b) => a < b ? a : b);
@@ -546,7 +557,7 @@ class PredictiveAnalyticsService {
 
   // Advanced feature calculation methods
   static double _calculateAdvancedTempVariance(Map<String, dynamic> sample, String deviceId) {
-    if (deviceId == '20220000007549') { // Freezer
+    if (_isFreezerDevice(deviceId)) {
       final temp = sample['temperatureC'];
       if (temp is Map) {
         final airTemp = (temp['air'] as num?)?.toDouble() ?? -80.0;
@@ -563,7 +574,7 @@ class PredictiveAnalyticsService {
   }
 
   static double _calculateAdvancedTempRange(Map<String, dynamic> sample, String deviceId) {
-    if (deviceId == '20220000007549') { // Freezer
+    if (_isFreezerDevice(deviceId)) {
       final temp = sample['temperatureC'];
       if (temp is Map) {
         final airTemp = (temp['air'] as num?)?.toDouble() ?? -80.0;

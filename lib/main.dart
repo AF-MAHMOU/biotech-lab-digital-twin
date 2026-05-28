@@ -10,28 +10,44 @@ import 'services/network_service.dart';
 import 'services/alert_audio_service.dart';
 import 'app.dart';
 
+class _BootstrapResult {
+  final bool firebaseReady;
+  final String? errorMessage;
+
+  const _BootstrapResult({
+    required this.firebaseReady,
+    this.errorMessage,
+  });
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   
   // Initialize Firebase synchronously first
-  await _initializeFirebaseSync();
+  final bootstrapResult = await _initializeFirebaseSync();
   
-  // Run other initialization in background
-  _initializeAppInBackground();
+  // Run other initialization in background only if Firebase is available
+  if (bootstrapResult.firebaseReady) {
+    _initializeAppInBackground();
+  }
   
   // Start the app
-  runApp(const BiotechLabApp());
+  runApp(BiotechLabApp(
+    firebaseReady: bootstrapResult.firebaseReady,
+    bootstrapError: bootstrapResult.errorMessage,
+  ));
 }
 
-Future<void> _initializeFirebaseSync() async {
+Future<_BootstrapResult> _initializeFirebaseSync() async {
   try {
     DebugLogger.log('🔥 Initializing Firebase synchronously...');
+    _validateFirebaseConfiguration();
     
     // Check if Firebase is already initialized
     try {
       Firebase.app();
       DebugLogger.success('Firebase already initialized');
-      return;
+      return const _BootstrapResult(firebaseReady: true);
     } catch (e) {
       DebugLogger.log('Firebase not initialized, proceeding...');
     }
@@ -60,8 +76,36 @@ Future<void> _initializeFirebaseSync() async {
     }
     
     DebugLogger.success('Firebase initialized successfully');
+    return const _BootstrapResult(firebaseReady: true);
   } catch (e) {
     DebugLogger.error('Firebase initialization failed', e);
+    return _BootstrapResult(
+      firebaseReady: false,
+      errorMessage: e.toString(),
+    );
+  }
+}
+
+void _validateFirebaseConfiguration() {
+  final required = <String, String>{
+    'FIREBASE_API_KEY': AppConstants.firebaseApiKey,
+    'FIREBASE_AUTH_DOMAIN': AppConstants.firebaseAuthDomain,
+    'FIREBASE_DATABASE_URL': AppConstants.firebaseDatabaseUrl,
+    'FIREBASE_PROJECT_ID': AppConstants.firebaseProjectId,
+    'FIREBASE_STORAGE_BUCKET': AppConstants.firebaseStorageBucket,
+    'FIREBASE_MESSAGING_SENDER_ID': AppConstants.firebaseMessagingSenderId,
+    'FIREBASE_APP_ID': AppConstants.firebaseAppId,
+  };
+
+  final missingKeys = required.entries
+      .where((entry) => entry.value.trim().isEmpty)
+      .map((entry) => entry.key)
+      .toList();
+
+  if (missingKeys.isNotEmpty) {
+    throw StateError(
+      'Missing Firebase configuration. Provide values with --dart-define for: ${missingKeys.join(', ')}',
+    );
   }
 }
 
